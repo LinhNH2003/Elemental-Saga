@@ -21,6 +21,13 @@ import {
   buildSanctumWorld,
   buildThermalCoreMesh,
 } from './meshes';
+import {
+  upgradeArenaPylonsFromGlb,
+  upgradeBossFromGlb,
+  upgradeMageFromGlb,
+  upgradeSanctumFromGlb,
+  upgradeThermalCoreFromGlb,
+} from './assetLoader';
 import { SpellVfxSystem } from './vfx';
 
 export interface FloatingCallout {
@@ -124,6 +131,9 @@ export class GameViewportEngine {
   private elapsed = 0;
   private nextCalloutId = 1;
 
+  private lastTelegraphId: string | null = null;
+  private lastOutcome: 'ongoing' | 'victory' | 'defeat' = 'ongoing';
+
   // Frame loop handles
   private frameId = 0;
   private destroyed = false;
@@ -223,14 +233,16 @@ export class GameViewportEngine {
     this.accentLight.position.set(0, 4.4, 0);
     this.scene.add(this.accentLight);
 
-    // 5. Build Sanctum Hub, Mage, and VFX system
+    // 5. Build Sanctum Hub, Mage, and VFX system (procedural instant boot + Blender GLB upgrade)
     this.sanctumGroup = buildSanctumWorld(this.maxAnisotropy, this.isSoftwareGl);
     this.scene.add(this.sanctumGroup.root);
+    void upgradeSanctumFromGlb(this.sanctumGroup);
 
     this.mageRig = buildMageMesh(this.isSoftwareGl);
     this.mageRig.root.position.set(0, 0, 3.6);
     this.mageRig.root.rotation.y = Math.PI;
     this.scene.add(this.mageRig.root);
+    void upgradeMageFromGlb(this.mageRig);
 
     this.vfx = new SpellVfxSystem(this.maxAnisotropy);
     this.scene.add(this.vfx.root);
@@ -278,6 +290,26 @@ export class GameViewportEngine {
 
   public setAnimationQuality(quality: AnimationQuality) {
     this.vfx.quality = quality;
+    if (this.isSoftwareGl) return;
+
+    // Quality presets also drive resolution & shadows — the main GPU/battery cost on phones
+    const dpr = window.devicePixelRatio || 1;
+    const pixelRatio = quality === 'performance' ? 1 : quality === 'balanced' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+    const shadows = quality !== 'performance';
+    if (this.renderer.getPixelRatio() !== pixelRatio) {
+      this.renderer.setPixelRatio(pixelRatio);
+      this.handleResize();
+    }
+    if (this.renderer.shadowMap.enabled !== shadows) {
+      this.renderer.shadowMap.enabled = shadows;
+      this.keyLight.castShadow = shadows;
+      // Materials must recompile when the shadow map is toggled
+      this.scene.traverse((obj) => {
+        const mat = (obj as THREE.Mesh).material;
+        if (Array.isArray(mat)) mat.forEach((m) => (m.needsUpdate = true));
+        else if (mat) mat.needsUpdate = true;
+      });
+    }
   }
 
   public setLabTimeScale(scale: number) {
@@ -328,6 +360,9 @@ export class GameViewportEngine {
       this.mageRig.root.visible = mode === 'sanctum';
       this.mageRig.root.position.set(0, 0, 3.6);
       this.mageRig.root.rotation.y = Math.PI;
+      this.mageRig.animator?.playLoop('Idle', 0.25);
+      this.lastTelegraphId = null;
+      this.lastOutcome = 'ongoing';
 
       if (mode === 'lab') {
         this.desiredAzimuth = 0;
@@ -361,15 +396,17 @@ export class GameViewportEngine {
         }
         this.arenaGroup = buildArenaWorld(area, this.maxAnisotropy, this.isSoftwareGl);
         this.scene.add(this.arenaGroup);
+        void upgradeArenaPylonsFromGlb(this.arenaGroup, area.accentColorHex);
         this.currentArenaAreaId = area.id;
       }
       if (this.arenaGroup) this.arenaGroup.visible = true;
 
-      const bossKey = `${boss.archetype}_${boss.element}`;
+      const bossKey = `${boss.id}_${boss.element}`;
       if (this.currentBossKey !== bossKey) {
         if (this.bossRig) this.scene.remove(this.bossRig.root);
         this.bossRig = buildBossMesh(boss.archetype, boss.element, this.maxAnisotropy, this.isSoftwareGl);
         this.scene.add(this.bossRig.root);
+        void upgradeBossFromGlb(this.bossRig, boss.id, boss.archetype, boss.element);
         this.currentBossKey = bossKey;
       }
       if (this.bossRig) {
@@ -592,21 +629,36 @@ export class GameViewportEngine {
 
     // 1. Animate Sanctum Hub ambient motion & rising arcane motes (zero GC)
     if (this.sanctumGroup.root.visible) {
+      if (this.sanctumGroup.mixers) {
+        for (const m of this.sanctumGroup.mixers) {
+          m.update(dt);
+        }
+      }
+      const nexusBaseY = (this.sanctumGroup.nexusCrystal.userData.baseY as number | undefined) ?? 3.65;
       this.sanctumGroup.nexusCrystal.rotation.y += dt * 0.72;
-      this.sanctumGroup.nexusCrystal.position.y = 3.65 + Math.sin(this.elapsed * 2.1) * 0.22;
+      this.sanctumGroup.nexusCrystal.position.y = nexusBaseY + Math.sin(this.elapsed * 2.1) * 0.22;
       this.sanctumGroup.nexusRings[0].rotation.z += dt * 0.65;
       this.sanctumGroup.nexusRings[1].rotation.y -= dt * 0.52;
       this.sanctumGroup.portalVortex.rotation.z -= dt * 1.15;
-      this.sanctumGroup.labRings[0].rotation.y += dt * 0.9;
-      this.sanctumGroup.labRings[1].rotation.z -= dt * 0.75;
-      if (this.sanctumGroup.labRings[2]) this.sanctumGroup.labRings[2].rotation.x += dt * 0.6;
-      this.sanctumGroup.relicCrystal.rotation.y -= dt * 1.1;
-      this.sanctumGroup.relicCrystal.position.y = 2.65 + Math.sin(this.elapsed * 2.6) * 0.16;
-      this.sanctumGroup.forgeFlame.rotation.y += dt * 2.4;
-      const flamePulse = 0.92 + Math.sin(this.elapsed * 5.2) * 0.12;
-      this.sanctumGroup.forgeFlame.scale.set(flamePulse, flamePulse * 1.25, flamePulse);
+      if (!this.sanctumGroup.labRings[0].userData.isRigDriven) {
+        this.sanctumGroup.labRings[0].rotation.y += dt * 0.9;
+        this.sanctumGroup.labRings[1].rotation.z -= dt * 0.75;
+        if (this.sanctumGroup.labRings[2]) this.sanctumGroup.labRings[2].rotation.x += dt * 0.6;
+      }
+      if (!this.sanctumGroup.relicCrystal.userData.isRigDriven) {
+        const relicBaseY = (this.sanctumGroup.relicCrystal.userData.baseY as number | undefined) ?? 2.65;
+        this.sanctumGroup.relicCrystal.rotation.y -= dt * 1.1;
+        this.sanctumGroup.relicCrystal.position.y = relicBaseY + Math.sin(this.elapsed * 2.6) * 0.16;
+      }
+      if (!this.sanctumGroup.forgeFlame.userData.isRigDriven) {
+        this.sanctumGroup.forgeFlame.rotation.y += dt * 2.4;
+        const flamePulse = 0.92 + Math.sin(this.elapsed * 5.2) * 0.12;
+        this.sanctumGroup.forgeFlame.scale.set(flamePulse, flamePulse * 1.25, flamePulse);
+      }
       this.sanctumGroup.floatingBooks.forEach((b, i) => {
-        b.position.y = 2.7 + (i % 2) * 0.4 + Math.sin(this.elapsed * 2.2 + i) * 0.18;
+        if (b.userData.isRigDriven) return;
+        const bookBaseY = (b.userData.baseY as number | undefined) ?? 2.7 + (i % 2) * 0.4;
+        b.position.y = bookBaseY + Math.sin(this.elapsed * 2.2 + i) * 0.18;
         b.rotation.y += dt * 0.85;
       });
 
@@ -633,6 +685,7 @@ export class GameViewportEngine {
       if (ev.type === 'spell_cast') {
         this.mageRig.setStaffElement(ev.element);
         this.mageSquashY = 1.16;
+        this.mageRig.animator?.playOnce(ev.tier === 'supreme' ? 'CastLong' : 'Cast', 'Idle', 0.1);
       } else if (ev.type === 'spell_hit' && ev.damage) {
         this.bossHitFlash = 0.065;
         if (ev.isCrit) this.trauma = Math.min(1, this.trauma + 0.28);
@@ -646,6 +699,11 @@ export class GameViewportEngine {
         );
       } else if (ev.type === 'reaction' || ev.type === 'tri_reaction' || ev.type === 'ultimate') {
         this.bossHitFlash = 0.1;
+        if (ev.type === 'ultimate') {
+          this.mageRig.animator?.playOnce('CastLong', 'Idle', 0.1);
+        } else {
+          this.bossRig?.animator?.playOnce('Hit', 'Idle', 0.1);
+        }
         this.trauma = Math.min(1, this.trauma + (ev.type === 'reaction' ? 0.35 : 0.72));
         this.emitProjectedCallout(
           ev.toX ?? 0,
@@ -658,6 +716,7 @@ export class GameViewportEngine {
       } else if (ev.type === 'player_hurt' && ev.damage) {
         this.trauma = Math.min(1, this.trauma + 0.42);
         this.mageSquashY = 0.78;
+        this.mageRig.animator?.playOnce('Hit', 'Idle', 0.08);
         this.emitProjectedCallout(
           ev.toX ?? 0,
           2.2,
@@ -668,8 +727,10 @@ export class GameViewportEngine {
         );
       } else if (ev.type === 'player_dodge') {
         this.mageSquashY = 0.84;
+        this.mageRig.animator?.playOnce('Dodge', 'Idle', 0.08);
       } else if (ev.type === 'phase_shift' || ev.type === 'core_break') {
         this.trauma = Math.min(1, this.trauma + 0.55);
+        this.bossRig?.animator?.playOnce(ev.type === 'phase_shift' ? 'Attack' : 'Hit', 'Idle', 0.12);
         if (ev.label) {
           this.emitProjectedCallout(ev.toX ?? 0, 4.3, ev.toZ ?? -4.2, ev.label, ev.colorHex ?? '#fde047', true);
         }
@@ -678,7 +739,7 @@ export class GameViewportEngine {
 
     // 3. Update Mage & Boss transforms from live Combat Snapshot
     if (this.sceneMode === 'combat' && snapshot) {
-      const desiredKey = `${snapshot.bossArchetype}_${snapshot.bossElement}`;
+      const desiredKey = `${snapshot.bossId}_${snapshot.bossElement}`;
       if (this.currentBossKey !== desiredKey) {
         if (this.bossRig) this.scene.remove(this.bossRig.root);
         this.bossRig = buildBossMesh(
@@ -688,6 +749,7 @@ export class GameViewportEngine {
           this.isSoftwareGl,
         );
         this.scene.add(this.bossRig.root);
+        void upgradeBossFromGlb(this.bossRig, snapshot.bossId, snapshot.bossArchetype, snapshot.bossElement);
         this.currentBossKey = desiredKey;
       }
 
@@ -699,20 +761,45 @@ export class GameViewportEngine {
       this.mageRig.root.position.set(snapshot.playerX, 0, snapshot.playerZ);
       this.mageRig.root.rotation.y = snapshot.playerFacing;
 
+      if (this.mageRig.animator) {
+        if (snapshot.outcome === 'defeat' && this.lastOutcome !== 'defeat') {
+          this.mageRig.animator.playOnce('Death', 'Idle', 0.15, true);
+        } else if (snapshot.outcome === 'ongoing') {
+          const isMoving = moveDist > 0.015;
+          this.mageRig.animator.playLoop(isMoving ? 'Run' : 'Idle', 0.18);
+        }
+        this.mageRig.animator.update(dt);
+      }
+
       this.mageSquashY = THREE.MathUtils.damp(this.mageSquashY, 1.0, 12, dt);
-      const bob = Math.abs(Math.sin(this.mageWalkDist * 2.2)) * 0.12;
+      const bob = this.mageRig.animator ? 0 : Math.abs(Math.sin(this.mageWalkDist * 2.2)) * 0.12;
       this.mageRig.bodyGroup.position.y = bob;
       const sxz = 1 / Math.sqrt(this.mageSquashY);
       this.mageRig.bodyGroup.scale.set(sxz, this.mageSquashY, sxz);
       this.mageRig.staffCrystal.rotation.y += dt * 2.6;
       this.mageRig.staffHalo.rotation.z -= dt * 2.2;
-      this.mageRig.floatingTome.position.y = 1.2 + Math.sin(this.elapsed * 3.1) * 0.1;
-      this.mageRig.floatingTome.rotation.y += dt * 1.4;
+      if (!this.mageRig.floatingTome.userData.isRigDriven) {
+        const tomeBaseY = (this.mageRig.floatingTome.userData.baseY as number | undefined) ?? 1.2;
+        this.mageRig.floatingTome.position.y = tomeBaseY + Math.sin(this.elapsed * 3.1) * 0.1;
+        this.mageRig.floatingTome.rotation.y += dt * 1.4;
+      }
 
       if (this.bossRig) {
         this.bossRig.root.position.set(snapshot.bossX, 0, snapshot.bossZ);
-        const bossHover = Math.sin(this.elapsed * 2.0) * 0.14;
-        this.bossRig.bodyGroup.position.y = bossHover;
+        if (this.bossRig.animator) {
+          if (snapshot.outcome === 'victory' && this.lastOutcome !== 'victory') {
+            this.bossRig.animator.playOnce('Death', 'Idle', 0.18, true);
+          } else if (snapshot.bossTelegraph && snapshot.bossTelegraph.id !== this.lastTelegraphId) {
+            this.lastTelegraphId = snapshot.bossTelegraph.id;
+            this.bossRig.animator.playOnce('Attack', 'Idle', 0.14);
+          } else if (!snapshot.bossTelegraph) {
+            this.lastTelegraphId = null;
+          }
+          this.bossRig.animator.update(dt);
+        } else {
+          const bossHover = Math.sin(this.elapsed * 2.0) * 0.14;
+          this.bossRig.bodyGroup.position.y = bossHover;
+        }
         this.bossRig.coreMesh.rotation.y += dt * (snapshot.bossPhaseIndex >= 2 ? 4.4 : 1.9);
         this.bossRig.auraRing.rotation.y -= dt * (snapshot.bossPhaseIndex >= 2 ? 1.5 : 0.65);
         this.bossRig.orbitParts.forEach((p, idx) => {
@@ -728,6 +815,7 @@ export class GameViewportEngine {
           }
         }
       }
+      this.lastOutcome = snapshot.outcome;
 
       const activeCoreIds = new Set(snapshot.thermalCores.map((c) => c.id));
       for (const [id, mesh] of this.coreMeshes.entries()) {
@@ -741,6 +829,7 @@ export class GameViewportEngine {
         if (!mesh) {
           mesh = buildThermalCoreMesh(this.isSoftwareGl);
           this.scene.add(mesh);
+          void upgradeThermalCoreFromGlb(mesh);
           this.coreMeshes.set(c.id, mesh);
         }
         mesh.position.set(c.x, 0, c.z);
@@ -749,10 +838,15 @@ export class GameViewportEngine {
 
       this.vfx.syncTelegraphAndHazards(snapshot.bossTelegraph, snapshot.hazards);
     } else {
+      this.mageRig.animator?.playLoop('Idle', 0.25);
+      this.mageRig.animator?.update(dt);
       this.mageRig.staffCrystal.rotation.y += dt * 1.8;
       this.mageRig.staffHalo.rotation.z -= dt * 1.4;
-      this.mageRig.floatingTome.position.y = 1.2 + Math.sin(this.elapsed * 2.4) * 0.1;
-      this.mageRig.floatingTome.rotation.y += dt * 0.9;
+      if (!this.mageRig.floatingTome.userData.isRigDriven) {
+        const tomeBaseY = (this.mageRig.floatingTome.userData.baseY as number | undefined) ?? 1.2;
+        this.mageRig.floatingTome.position.y = tomeBaseY + Math.sin(this.elapsed * 2.4) * 0.1;
+        this.mageRig.floatingTome.rotation.y += dt * 0.9;
+      }
     }
 
     // 4. Tick VFX system

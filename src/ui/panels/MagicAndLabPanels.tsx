@@ -6,7 +6,8 @@ import { SPELLS, SPELL_MAP } from '../../content/spells';
 import { TALENT_NODES } from '../../content/talents';
 import { ElementId, ReactionDef, SaveGame, SpellDef } from '../../core/types';
 import { spentTalentPoints, totalTalentPointsForLevel } from '../../sim/characterStats';
-import { ElementSvgIcon } from '../shared/ElementIcons';
+import { ElementSvgIcon, ReactionEmblem, SpellBadgeIcon } from '../shared/ElementIcons';
+import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
 interface MagicPanelProps {
   save: SaveGame;
@@ -41,13 +42,13 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
     filterEl === 'all' ? SPELLS : SPELLS.filter((s) => s.element === filterEl);
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Thư Viện Pháp Thuật"
-        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('lg')}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
@@ -60,7 +61,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="sm:hidden min-h-[36px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+              className="sm:hidden min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
             >
               Đóng
             </button>
@@ -70,7 +71,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             <button
               type="button"
               onClick={() => setTab('spells')}
-              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'spells'
                   ? 'bg-[#e6b85c] text-[#101522]'
                   : 'bg-[#1a243e] text-[#cbd8ed]'
@@ -81,7 +82,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             <button
               type="button"
               onClick={() => setTab('talents')}
-              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'talents'
                   ? 'bg-[#e6b85c] text-[#101522]'
                   : 'bg-[#1a243e] text-[#cbd8ed]'
@@ -92,7 +93,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="hidden sm:inline-flex min-h-[36px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+              className="hidden sm:inline-flex min-h-[36px] phone:min-h-[44px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
             >
               Đóng
             </button>
@@ -140,7 +141,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold text-[#e6b85c]">Ô {idx + 1}</span>
-                        {sp && <ElementSvgIcon element={sp.element} className="w-4 h-4" />}
+                        {sp && <SpellBadgeIcon element={sp.element} tier={sp.tier} targeting={sp.targeting} className="w-5 h-5" />}
                       </div>
                       <div className="text-xs font-bold text-[#f4efe4] truncate mt-1">
                         {sp?.name ?? 'Trống'}
@@ -202,8 +203,8 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                   >
                     <div>
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <ElementSvgIcon element={spell.element} className="w-5 h-5" />
+                        <div className="flex items-center gap-2">
+                          <SpellBadgeIcon element={spell.element} tier={spell.tier} targeting={spell.targeting} className="w-6 h-6" />
                           <span className="font-bold text-sm text-[#f8f2e2]">{spell.name}</span>
                         </div>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1d2742] text-[#e6b85c]">
@@ -285,7 +286,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 phone:grid-cols-2">
               {TALENT_NODES.map((node) => {
                 const rank = save.player.talents[node.id] ?? 0;
                 const maxed = rank >= node.maxRank;
@@ -389,7 +390,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       <button
         type="button"
         onClick={onToggleSlowMo}
-        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`min-h-[36px] phone:min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
           slowMo
             ? 'bg-[#38bdf8] text-[#090d18] border-[#bae6fd]'
             : 'bg-[#0e1424]/92 text-[#cbd8ed] border-[#3a4a6e]'
@@ -400,7 +401,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       <button
         type="button"
         onClick={() => setTab('lab')}
-        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`min-h-[36px] phone:min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
           tab === 'lab'
             ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
             : 'bg-[#141e36]/95 text-[#cbd8ed] border-[#32436b]'
@@ -411,7 +412,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       <button
         type="button"
         onClick={() => setTab('freecast')}
-        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`min-h-[36px] phone:min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
           tab === 'freecast'
             ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
             : 'bg-[#141e36]/95 text-[#cbd8ed] border-[#32436b]'
@@ -422,7 +423,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       <button
         type="button"
         onClick={() => setTab('aspects')}
-        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`min-h-[36px] phone:min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
           tab === 'aspects'
             ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
             : 'bg-[#141e36]/95 text-[#cbd8ed] border-[#32436b]'
@@ -433,7 +434,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       <button
         type="button"
         onClick={() => setTab('codex')}
-        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+        className={`min-h-[36px] phone:min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
           tab === 'codex'
             ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
             : 'bg-[#141e36]/95 text-[#fde047] border-[#c8a258]/60'
@@ -444,7 +445,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       <button
         type="button"
         onClick={onClose}
-        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0e1424]/92 hover:bg-[#1b243d] border border-[#c8a258]/60 text-xs font-bold text-[#e6b85c] cursor-pointer whitespace-nowrap shrink-0"
+        className="min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded-lg bg-[#0e1424]/92 hover:bg-[#1b243d] border border-[#c8a258]/60 text-xs font-bold text-[#e6b85c] cursor-pointer whitespace-nowrap shrink-0"
       >
         Đóng
       </button>
@@ -453,10 +454,10 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
 
   if (tab === 'lab' || tab === 'freecast') {
     return (
-      <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-2 sm:p-3 pb-24 sm:pb-28 pt-safe">
-        {/* Top Lab Banner leaving center 3D stage 100% unobstructed */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-          <div className="pointer-events-auto flex items-center justify-between gap-2 bg-[#0e1424]/94 border border-[#4ade80]/60 rounded-xl px-3 sm:px-4 py-2 max-w-full sm:max-w-md">
+      <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-2 sm:p-3 pb-24 sm:pb-28 pt-safe phone:items-end phone:justify-start phone:gap-2 phone:py-2 phone:pb-2 phone:pr-[max(0.5rem,env(safe-area-inset-right))]">
+        {/* Top Lab Banner leaving center 3D stage 100% unobstructed (phone: right-hand control column) */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 phone:flex-col phone:w-[300px] phone:shrink-0">
+          <div className="pointer-events-auto flex items-center justify-between gap-2 bg-[#0e1424]/94 border border-[#4ade80]/60 rounded-xl px-3 sm:px-4 py-2 max-w-full sm:max-w-md phone:max-w-none phone:w-full phone:py-1.5">
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#4ade80] font-bold truncate">
                 {tab === 'lab'
@@ -470,7 +471,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded-lg bg-[#19233c] border border-[#c8a258]/60 text-[11px] font-bold text-[#e6b85c] shrink-0"
+              className="sm:hidden min-h-[34px] phone:min-h-[44px] px-2.5 py-1 rounded-lg bg-[#19233c] border border-[#c8a258]/60 text-[11px] font-bold text-[#e6b85c] shrink-0"
             >
               Đóng
             </button>
@@ -638,13 +639,13 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
       aspectFilter === 'all' ? ASPECTS : ASPECTS.filter((a) => a.element === aspectFilter);
 
     return (
-      <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+      <div className={PANEL_OVERLAY_CLASS}>
         <div
           role="dialog"
           aria-label="27 Khía Cạnh Nguyên Tố"
-          className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+          className={panelBoxClass('lg')}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
                 Elemental Aspects · Đang kích hoạt {equippedAspectCount}/9
@@ -741,13 +742,13 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
 
   // Codex Tab: All 53 Reactions + Saved Experiments
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Sổ Phản Ứng Nguyên Tố"
-        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('lg')}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
               Bách Khoa Phản Ứng · +{discoveryBonusPct.toFixed(1)}% ST Phản Ứng
@@ -807,11 +808,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
                       {r.isTri ? '★ ' : ''}
                       {found ? r.name : '??? (Chưa khám phá)'}
                     </span>
-                    <div className="flex items-center gap-0.5">
-                      {r.elements.map((el) => (
-                        <ElementSvgIcon key={el} element={el} className="w-4 h-4" />
-                      ))}
-                    </div>
+                    <ReactionEmblem elements={r.elements} isTri={r.isTri} colorHex={r.colorHex} />
                   </div>
                   <div className="text-[10px] text-[#9cb0cf] mt-1">
                     {r.elements.map((e) => ELEMENTS[e].name).join(' + ')} ·{' '}

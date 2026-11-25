@@ -14,13 +14,16 @@ import { computeItemEffectivePower, computePlayerStats } from '../../sim/charact
 import { HeadlessSimResult, runHeadlessBattle } from '../../sim/combatSim';
 import {
   ARCANE_CHEST_COST,
+  MAX_ENHANCE_LEVEL,
   MAX_INVENTORY_CAPACITY,
   getDismantleYield,
   getEnhanceCost,
   getNextRarity,
   getReforgeCost,
 } from '../../sim/crafting';
+import { ConfirmButton } from '../shared/ConfirmButton';
 import { ElementSvgIcon } from '../shared/ElementIcons';
+import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
 interface ForgePanelProps {
   save: SaveGame;
@@ -68,13 +71,13 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Lò Rèn Huyền Thuật"
-        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('lg')}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.16em] text-[#ff8a3d] font-bold truncate">
               Lò Rèn Huyền Thuật · Túi Đồ {bagCount}/{MAX_INVENTORY_CAPACITY}
@@ -86,16 +89,16 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            className={PANEL_CLOSE_BUTTON_CLASS}
           >
             Đóng
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
           {/* Left item list + Arcane Chest + Targeted Crafting */}
-          <div className="md:col-span-5 space-y-3">
-            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+          <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 space-y-3">
+            <div className="space-y-1.5 max-h-52 phone:max-h-none overflow-y-auto pr-1">
               {save.inventory.items.map((it) => {
                 const rarity = RARITY_META[it.rarity];
                 const equipped = Object.values(save.inventory.equipped).includes(it.uid);
@@ -134,12 +137,12 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
               </div>
               <button
                 type="button"
-                disabled={bagFull || save.player.essence < ARCANE_CHEST_COST}
+                disabled={bagFull}
                 onClick={onOpenArcaneChest}
-                className={`px-3 py-2 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
                   !bagFull && save.player.essence >= ARCANE_CHEST_COST
                     ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
-                    : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                    : 'bg-[#1a2236] text-[#6f82a3]'
                 }`}
               >
                 {bagFull ? 'Túi Đầy' : `Mở Rương (${ARCANE_CHEST_COST} TH)`}
@@ -177,12 +180,12 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
               </div>
               <button
                 type="button"
-                disabled={bagFull || save.player.essence < 380 || save.player.holyDust < 4}
+                disabled={bagFull}
                 onClick={() => onCraftTargeted(craftSlot, craftSet)}
-                className={`w-full py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                className={`w-full min-h-[44px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
                   !bagFull && save.player.essence >= 380 && save.player.holyDust >= 4
                     ? 'bg-[#ff8a3d] hover:bg-[#ffa05e] text-[#101522]'
-                    : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                    : 'bg-[#1a2236] text-[#6f82a3]'
                 }`}
               >
                 {bagFull ? 'Túi Đã Đầy (40/40)' : `Rèn Trang Bị Cấp ${save.player.level}`}
@@ -192,7 +195,7 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
 
           {/* Right Forge Operations */}
           {item && enhCost && refCost && dismantleYield && (
-            <div className="md:col-span-7 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3.5">
+            <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3.5">
               <div className="flex items-start justify-between">
                 <div>
                   <span
@@ -248,61 +251,72 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                 )}
               </div>
 
-              {/* Action Grid: Enhance, Reforge, Ascend */}
+              {/* Action Grid: Enhance, Reforge, Ascend.
+                  Unaffordable actions stay tappable so the App can explain what is missing (GDD §12.4). */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={
-                    item.enhanceLevel >= 20 ||
-                    save.player.essence < enhCost.essence ||
-                    save.player.holyDust < enhCost.holyDust
-                  }
+                  disabled={item.enhanceLevel >= MAX_ENHANCE_LEVEL}
                   onClick={() => onEnhance(item.uid)}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
-                    item.enhanceLevel < 20 &&
+                  className={`min-h-[44px] py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    item.enhanceLevel < MAX_ENHANCE_LEVEL &&
                     save.player.essence >= enhCost.essence &&
                     save.player.holyDust >= enhCost.holyDust
                       ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
-                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                      : 'bg-[#1a2236] text-[#6f82a3]'
                   }`}
                 >
-                  Cường Hóa +1
-                  <div className="text-[10px] font-semibold opacity-85 tabular-nums">
-                    {enhCost.essence} TH {enhCost.holyDust > 0 ? `· ${enhCost.holyDust} Bụi` : ''}
-                  </div>
+                  {item.enhanceLevel >= MAX_ENHANCE_LEVEL ? `Tối Đa +${MAX_ENHANCE_LEVEL}` : 'Cường Hóa +1'}
+                  {item.enhanceLevel < MAX_ENHANCE_LEVEL && (
+                    <div className="text-[11px] font-semibold opacity-85 tabular-nums">
+                      {enhCost.essence} TH {enhCost.holyDust > 0 ? `· ${enhCost.holyDust} Bụi` : ''}
+                    </div>
+                  )}
                 </button>
 
-                <button
-                  type="button"
-                  disabled={
-                    save.player.essence < refCost.essence || save.player.holyDust < refCost.holyDust
+                <ConfirmButton
+                  onConfirm={() => onReforge(item.uid)}
+                  confirmLabel={
+                    <>
+                      Xác nhận tẩy luyện?
+                      <div className="text-[11px] font-semibold">
+                        Giữ {item.affixes.filter((a) => a.locked).length} · Đổi{' '}
+                        {item.affixes.filter((a) => !a.locked).length} dòng
+                      </div>
+                    </>
                   }
-                  onClick={() => onReforge(item.uid)}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  className="min-h-[44px] py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer"
+                  idleClassName={
                     save.player.essence >= refCost.essence && save.player.holyDust >= refCost.holyDust
                       ? 'bg-[#38bdf8] hover:bg-[#5ccbfa] text-[#090d18]'
-                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
-                  }`}
+                      : 'bg-[#1a2236] text-[#6f82a3]'
+                  }
                 >
                   Tẩy Luyện
-                  <div className="text-[10px] font-semibold opacity-85 tabular-nums">
+                  <div className="text-[11px] font-semibold opacity-85 tabular-nums">
                     {refCost.essence} TH · {refCost.holyDust} Bụi
                   </div>
-                </button>
+                </ConfirmButton>
 
-                <button
-                  type="button"
-                  disabled={!nextRarity || save.player.essence < 600 || save.player.astralShards < 1}
-                  onClick={() => onAscend(item.uid)}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                <ConfirmButton
+                  disabled={!nextRarity}
+                  onConfirm={() => onAscend(item.uid)}
+                  confirmLabel={
+                    <>
+                      Xác nhận thăng phẩm?
+                      <div className="text-[11px] font-semibold">Tốn 600 TH · 1 Mảnh</div>
+                    </>
+                  }
+                  className="min-h-[44px] py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer"
+                  idleClassName={
                     nextRarity && save.player.essence >= 600 && save.player.astralShards >= 1
                       ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
-                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
-                  }`}
+                      : 'bg-[#1a2236] text-[#6f82a3]'
+                  }
                 >
                   {nextRarity ? `Thăng ${RARITY_META[nextRarity].label}` : 'Phẩm Tối Đa'}
-                  <div className="text-[10px] font-semibold opacity-85">600 TH · 1 Mảnh</div>
-                </button>
+                  {nextRarity && <div className="text-[11px] font-semibold opacity-85">600 TH · 1 Mảnh</div>}
+                </ConfirmButton>
               </div>
 
               {/* Engrave Element + Transfer Enhancement */}
@@ -320,18 +334,33 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                       </option>
                     ))}
                   </select>
-                  <button
-                    type="button"
-                    disabled={(save.inventory.materials[engraveEl] ?? 0) < 3}
-                    onClick={() => onEngrave(item.uid, engraveEl)}
-                    className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer ${
-                      (save.inventory.materials[engraveEl] ?? 0) >= 3
-                        ? 'bg-[#173d2c] hover:bg-[#1f543c] text-[#4ade80] border border-[#4ade80]/50'
-                        : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
-                    }`}
-                  >
-                    Khắc Ấn (3)
-                  </button>
+                  {item.engraving ? (
+                    // Overwriting an existing engraving loses it: ask first
+                    <ConfirmButton
+                      onConfirm={() => onEngrave(item.uid, engraveEl)}
+                      confirmLabel="Đè ấn cũ?"
+                      className="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer"
+                      idleClassName={
+                        (save.inventory.materials[engraveEl] ?? 0) >= 3
+                          ? 'bg-[#173d2c] hover:bg-[#1f543c] text-[#4ade80] border border-[#4ade80]/50'
+                          : 'bg-[#1a2236] text-[#6f82a3]'
+                      }
+                    >
+                      Khắc Lại (3)
+                    </ConfirmButton>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onEngrave(item.uid, engraveEl)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer ${
+                        (save.inventory.materials[engraveEl] ?? 0) >= 3
+                          ? 'bg-[#173d2c] hover:bg-[#1f543c] text-[#4ade80] border border-[#4ade80]/50'
+                          : 'bg-[#1a2236] text-[#6f82a3]'
+                      }`}
+                    >
+                      Khắc Ấn (3)
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -378,18 +407,19 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                     <span> · +{dismantleYield.materialAmount} {ELEMENTS[dismantleYield.materialElement].name}</span>
                   )}
                 </div>
-                <button
-                  type="button"
+                <ConfirmButton
                   disabled={isItemEquipped}
-                  onClick={() => onDismantleItem(item.uid)}
-                  className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer ${
+                  onConfirm={() => onDismantleItem(item.uid)}
+                  confirmLabel="Chắc chắn tháo dỡ?"
+                  className="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer"
+                  idleClassName={
                     isItemEquipped
                       ? 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
                       : 'bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/50'
-                  }`}
+                  }
                 >
                   {isItemEquipped ? 'Đang Đeo (Không thể tháo)' : 'Tháo Dỡ Trang Bị'}
-                </button>
+                </ConfirmButton>
               </div>
             </div>
           )}
@@ -421,13 +451,13 @@ export const InventoryRelicPanel: React.FC<{
   const bagFull = bagCount >= MAX_INVENTORY_CAPACITY;
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Trang Bị và Điện Thờ Cổ Vật"
-        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('lg')}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
               {tab === 'gear'
@@ -437,7 +467,7 @@ export const InventoryRelicPanel: React.FC<{
             <button
               type="button"
               onClick={onClose}
-              className="sm:hidden min-h-[36px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+              className="sm:hidden min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
             >
               Đóng
             </button>
@@ -446,7 +476,7 @@ export const InventoryRelicPanel: React.FC<{
             <button
               type="button"
               onClick={() => setTab('gear')}
-              className={`min-h-[36px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'gear' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
@@ -455,7 +485,7 @@ export const InventoryRelicPanel: React.FC<{
             <button
               type="button"
               onClick={() => setTab('relics')}
-              className={`min-h-[36px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'relics' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
@@ -464,7 +494,7 @@ export const InventoryRelicPanel: React.FC<{
             <button
               type="button"
               onClick={onClose}
-              className="hidden sm:inline-flex min-h-[36px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+              className="hidden sm:inline-flex min-h-[36px] phone:min-h-[44px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
             >
               Đóng
             </button>
@@ -472,9 +502,9 @@ export const InventoryRelicPanel: React.FC<{
         </div>
 
         {tab === 'gear' ? (
-          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-12 gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
             {/* Left 4-Group Stats & Active Sets */}
-            <div className="md:col-span-5 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3 text-xs tabular-nums">
+            <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3 text-xs tabular-nums">
               <div className="font-bold text-[#e6b85c] uppercase tracking-wider text-[11px]">
                 4 Nhóm Chỉ Số Pháp Sư (Cấp {save.player.level})
               </div>
@@ -519,12 +549,12 @@ export const InventoryRelicPanel: React.FC<{
 
               <button
                 type="button"
-                disabled={bagFull || save.player.essence < ARCANE_CHEST_COST}
+                disabled={bagFull}
                 onClick={onOpenArcaneChest}
-                className={`w-full py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                className={`w-full min-h-[44px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
                   !bagFull && save.player.essence >= ARCANE_CHEST_COST
                     ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
-                    : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                    : 'bg-[#1a2236] text-[#6f82a3]'
                 }`}
               >
                 {bagFull ? 'Túi Đồ Đã Đầy (40/40)' : `Mở Rương Cổ Ngữ (${ARCANE_CHEST_COST} Tinh Hoa)`}
@@ -532,7 +562,7 @@ export const InventoryRelicPanel: React.FC<{
             </div>
 
             {/* Right Inventory Items */}
-            <div className="md:col-span-7 space-y-2">
+            <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 space-y-2">
               {save.inventory.items.map((it) => {
                 const rarity = RARITY_META[it.rarity];
                 const isEquipped = save.inventory.equipped[it.slot] === it.uid;
@@ -565,15 +595,15 @@ export const InventoryRelicPanel: React.FC<{
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {!isEquipped && (
-                        <button
-                          type="button"
-                          aria-label={`Tháo dỡ ${it.name}`}
-                          onClick={() => onDismantleItem(it.uid)}
-                          className="px-2.5 py-1.5 rounded text-[11px] font-bold bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45 cursor-pointer whitespace-nowrap"
-                          title={`Thu hồi +${yld.essence} Tinh Hoa, +${yld.holyDust} Bụi`}
+                        <ConfirmButton
+                          ariaLabel={`Tháo dỡ ${it.name}`}
+                          onConfirm={() => onDismantleItem(it.uid)}
+                          confirmLabel={`+${yld.essence} TH?`}
+                          className="min-h-[44px] px-2.5 py-1.5 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                          idleClassName="bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45"
                         >
                           Tháo Dỡ
-                        </button>
+                        </ConfirmButton>
                       )}
                       <button
                         type="button"
@@ -594,7 +624,7 @@ export const InventoryRelicPanel: React.FC<{
             </div>
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-3 phone:grid-cols-2">
             {RELICS.map((r) => {
               const lvl = save.inventory.relics[r.id] ?? 0;
               const unlocked = lvl > 0;
@@ -620,12 +650,11 @@ export const InventoryRelicPanel: React.FC<{
 
                   <button
                     type="button"
-                    disabled={save.player.essence < cost}
                     onClick={() => onUpgradeRelic(r.id)}
-                    className={`w-full py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    className={`w-full min-h-[44px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
                       save.player.essence >= cost
                         ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
-                        : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                        : 'bg-[#1a2236] text-[#6f82a3]'
                     }`}
                   >
                     {unlocked ? `Nâng Cấp (${cost} Tinh Hoa)` : `Khai Mở Cổ Vật (${cost} Tinh Hoa)`}
@@ -650,6 +679,8 @@ const STRATEGY_LABELS: { id: AutoBattleStrategy; label: string }[] = [
 
 export const SettingsSavePanel: React.FC<{
   save: SaveGame;
+  /** Shows the R&D balance simulator (dev builds or ?dev=1 only, GDD §14.4). */
+  showDevTools: boolean;
   onChangeQuality: (q: AnimationQuality) => void;
   onChangeSfxVolume: (vol: number) => void;
   onToggleScreenShake: () => void;
@@ -659,6 +690,7 @@ export const SettingsSavePanel: React.FC<{
   onClose: () => void;
 }> = ({
   save,
+  showDevTools,
   onChangeQuality,
   onChangeSfxVolume,
   onToggleScreenShake,
@@ -700,20 +732,20 @@ export const SettingsSavePanel: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Cài Đặt và Lưu Trữ Ngoại Tuyến"
-        className="pointer-events-auto w-full max-w-2xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('md')}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
             Cài Đặt · Trợ Năng · Lưu Trữ & R&D
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            className={PANEL_CLOSE_BUTTON_CLASS}
           >
             Đóng
           </button>
@@ -788,7 +820,8 @@ export const SettingsSavePanel: React.FC<{
             </div>
           </div>
 
-          {/* Built-In R&D Headless Combat Balance Simulator (GDD §14.4 & §15) */}
+          {/* Built-In R&D Headless Combat Balance Simulator (GDD §14.4 & §15) — developer mode only */}
+          {showDevTools && (
           <div className="pt-3 border-t border-[#263250] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -854,6 +887,7 @@ export const SettingsSavePanel: React.FC<{
               </div>
             )}
           </div>
+          )}
 
           {/* Export / Import Save JSON */}
           <div className="pt-3 border-t border-[#263250] space-y-2">
@@ -868,6 +902,25 @@ export const SettingsSavePanel: React.FC<{
             >
               Xuất Save Game (.JSON)
             </button>
+
+            {/* File picker is far easier than pasting JSON on a phone */}
+            <label className="w-full min-h-[44px] py-2.5 rounded-lg bg-[#1d3b2d] hover:bg-[#254d3a] text-[#4ade80] font-bold border border-[#4ade80]/40 cursor-pointer flex items-center justify-center">
+              Chọn Tệp Save (.json) Để Nhập
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  void file.text().then((text) => {
+                    const err = onImportJson(text);
+                    setFeedback(err ?? 'Nhập Save Game thành công! Bản cũ đã được sao lưu.');
+                  });
+                }}
+              />
+            </label>
 
             <textarea
               aria-label="Dán nội dung JSON Save Game"

@@ -3,6 +3,7 @@ import { RARITY_META, SLOT_LABELS } from '../content/equipment';
 import { SeededRandom } from '../core/random';
 import {
   AffixStat,
+  AutoDismantleSummary,
   ElementId,
   EquipmentItem,
   EquipmentSetId,
@@ -139,6 +140,9 @@ export function generateEquipmentItem(params: {
   };
 }
 
+/** Enhancement cap +0 → +15 (GDD §8.4). */
+export const MAX_ENHANCE_LEVEL = 15;
+
 export function getEnhanceCost(item: EquipmentItem): { essence: number; holyDust: number } {
   const next = item.enhanceLevel + 1;
   return {
@@ -150,7 +154,7 @@ export function getEnhanceCost(item: EquipmentItem): { essence: number; holyDust
 export function enhanceEquipment(item: EquipmentItem): EquipmentItem {
   return {
     ...item,
-    enhanceLevel: Math.min(20, item.enhanceLevel + 1),
+    enhanceLevel: Math.min(MAX_ENHANCE_LEVEL, item.enhanceLevel + 1),
   };
 }
 
@@ -230,7 +234,7 @@ export function transferEnhancement(
     return { source, target, transferredLevels: 0 };
   }
   const transferred = Math.max(1, Math.floor(source.enhanceLevel * 0.75));
-  const newTargetLevel = Math.min(20, Math.max(target.enhanceLevel, transferred));
+  const newTargetLevel = Math.min(MAX_ENHANCE_LEVEL, Math.max(target.enhanceLevel, transferred));
   return {
     source: { ...source, enhanceLevel: 0 },
     target: { ...target, enhanceLevel: newTargetLevel },
@@ -260,6 +264,34 @@ export function getDismantleYield(item: EquipmentItem): {
   const materialElement: ElementId = item.elementBias ?? item.engraving?.element ?? 'fire';
   const materialAmount = Math.max(1, Math.floor(1 + RARITY_META[item.rarity].order * 0.75));
   return { essence, holyDust, materialElement, materialAmount };
+}
+
+export type OverflowDismantle = AutoDismantleSummary;
+
+/**
+ * Adds new items to the bag; anything beyond MAX_INVENTORY_CAPACITY is auto-dismantled
+ * into resources instead of being silently dropped (GDD Appendix B — full inventory rule).
+ */
+export function addItemsWithOverflow(
+  items: EquipmentItem[],
+  newItems: EquipmentItem[],
+): { items: EquipmentItem[]; overflow: OverflowDismantle } {
+  const freeSlots = Math.max(0, MAX_INVENTORY_CAPACITY - items.length);
+  const accepted: EquipmentItem[] = [];
+  const overflow: OverflowDismantle = { essence: 0, holyDust: 0, materials: {}, names: [] };
+  for (const item of newItems) {
+    if (accepted.length < freeSlots) {
+      accepted.push(item);
+      continue;
+    }
+    const yld = getDismantleYield(item);
+    overflow.essence += yld.essence;
+    overflow.holyDust += yld.holyDust;
+    overflow.materials[yld.materialElement] =
+      (overflow.materials[yld.materialElement] ?? 0) + yld.materialAmount;
+    overflow.names.push(item.name);
+  }
+  return { items: [...accepted, ...items], overflow };
 }
 
 /**

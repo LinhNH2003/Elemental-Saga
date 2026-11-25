@@ -45,7 +45,11 @@ export function calculateOfflineRewards(
     dustPerCycle = 1.5;
     primaryMaterial = effectiveBoss.dropMaterial;
     maxItems = 4;
-  } else if (activity === 'expedition') {
+  } else if (
+    activity === 'expedition' ||
+    // Offline dungeons only for areas whose dungeon was proven cleared (GDD 10.2)
+    (save.progression.clearedDungeons?.[area.id] ?? []).length === 0
+  ) {
     targetName = `Thám Hiểm: ${area.name}`;
     cycleDuration = 110;
     essencePerCycle = (200 + area.recommendedLevel * 28) * 0.55;

@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { ELEMENTS } from '../content/elements';
-import { AnimationQuality, BossTelegraph, CombatVfxEvent, ElementId, HazardZone } from '../core/types';
+import { AnimationQuality, BossTelegraph, CombatVfxEvent, ElementId, HazardZone, TargetingType } from '../core/types';
+import { cloneVfxPart, preloadVfxAssets } from './assetLoader';
 import { createMagicCircleTexture } from './materials';
+import { VfxShaderBank } from './vfxShaders';
+
+export type MagicCircleKind = ElementId | 'reaction' | 'tri';
+export type ReactionBurstKind = 'React_Dual' | 'React_Control' | 'React_Break' | 'React_Tri';
 
 interface ParticleSlot {
   active: boolean;
@@ -18,7 +23,8 @@ interface ParticleSlot {
 }
 
 interface SpellProjectileVfx {
-  mesh: THREE.Mesh;
+  obj: THREE.Object3D;
+  shaderMats: THREE.ShaderMaterial[];
   fromX: number;
   fromY: number;
   fromZ: number;
@@ -29,6 +35,7 @@ interface SpellProjectileVfx {
   duration: number;
   color: number;
   trailAccum: number;
+  spin: boolean;
 }
 
 interface RingBurstVfx {
@@ -42,35 +49,85 @@ interface RingBurstVfx {
 
 interface ShockwaveVfx {
   mesh: THREE.Mesh;
+  shaderMat: THREE.ShaderMaterial;
   age: number;
   duration: number;
   startScale: number;
   endScale: number;
 }
 
+interface BurstModelVfx {
+  obj: THREE.Object3D;
+  shaderMats: THREE.ShaderMaterial[];
+  age: number;
+  duration: number;
+  startScale: number;
+  endScale: number;
+  spinSpeed: number;
+  dropFromY?: number;
+  endY?: number;
+}
+
 const MAX_PARTICLES = 420;
-const _dummy = new THREE.Object3D();
 const _tmpColor = new THREE.Color();
 
+const ALL_CIRCLE_KEYS: MagicCircleKind[] = [
+  'fire',
+  'water',
+  'ice',
+  'lightning',
+  'wind',
+  'earth',
+  'nature',
+  'light',
+  'dark',
+  'reaction',
+  'tri',
+];
+
+function disposeObjectMaterials(obj: THREE.Object3D) {
+  obj.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mat = (child as THREE.Mesh).material;
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else if (mat) mat.dispose();
+    }
+  });
+}
+
 /**
- * Zero-GC pooled particle, shockwave torus, projectile trail & 4-stage Spell / Reaction VFX manager.
+ * Zero-GC pooled glowing particle sprite system, procedural-noise GLSL elemental shaders,
+ * smooth NURBS ribbon/core VFX GLBs, shockwave ripples, and per-element Magic Circle manager.
  */
 export class SpellVfxSystem {
   public readonly root = new THREE.Group();
-  private particleInst: THREE.InstancedMesh;
+  private shaderBank: VfxShaderBank;
+  private elapsed = 0;
+
+  private particlePoints: THREE.Points;
+  private particleGeo: THREE.BufferGeometry;
+  private posArray = new Float32Array(MAX_PARTICLES * 3);
+  private colArray = new Float32Array(MAX_PARTICLES * 3);
+  private sizeArray = new Float32Array(MAX_PARTICLES);
+  private alphaArray = new Float32Array(MAX_PARTICLES);
+  private posAttr: THREE.BufferAttribute;
+  private colAttr: THREE.BufferAttribute;
+  private sizeAttr: THREE.BufferAttribute;
+  private alphaAttr: THREE.BufferAttribute;
   private particles: ParticleSlot[] = [];
   private particleCursor = 0;
 
-  private magicCircleTex: THREE.CanvasTexture;
+  private fallbackCircleTex: THREE.CanvasTexture;
+  private circleTexMap = new Map<MagicCircleKind, THREE.Texture>();
   private ringGeo: THREE.PlaneGeometry;
-  private projGeo: THREE.OctahedronGeometry;
+  private projFallbackGeo: THREE.SphereGeometry;
   private shockwaveGeo: THREE.TorusGeometry;
 
   private activeRings: RingBurstVfx[] = [];
   private activeShockwaves: ShockwaveVfx[] = [];
   private activeProjectiles: SpellProjectileVfx[] = [];
+  private activeBursts: BurstModelVfx[] = [];
 
-  // Reusable boss telegraph indicator
   private telegraphGroup = new THREE.Group();
   private telegraphOuter: THREE.Mesh;
   private telegraphFill: THREE.Mesh;
@@ -79,28 +136,23 @@ export class SpellVfxSystem {
   public quality: AnimationQuality = 'balanced';
 
   constructor(maxAnisotropy: number) {
-    this.magicCircleTex = createMagicCircleTexture(maxAnisotropy);
+    this.shaderBank = new VfxShaderBank(maxAnisotropy);
+    this.fallbackCircleTex = createMagicCircleTexture(maxAnisotropy);
+    this.preloadCircleTextures(maxAnisotropy);
+    preloadVfxAssets();
+
     this.ringGeo = new THREE.PlaneGeometry(1, 1);
     this.ringGeo.rotateX(-Math.PI / 2);
-    this.projGeo = new THREE.OctahedronGeometry(0.34, 0);
-    this.shockwaveGeo = new THREE.TorusGeometry(1.0, 0.08, 10, 32);
+    this.projFallbackGeo = new THREE.SphereGeometry(0.32, 18, 14);
+    this.shockwaveGeo = new THREE.TorusGeometry(1.0, 0.085, 16, 48);
     this.shockwaveGeo.rotateX(Math.PI / 2);
 
-    // Pooled InstancedMesh particle ring buffer
-    const pGeo = new THREE.OctahedronGeometry(0.14, 0);
-    const pMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.92,
-    });
-    this.particleInst = new THREE.InstancedMesh(pGeo, pMat, MAX_PARTICLES);
-    this.particleInst.frustumCulled = false;
-    this.particleInst.instanceColor = new THREE.InstancedBufferAttribute(
-      new Float32Array(MAX_PARTICLES * 3),
-      3,
-    );
-
+    this.particleGeo = new THREE.BufferGeometry();
     for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.posArray[i * 3 + 1] = -99;
+      this.colArray[i * 3] = 1;
+      this.colArray[i * 3 + 1] = 1;
+      this.colArray[i * 3 + 2] = 1;
       this.particles.push({
         active: false,
         x: 0,
@@ -114,16 +166,24 @@ export class SpellVfxSystem {
         size: 0,
         color: new THREE.Color(0xffffff),
       });
-      _dummy.position.set(0, -99, 0);
-      _dummy.scale.setScalar(0.0001);
-      _dummy.updateMatrix();
-      this.particleInst.setMatrixAt(i, _dummy.matrix);
     }
-    this.particleInst.instanceMatrix.needsUpdate = true;
-    this.root.add(this.particleInst);
 
-    // Boss ground telegraph meshes (offset Y >= 0.05 + polygonOffset to prevent Z-fighting)
-    const tgRingGeo = new THREE.RingGeometry(0.9, 1.0, 36);
+    this.posAttr = new THREE.BufferAttribute(this.posArray, 3);
+    this.colAttr = new THREE.BufferAttribute(this.colArray, 3);
+    this.sizeAttr = new THREE.BufferAttribute(this.sizeArray, 1);
+    this.alphaAttr = new THREE.BufferAttribute(this.alphaArray, 1);
+    this.particleGeo.setAttribute('position', this.posAttr);
+    this.particleGeo.setAttribute('color', this.colAttr);
+    this.particleGeo.setAttribute('aSize', this.sizeAttr);
+    this.particleGeo.setAttribute('aAlpha', this.alphaAttr);
+
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const pMat = this.shaderBank.createParticleMaterial(dpr);
+    this.particlePoints = new THREE.Points(this.particleGeo, pMat);
+    this.particlePoints.frustumCulled = false;
+    this.root.add(this.particlePoints);
+
+    const tgRingGeo = new THREE.RingGeometry(0.9, 1.0, 48);
     tgRingGeo.rotateX(-Math.PI / 2);
     this.telegraphOuter = new THREE.Mesh(
       tgRingGeo,
@@ -138,7 +198,7 @@ export class SpellVfxSystem {
         polygonOffsetUnits: -2,
       }),
     );
-    const tgFillGeo = new THREE.CircleGeometry(1.0, 36);
+    const tgFillGeo = new THREE.CircleGeometry(1.0, 48);
     tgFillGeo.rotateX(-Math.PI / 2);
     this.telegraphFill = new THREE.Mesh(
       tgFillGeo,
@@ -158,6 +218,32 @@ export class SpellVfxSystem {
     this.telegraphGroup.add(this.telegraphOuter, this.telegraphFill);
     this.telegraphGroup.visible = false;
     this.root.add(this.telegraphGroup);
+  }
+
+  private preloadCircleTextures(maxAnisotropy: number) {
+    if (typeof window === 'undefined') return;
+    const texLoader = new THREE.TextureLoader();
+    for (const key of ALL_CIRCLE_KEYS) {
+      texLoader.load(
+        `/assets/vfx/circle_${key}.png`,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = maxAnisotropy;
+          this.circleTexMap.set(key, tex);
+        },
+        undefined,
+        () => {
+          // Keep procedural fallbackCircleTex silently
+        },
+      );
+    }
+  }
+
+  private getCircleTexture(kind?: MagicCircleKind): THREE.Texture {
+    if (kind && this.circleTexMap.has(kind)) {
+      return this.circleTexMap.get(kind)!;
+    }
+    return this.fallbackCircleTex;
   }
 
   private getQualityScale(): number {
@@ -188,7 +274,7 @@ export class SpellVfxSystem {
       slot.active = true;
       slot.age = 0;
       slot.life = 0.36 + Math.random() * 0.44;
-      slot.size = 0.7 + Math.random() * 0.9;
+      slot.size = 1.65 + Math.random() * 1.95;
       slot.color.copy(_tmpColor);
 
       if (converge) {
@@ -219,18 +305,13 @@ export class SpellVfxSystem {
     endScale: number,
     duration = 0.45,
   ) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.shockwaveGeo, mat);
+    const shaderMat = this.shaderBank.createShockwaveMaterial(colorHex);
+    shaderMat.uniforms.uTime.value = this.elapsed;
+    const mesh = new THREE.Mesh(this.shockwaveGeo, shaderMat);
     mesh.position.set(x, y, z);
     mesh.scale.setScalar(startScale);
     this.root.add(mesh);
-    this.activeShockwaves.push({ mesh, age: 0, duration, startScale, endScale });
+    this.activeShockwaves.push({ mesh, shaderMat, age: 0, duration, startScale, endScale });
   }
 
   public spawnMagicRing(
@@ -242,9 +323,10 @@ export class SpellVfxSystem {
     duration: number,
     y = 0.08,
     spinSpeed = 1.8,
+    circleKind?: MagicCircleKind,
   ) {
     const mat = new THREE.MeshBasicMaterial({
-      map: this.magicCircleTex,
+      map: this.getCircleTexture(circleKind),
       color: colorHex,
       transparent: true,
       opacity: 0.95,
@@ -277,19 +359,36 @@ export class SpellVfxSystem {
     colorHex: number,
     duration = 0.28,
     scale = 1.0,
+    element: ElementId = 'fire',
   ) {
-    const mat = new THREE.MeshStandardMaterial({
-      color: colorHex,
-      emissive: colorHex,
-      emissiveIntensity: 2.3,
-      roughness: 0.14,
-    });
-    const mesh = new THREE.Mesh(this.projGeo, mat);
-    mesh.scale.setScalar(scale);
-    mesh.position.set(fromX, 1.38, fromZ);
-    this.root.add(mesh);
+    const glbModel = cloneVfxPart(`Proj_${element}`, colorHex, true);
+    let obj: THREE.Object3D;
+    let shaderMats: THREE.ShaderMaterial[];
+    const spin = element === 'fire' || element === 'wind' || element === 'earth' || element === 'dark';
+
+    if (glbModel) {
+      shaderMats = this.shaderBank.applyElementShaderToVfxGroup(glbModel, element, colorHex);
+      glbModel.scale.setScalar(scale * 1.15);
+      glbModel.position.set(fromX, 1.38, fromZ);
+      glbModel.lookAt(toX, 1.75, toZ);
+      obj = glbModel;
+    } else {
+      const mat = this.shaderBank.createCoreMaterial(element, colorHex);
+      shaderMats = [mat];
+      const mesh = new THREE.Mesh(this.projFallbackGeo, mat);
+      mesh.scale.setScalar(scale);
+      mesh.position.set(fromX, 1.38, fromZ);
+      obj = mesh;
+    }
+
+    for (const mat of shaderMats) {
+      mat.uniforms.uTime.value = this.elapsed;
+    }
+
+    this.root.add(obj);
     this.activeProjectiles.push({
-      mesh,
+      obj,
+      shaderMats,
       fromX,
       fromY: 1.38,
       fromZ,
@@ -300,7 +399,85 @@ export class SpellVfxSystem {
       duration,
       color: colorHex,
       trailAccum: 0,
+      spin,
     });
+  }
+
+  public spawnBurstModel(
+    partName: string,
+    x: number,
+    y: number,
+    z: number,
+    colorHex: number,
+    startScale: number,
+    endScale: number,
+    duration: number,
+    spinSpeed = 2.6,
+    dropFromY?: number,
+    element: ElementId = 'fire',
+  ) {
+    const model = cloneVfxPart(partName, colorHex, true);
+    if (!model) return;
+    const shaderMats = this.shaderBank.applyElementShaderToVfxGroup(model, element, colorHex);
+    for (const mat of shaderMats) {
+      mat.uniforms.uTime.value = this.elapsed;
+    }
+    model.position.set(x, dropFromY ?? y, z);
+    model.scale.setScalar(startScale);
+    this.root.add(model);
+    this.activeBursts.push({
+      obj: model,
+      shaderMats,
+      age: 0,
+      duration,
+      startScale,
+      endScale,
+      spinSpeed,
+      dropFromY,
+      endY: y,
+    });
+  }
+
+  private spawnTargetingShape(
+    targeting: TargetingType | undefined,
+    element: ElementId,
+    elColor: number,
+    fx: number,
+    fz: number,
+    tx: number,
+    tz: number,
+    isSupreme: boolean,
+  ) {
+    if (!targeting) return;
+    if (targeting === 'shield') {
+      this.spawnBurstModel('Cast_Shield', fx, 1.15, fz, elColor, 0.4, 1.15, 0.72, 1.8, undefined, element);
+    } else if (targeting === 'nova') {
+      this.spawnBurstModel('Cast_Nova', tx, 0.45, tz, elColor, 0.35, isSupreme ? 2.4 : 1.65, 0.52, 3.2, undefined, element);
+    } else if (targeting === 'aoe' && isSupreme) {
+      this.spawnBurstModel('Cast_Meteor', tx, 0.6, tz, elColor, 1.1, 1.45, 0.52, 4.0, 7.5, element);
+    } else if (targeting === 'beam') {
+      const beam = cloneVfxPart('Cast_Beam', elColor, true);
+      if (beam) {
+        const shaderMats = this.shaderBank.applyElementShaderToVfxGroup(beam, element, elColor);
+        for (const mat of shaderMats) {
+          mat.uniforms.uTime.value = this.elapsed;
+        }
+        const dist = Math.max(1.0, Math.hypot(tx - fx, tz - fz));
+        beam.position.set((fx + tx) * 0.5, 1.4, (fz + tz) * 0.5);
+        beam.lookAt(tx, 1.4, tz);
+        beam.scale.set(isSupreme ? 1.4 : 1.0, isSupreme ? 1.4 : 1.0, dist);
+        this.root.add(beam);
+        this.activeBursts.push({
+          obj: beam,
+          shaderMats,
+          age: 0,
+          duration: 0.42,
+          startScale: 1.0,
+          endScale: 0.35,
+          spinSpeed: 0,
+        });
+      }
+    }
   }
 
   public handleCombatEvent(ev: CombatVfxEvent) {
@@ -311,48 +488,70 @@ export class SpellVfxSystem {
     const tz = ev.toZ ?? -4.2;
 
     if (ev.type === 'spell_cast') {
-      this.spawnMagicRing(fx, fz, elColor, 0.75, 2.9, 0.45, 0.08, 2.4);
+      this.spawnMagicRing(fx, fz, elColor, 0.75, 2.9, 0.48, 0.08, 2.4, ev.element);
       this.spawnParticles(fx, 0.85, fz, elColor, 14, 3.0, true);
+      if (ev.targeting === 'shield') {
+        this.spawnTargetingShape('shield', ev.element, elColor, fx, fz, tx, tz, ev.tier === 'supreme');
+      }
     } else if (ev.type === 'spell_hit') {
       const scale = ev.tier === 'supreme' ? 1.75 : ev.tier === 'intermediate' ? 1.25 : 0.92;
-      this.spawnProjectile(fx, fz, tx, tz, elColor, 0.24, scale);
-      this.spawnMagicRing(tx, tz, elColor, 0.85, ev.tier === 'supreme' ? 5.4 : 3.1, 0.55, 0.09, -2.0);
+      this.spawnProjectile(fx, fz, tx, tz, elColor, 0.24, scale, ev.element);
+      this.spawnMagicRing(tx, tz, elColor, 0.85, ev.tier === 'supreme' ? 5.4 : 3.1, 0.55, 0.09, -2.0, ev.element);
+      this.spawnTargetingShape(ev.targeting, ev.element, elColor, fx, fz, tx, tz, ev.tier === 'supreme');
       if (ev.tier === 'supreme' || ev.isCrit) {
         this.spawnShockwave(tx, 1.4, tz, elColor, 0.5, ev.tier === 'supreme' ? 3.8 : 2.3, 0.36);
       }
       this.spawnParticles(tx, 1.6, tz, elColor, ev.isCrit ? 22 : 12, 6.4, false);
     } else if (ev.type === 'reaction') {
       const els = ev.elements ?? [ev.element];
+      this.spawnMagicRing(tx, tz, elColor, 1.1, 6.2, 0.88, 0.12, 2.8, 'reaction');
+      this.spawnBurstModel('React_Dual', tx, 0.1, tz, elColor, 0.45, 1.35, 0.75, 2.4, undefined, ev.element);
       els.forEach((e, idx) => {
         const c = ELEMENTS[e].colorInt;
-        this.spawnMagicRing(tx, tz, c, 1.0, 4.8 + idx * 0.9, 0.75, 0.1 + idx * 0.03, idx % 2 === 0 ? 2.5 : -2.5);
+        this.spawnMagicRing(tx, tz, c, 0.9, 4.6 + idx * 0.9, 0.75, 0.09 + idx * 0.02, idx % 2 === 0 ? 2.5 : -2.5, e);
         this.spawnShockwave(tx, 1.5 + idx * 0.4, tz, c, 0.6, 3.4 + idx * 0.7, 0.48);
         this.spawnParticles(tx, 1.8, tz, c, 16, 7.6, false);
       });
     } else if (ev.type === 'tri_reaction' || ev.type === 'ultimate') {
       const els = ev.elements && ev.elements.length >= 2 ? ev.elements : (['fire', 'water', 'lightning'] as ElementId[]);
+      this.spawnMagicRing(tx, tz, 0xfde047, 1.6, 8.2, 1.25, 0.13, 2.4, 'tri');
+      this.spawnBurstModel('React_Tri', tx, 0.05, tz, elColor, 0.35, 1.35, 1.15, 2.2, undefined, els[0]);
       els.forEach((e, idx) => {
         const c = ELEMENTS[e].colorInt;
         const angle = (idx / els.length) * Math.PI * 2;
         const sx = tx + Math.cos(angle) * 5.2;
         const sz = tz + Math.sin(angle) * 5.2;
-        this.spawnProjectile(sx, sz, tx, tz, c, 0.36, 1.55);
-        this.spawnMagicRing(tx, tz, c, 1.4, 6.6 + idx * 1.1, 1.05, 0.11 + idx * 0.03, idx % 2 === 0 ? 3.0 : -2.6);
+        this.spawnProjectile(sx, sz, tx, tz, c, 0.36, 1.55, e);
+        this.spawnMagicRing(tx, tz, c, 1.3, 6.4 + idx * 1.0, 1.05, 0.1 + idx * 0.02, idx % 2 === 0 ? 3.0 : -2.6, e);
         this.spawnShockwave(tx, 1.6 + idx * 0.35, tz, c, 0.7, 4.8 + idx * 0.9, 0.65);
         this.spawnParticles(tx, 2.0, tz, c, 24, 9.4, false);
       });
     } else if (ev.type === 'boss_hit') {
-      this.spawnMagicRing(tx, tz, elColor, 0.85, 4.6, 0.55, 0.09, -1.5);
+      this.spawnMagicRing(tx, tz, elColor, 0.85, 4.6, 0.55, 0.09, -1.5, ev.element);
       this.spawnShockwave(tx, 0.6, tz, elColor, 0.5, 3.2, 0.4);
       this.spawnParticles(tx, 0.8, tz, elColor, 18, 6.5, false);
     } else if (ev.type === 'player_dodge') {
+      this.spawnMagicRing(fx, fz, 0x6ee7b7, 0.5, 2.1, 0.32, 0.07, 3.2, 'wind');
       this.spawnShockwave(fx, 0.5, fz, 0x6ee7b7, 0.4, 1.7, 0.25);
       this.spawnParticles(fx, 0.7, fz, 0x6ee7b7, 10, 4.2, false);
     } else if (ev.type === 'channel_mana') {
-      this.spawnMagicRing(fx, fz, 0x38bdf8, 1.5, 2.2, 0.42, 0.07, 1.8);
+      this.spawnMagicRing(fx, fz, 0x38bdf8, 1.5, 2.4, 0.45, 0.07, 1.8, 'water');
       this.spawnParticles(fx, 0.6, fz, 0x38bdf8, 8, 2.5, true);
     } else if (ev.type === 'phase_shift' || ev.type === 'core_break') {
-      this.spawnMagicRing(tx, tz, elColor, 1.2, 7.4, 0.9, 0.12, 2.0);
+      this.spawnMagicRing(tx, tz, elColor, 1.2, 7.4, 0.9, 0.12, 2.0, ev.element);
+      this.spawnBurstModel(
+        ev.type === 'core_break' ? 'React_Break' : 'React_Control',
+        tx,
+        0.2,
+        tz,
+        elColor,
+        0.4,
+        1.4,
+        0.8,
+        2.8,
+        undefined,
+        ev.element,
+      );
       this.spawnShockwave(tx, 1.8, tz, elColor, 0.8, 5.4, 0.65);
       this.spawnParticles(tx, 1.8, tz, elColor, 28, 8.8, false);
     }
@@ -374,14 +573,29 @@ export class SpellVfxSystem {
     elements.forEach((el, idx) => {
       const [ox, oz] = offsets[idx] ?? [0, 4];
       const c = ELEMENTS[el].colorInt;
-      this.spawnMagicRing(ox, oz, c, 0.8, 2.6, 0.6, 0.09, 2.2);
-      this.spawnProjectile(ox, oz, 0, 0, c, 0.48, 1.5);
+      this.spawnMagicRing(ox, oz, c, 0.8, 2.8, 0.65, 0.09, 2.2, el);
+      this.spawnProjectile(ox, oz, 0, 0, c, 0.48, 1.5, el);
       this.spawnParticles(ox, 1.4, oz, c, 12, 3.2, true);
     });
 
+    this.spawnMagicRing(0, 0, isTri ? 0xfde047 : 0xff9b6a, 0.8, isTri ? 7.8 : 5.6, 1.25, 0.12, 2.4, isTri ? 'tri' : 'reaction');
+    this.spawnBurstModel(
+      isTri ? 'React_Tri' : 'React_Dual',
+      0,
+      0.1,
+      0,
+      ELEMENTS[elements[0]].colorInt,
+      0.4,
+      1.4,
+      1.1,
+      2.4,
+      undefined,
+      elements[0],
+    );
+
     elements.forEach((el, idx) => {
       const c = ELEMENTS[el].colorInt;
-      this.spawnMagicRing(0, 0, c, 0.5, isTri ? 6.8 + idx * 1.0 : 4.8 + idx * 0.7, 1.2, 0.1 + idx * 0.03, idx % 2 === 0 ? 2.4 : -2.4);
+      this.spawnMagicRing(0, 0, c, 0.5, isTri ? 6.8 + idx * 1.0 : 4.8 + idx * 0.7, 1.2, 0.09 + idx * 0.02, idx % 2 === 0 ? 2.4 : -2.4, el);
       this.spawnShockwave(0, 1.5 + idx * 0.35, 0, c, 0.5, isTri ? 4.8 + idx * 0.8 : 3.4 + idx * 0.6, 0.7);
       this.spawnParticles(0, 1.6, 0, c, isTri ? 26 : 18, 7.8, false);
     });
@@ -394,18 +608,18 @@ export class SpellVfxSystem {
     const toX = 0;
     const toZ = -3.4;
 
-    this.spawnMagicRing(fromX, fromZ, c, 0.7, 3.0, 0.65, 0.08, 2.5);
+    this.spawnMagicRing(fromX, fromZ, c, 0.7, 3.0, 0.65, 0.08, 2.5, element);
     this.spawnParticles(fromX, 1.1, fromZ, c, 16, 3.2, true);
 
     const count = Math.max(1, Math.min(5, projectileCount));
     const scale = tier === 'supreme' ? 1.85 : tier === 'intermediate' ? 1.35 : 0.95;
     for (let i = 0; i < count; i++) {
       const spread = (i - (count - 1) / 2) * 1.25;
-      this.spawnProjectile(fromX + spread * 0.4, fromZ, toX + spread, toZ, c, 0.42 + i * 0.04, scale);
+      this.spawnProjectile(fromX + spread * 0.4, fromZ, toX + spread, toZ, c, 0.42 + i * 0.04, scale, element);
     }
 
     const endRadius = tier === 'supreme' ? 6.6 : tier === 'intermediate' ? 4.6 : 3.2;
-    this.spawnMagicRing(toX, toZ, c, 0.6, endRadius, 1.25, 0.1, -2.2);
+    this.spawnMagicRing(toX, toZ, c, 0.6, endRadius, 1.25, 0.1, -2.2, element);
     this.spawnShockwave(toX, 1.6, toZ, c, 0.6, endRadius * 0.75, 0.55);
     this.spawnParticles(toX, 1.7, toZ, c, tier === 'supreme' ? 32 : 20, 7.6, false);
   }
@@ -436,7 +650,7 @@ export class SpellVfxSystem {
       let mesh = this.hazardMeshes.get(hz.id);
       if (!mesh) {
         const mat = new THREE.MeshBasicMaterial({
-          map: this.magicCircleTex,
+          map: this.getCircleTexture(hz.element),
           color: ELEMENTS[hz.element].colorInt,
           transparent: true,
           opacity: hz.isPlayerOwned ? 0.58 : 0.74,
@@ -465,14 +679,19 @@ export class SpellVfxSystem {
     this.activeRings = [];
     for (const sw of this.activeShockwaves) {
       this.root.remove(sw.mesh);
-      (sw.mesh.material as THREE.Material).dispose();
+      sw.shaderMat.dispose();
     }
     this.activeShockwaves = [];
-    for (const p of this.activeProjectiles) {
-      this.root.remove(p.mesh);
-      (p.mesh.material as THREE.Material).dispose();
+    for (const pr of this.activeProjectiles) {
+      this.root.remove(pr.obj);
+      disposeObjectMaterials(pr.obj);
     }
     this.activeProjectiles = [];
+    for (const b of this.activeBursts) {
+      this.root.remove(b.obj);
+      disposeObjectMaterials(b.obj);
+    }
+    this.activeBursts = [];
     for (const mesh of this.hazardMeshes.values()) {
       this.root.remove(mesh);
       (mesh.material as THREE.Material).dispose();
@@ -482,7 +701,9 @@ export class SpellVfxSystem {
   }
 
   public update(dt: number) {
-    // 1. Update pooled particles in-place (zero allocation)
+    this.elapsed += dt;
+
+    // 1. Update pooled glowing particle sprites in-place (zero allocation)
     let dirty = false;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
@@ -491,10 +712,9 @@ export class SpellVfxSystem {
       p.age += dt;
       if (p.age >= p.life) {
         p.active = false;
-        _dummy.position.set(0, -99, 0);
-        _dummy.scale.setScalar(0.0001);
-        _dummy.updateMatrix();
-        this.particleInst.setMatrixAt(i, _dummy.matrix);
+        this.posArray[i * 3 + 1] = -99;
+        this.sizeArray[i] = 0;
+        this.alphaArray[i] = 0;
         continue;
       }
       p.x += p.vx * dt;
@@ -502,17 +722,22 @@ export class SpellVfxSystem {
       p.z += p.vz * dt;
       p.vy -= 4.2 * dt;
 
-      const t = 1 - p.age / p.life;
-      _dummy.position.set(p.x, Math.max(0.08, p.y), p.z);
-      _dummy.rotation.set(p.age * 4, p.age * 3, 0);
-      _dummy.scale.setScalar(Math.max(0.01, p.size * t));
-      _dummy.updateMatrix();
-      this.particleInst.setMatrixAt(i, _dummy.matrix);
-      this.particleInst.setColorAt(i, p.color);
+      const t = p.age / p.life;
+      const lifeCurve = Math.sin(t * Math.PI);
+      this.posArray[i * 3] = p.x;
+      this.posArray[i * 3 + 1] = Math.max(0.08, p.y);
+      this.posArray[i * 3 + 2] = p.z;
+      this.colArray[i * 3] = p.color.r;
+      this.colArray[i * 3 + 1] = p.color.g;
+      this.colArray[i * 3 + 2] = p.color.b;
+      this.sizeArray[i] = Math.max(0.05, p.size * (0.55 + 0.55 * lifeCurve));
+      this.alphaArray[i] = Math.max(0, (1 - t * t) * 0.95);
     }
     if (dirty) {
-      this.particleInst.instanceMatrix.needsUpdate = true;
-      if (this.particleInst.instanceColor) this.particleInst.instanceColor.needsUpdate = true;
+      this.posAttr.needsUpdate = true;
+      this.colAttr.needsUpdate = true;
+      this.sizeAttr.needsUpdate = true;
+      this.alphaAttr.needsUpdate = true;
     }
 
     // 2. Update magic rings
@@ -533,30 +758,31 @@ export class SpellVfxSystem {
       (r.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p * p);
     }
 
-    // 3. Update 3D shockwave torus pulses
+    // 3. Update 3D shockwave energy ripples
     for (let i = this.activeShockwaves.length - 1; i >= 0; i--) {
       const sw = this.activeShockwaves[i];
       sw.age += dt;
       if (sw.age >= sw.duration) {
         this.root.remove(sw.mesh);
-        (sw.mesh.material as THREE.Material).dispose();
+        sw.shaderMat.dispose();
         this.activeShockwaves.splice(i, 1);
         continue;
       }
       const p = sw.age / sw.duration;
       const eased = 1 - Math.pow(1 - p, 3);
       sw.mesh.scale.setScalar(sw.startScale + (sw.endScale - sw.startScale) * eased);
-      (sw.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - p));
+      sw.shaderMat.uniforms.uTime.value = this.elapsed;
+      sw.shaderMat.uniforms.uAlpha.value = Math.max(0, 0.9 * (1 - p));
     }
 
-    // 4. Update projectiles + sparkling trails
+    // 4. Update projectiles + sparkling trails + shader time
     for (let i = this.activeProjectiles.length - 1; i >= 0; i--) {
       const pr = this.activeProjectiles[i];
       pr.age += dt;
       if (pr.age >= pr.duration) {
         this.spawnParticles(pr.toX, pr.toY, pr.toZ, pr.color, 10, 5.4, false);
-        this.root.remove(pr.mesh);
-        (pr.mesh.material as THREE.Material).dispose();
+        this.root.remove(pr.obj);
+        disposeObjectMaterials(pr.obj);
         this.activeProjectiles.splice(i, 1);
         continue;
       }
@@ -565,25 +791,66 @@ export class SpellVfxSystem {
       const cx = pr.fromX + (pr.toX - pr.fromX) * t;
       const cy = pr.fromY + (pr.toY - pr.fromY) * t + arcY;
       const cz = pr.fromZ + (pr.toZ - pr.fromZ) * t;
-      pr.mesh.position.set(cx, cy, cz);
-      pr.mesh.rotation.x += dt * 10;
-      pr.mesh.rotation.y += dt * 8;
+      pr.obj.position.set(cx, cy, cz);
+      if (pr.spin) {
+        pr.obj.rotation.z += dt * 7.5;
+        pr.obj.rotation.x += dt * 3.2;
+      }
+
+      const projAlpha = t > 0.85 ? Math.max(0, 1 - (t - 0.85) / 0.15) : 1.0;
+      for (const mat of pr.shaderMats) {
+        mat.uniforms.uTime.value = this.elapsed;
+        mat.uniforms.uAlpha.value = projAlpha;
+      }
 
       pr.trailAccum += dt;
-      if (pr.trailAccum >= 0.045) {
+      if (pr.trailAccum >= 0.04) {
         pr.trailAccum = 0;
         this.spawnParticles(cx, cy, cz, pr.color, 2, 1.4, false);
+      }
+    }
+
+    // 5. Update 3D Reaction Bursts & Targeting Shapes
+    for (let i = this.activeBursts.length - 1; i >= 0; i--) {
+      const b = this.activeBursts[i];
+      b.age += dt;
+      if (b.age >= b.duration) {
+        this.root.remove(b.obj);
+        disposeObjectMaterials(b.obj);
+        this.activeBursts.splice(i, 1);
+        continue;
+      }
+      const p = b.age / b.duration;
+      const eased = 1 - Math.pow(1 - p, 2);
+      if (b.spinSpeed !== 0) {
+        const s = b.startScale + (b.endScale - b.startScale) * eased;
+        b.obj.scale.setScalar(s);
+        b.obj.rotation.y += b.spinSpeed * dt;
+      }
+      if (b.dropFromY !== undefined && b.endY !== undefined) {
+        b.obj.position.y = b.dropFromY + (b.endY - b.dropFromY) * eased;
+      }
+
+      const fadeIn = Math.min(1, p / 0.12);
+      const fadeOut = p > 0.6 ? Math.max(0, 1 - (p - 0.6) / 0.4) : 1.0;
+      const alpha = fadeIn * fadeOut;
+      for (const mat of b.shaderMats) {
+        mat.uniforms.uTime.value = this.elapsed;
+        mat.uniforms.uAlpha.value = alpha;
       }
     }
   }
 
   public dispose() {
     this.clearAll();
-    this.magicCircleTex.dispose();
+    this.shaderBank.dispose();
+    this.fallbackCircleTex.dispose();
+    for (const tex of this.circleTexMap.values()) tex.dispose();
+    this.circleTexMap.clear();
     this.ringGeo.dispose();
-    this.projGeo.dispose();
+    this.projFallbackGeo.dispose();
     this.shockwaveGeo.dispose();
-    this.particleInst.geometry.dispose();
-    (this.particleInst.material as THREE.Material).dispose();
+    this.particleGeo.dispose();
+    (this.particlePoints.material as THREE.Material).dispose();
   }
 }

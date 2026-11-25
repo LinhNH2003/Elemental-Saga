@@ -27,6 +27,8 @@ import {
   SpellDef,
 } from './core/types';
 import {
+  archiveCorruptSaveAndUnblock,
+  backupBeforeImport,
   createInitialSave,
   exportSaveToJson,
   loadSaveGame,
@@ -44,7 +46,9 @@ import {
 import { CombatSimulation } from './sim/combatSim';
 import {
   ARCANE_CHEST_COST,
+  MAX_ENHANCE_LEVEL,
   MAX_INVENTORY_CAPACITY,
+  addItemsWithOverflow,
   ascendEquipmentRarity,
   enhanceEquipment,
   engraveEquipment,
@@ -64,6 +68,7 @@ import { SanctumDock } from './ui/hub/SanctumDock';
 import {
   BattleOutcomeModal,
   BattleResultSummary,
+  CorruptSaveModal,
   OfflineReportModal,
   PauseModal,
 } from './ui/modals/GameModals';
@@ -77,6 +82,11 @@ import {
   MagicLibraryPanel,
 } from './ui/panels/MagicAndLabPanels';
 import { IdlePanel, QuestPanel, WorldMapPanel } from './ui/panels/WorldAndIdlePanels';
+import {
+  PORTRAIT_PHONE_QUERY,
+  RotateDeviceOverlay,
+  requestLandscapeLock,
+} from './ui/shared/RotateDeviceOverlay';
 
 interface ActiveCombatRequest {
   mode: CombatMode;
@@ -86,6 +96,41 @@ interface ActiveCombatRequest {
 }
 
 const QUALITY_ORDER: AnimationQuality[] = ['cinematic', 'balanced', 'performance'];
+
+// Developer tools (instant offline claim, balance simulator) only in dev builds or with ?dev=1 (GDD §14.4)
+const IS_DEV =
+  import.meta.env.DEV ||
+  (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('dev'));
+
+const HEARTBEAT_SAVE_MS = 60_000;
+
+/** Player-readable "missing X" text for the Insufficient Resource UX state (GDD §12.4), or null if affordable. */
+function describeMissing(
+  player: SaveGame['player'],
+  cost: { essence?: number; holyDust?: number; astralShards?: number },
+): string | null {
+  const parts: string[] = [];
+  if (cost.essence && player.essence < cost.essence) {
+    parts.push(`${(cost.essence - player.essence).toLocaleString()} Tinh Hoa`);
+  }
+  if (cost.holyDust && player.holyDust < cost.holyDust) {
+    parts.push(`${cost.holyDust - player.holyDust} Bụi`);
+  }
+  if (cost.astralShards && player.astralShards < cost.astralShards) {
+    parts.push(`${cost.astralShards - player.astralShards} Mảnh Tinh Tú`);
+  }
+  return parts.length > 0 ? `Thiếu ${parts.join(', ')}` : null;
+}
+
+function downloadJson(json: string, fileName: string) {
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 function applyExpAndLevelUp(
   level: number,
@@ -103,6 +148,43 @@ function applyExpAndLevelUp(
   return { level: curLv, exp: curExp };
 }
 
+/**
+ * Credits an offline report into the save exactly once and moves the offline clock forward,
+ * so the result can be persisted BEFORE the report is shown (GDD §10.4).
+ */
+function applyOfflineReport(
+  save: SaveGame,
+  report: OfflineReport,
+  nowMs: number,
+): { save: SaveGame; report: OfflineReport } {
+  const lv = applyExpAndLevelUp(save.player.level, save.player.exp, report.exp);
+  const bag = addItemsWithOverflow(save.inventory.items, report.droppedItems);
+  const nextMats = { ...save.inventory.materials };
+  const addMats = (mats: Partial<Record<ElementId, number>>) => {
+    for (const [el, amt] of Object.entries(mats)) {
+      nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
+    }
+  };
+  addMats(report.materials);
+  addMats(bag.overflow.materials);
+
+  return {
+    save: {
+      ...save,
+      player: {
+        ...save.player,
+        level: lv.level,
+        exp: lv.exp,
+        essence: save.player.essence + report.essence + bag.overflow.essence,
+        holyDust: save.player.holyDust + report.holyDust + bag.overflow.holyDust,
+      },
+      inventory: { ...save.inventory, materials: nextMats, items: bag.items },
+      idle: { ...save.idle, lastLogoutAt: nowMs },
+    },
+    report: bag.overflow.names.length > 0 ? { ...report, autoDismantled: bag.overflow } : report,
+  };
+}
+
 export function App() {
   const [save, setSave] = useState<SaveGame>(() => createInitialSave());
   const [hasExistingSave, setHasExistingSave] = useState(false);
@@ -117,6 +199,7 @@ export function App() {
   const [offlineReport, setOfflineReport] = useState<OfflineReport | null>(null);
   const [floatingCallouts, setFloatingCallouts] = useState<FloatingCallout[]>([]);
   const [toastText, setToastText] = useState<string | null>(null);
+  const [corruptSaveRaw, setCorruptSaveRaw] = useState<unknown>(undefined);
 
   // Refs for stable Three.js engine & zero-remount render loop
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -204,8 +287,28 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const autoStart = params.get('autostart') === '1';
 
-    loadSaveGame().then(({ save: loaded, isExisting }) => {
+    loadSaveGame().then((result) => {
       if (!active) return;
+      let loaded = result.save;
+      const { isExisting } = result;
+
+      if (result.corruptRaw !== undefined) setCorruptSaveRaw(result.corruptRaw);
+      if (result.recoveredFromBackup) {
+        showToast('Save chính bị lỗi — đã khôi phục từ bản sao lưu gần nhất.');
+      }
+
+      // Credit offline rewards and persist BEFORE showing the report, so a reload can never claim twice
+      if (isExisting) {
+        const nowMs = Date.now();
+        const report = calculateOfflineRewards(loaded, nowMs);
+        if (report) {
+          const applied = applyOfflineReport(loaded, report, nowMs);
+          loaded = applied.save;
+          void persistSaveGame(loaded);
+          setOfflineReport(applied.report);
+        }
+      }
+
       setSave(loaded);
       saveRef.current = loaded;
       setHasExistingSave(isExisting);
@@ -213,11 +316,6 @@ export function App() {
       soundEngine.setVolume(loaded.settings.sfxVolume ?? 0.85);
       viewportRef.current?.setAnimationQuality(loaded.settings.animationQuality);
       viewportRef.current?.setScreenShakeEnabled(loaded.settings.screenShake ?? true);
-
-      if (isExisting) {
-        const report = calculateOfflineRewards(loaded, Date.now());
-        if (report) setOfflineReport(report);
-      }
 
       if (autoStart) {
         document.body.dataset.state = 'playing';
@@ -228,7 +326,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [showToast]);
 
   // Handle Battle Completion (Awards, Level-Up, Unlocks, Frozen Summary Snapshot)
   const finalizeCombatOutcome = useCallback(
@@ -245,6 +343,7 @@ export function App() {
       let rewardExp = 0;
       let rewardMaterial: { element: ElementId; amount: number } | undefined;
       let droppedItem = null as BattleResultSummary['droppedItem'];
+      let autoDismantled: BattleResultSummary['autoDismantled'];
       let unlockedAreaName: string | null = null;
 
       if (victory || (sim.mode === 'survival' && sim.wave > 1)) {
@@ -273,6 +372,9 @@ export function App() {
             itemLevel: Math.max(1, Math.min(curSave.player.level + 2, area.recommendedLevel + 2)),
             elementBias: boss.element,
           });
+          // Bag full → the drop is dismantled into resources instead of vanishing
+          const preview = addItemsWithOverflow(curSave.inventory.items, [droppedItem]);
+          if (preview.overflow.names.length > 0) autoDismantled = preview.overflow;
         }
 
         // Check next area unlock on Guardian Boss defeat
@@ -312,9 +414,20 @@ export function App() {
               (nextMaterials[rewardMaterial.element] ?? 0) + rewardMaterial.amount;
           }
 
-          const nextItems = droppedItem
-            ? [droppedItem, ...prev.inventory.items].slice(0, MAX_INVENTORY_CAPACITY)
-            : prev.inventory.items;
+          const bag = addItemsWithOverflow(prev.inventory.items, droppedItem ? [droppedItem] : []);
+          for (const [el, amt] of Object.entries(bag.overflow.materials)) {
+            nextMaterials[el as ElementId] = (nextMaterials[el as ElementId] ?? 0) + (amt ?? 0);
+          }
+
+          const nextCleared =
+            victory && sim.mode === 'dungeon' && sim.dungeonDifficulty
+              ? {
+                  ...prev.progression.clearedDungeons,
+                  [area.id]: Array.from(
+                    new Set([...(prev.progression.clearedDungeons[area.id] ?? []), sim.dungeonDifficulty]),
+                  ),
+                }
+              : prev.progression.clearedDungeons;
 
           return {
             ...prev,
@@ -322,12 +435,13 @@ export function App() {
               ...prev.player,
               level: lv.level,
               exp: lv.exp,
-              essence: prev.player.essence + rewardEssence,
-              holyDust: prev.player.holyDust + (victory ? 3 : 1),
+              essence: prev.player.essence + rewardEssence + bag.overflow.essence,
+              holyDust: prev.player.holyDust + (victory ? 3 : 1) + bag.overflow.holyDust,
             },
             progression: {
               ...prev.progression,
               unlockedAreas: nextUnlocked,
+              clearedDungeons: nextCleared,
               defeatedBosses: victory
                 ? {
                     ...prev.progression.defeatedBosses,
@@ -349,7 +463,7 @@ export function App() {
             inventory: {
               ...prev.inventory,
               materials: nextMaterials,
-              items: nextItems,
+              items: bag.items,
             },
           };
         });
@@ -385,6 +499,7 @@ export function App() {
         rewardExp,
         rewardMaterial,
         droppedItem,
+        autoDismantled,
         unlockedAreaName,
       };
 
@@ -582,6 +697,7 @@ export function App() {
   }, []);
 
   const handleStartFromTitle = useCallback(() => {
+    void requestLandscapeLock();
     document.body.dataset.state = 'playing';
     setShellState('playing');
     setSceneMode('sanctum');
@@ -589,6 +705,7 @@ export function App() {
   }, []);
 
   const handleQuickIgnisDemo = useCallback(() => {
+    void requestLandscapeLock();
     startCombat({
       mode: 'boss',
       areaId: 'inferno_abyss',
@@ -604,7 +721,46 @@ export function App() {
     });
   }, [commitSave]);
 
-  // Global keyboard controls + focus/blur safety (clear held keys on blur, never auto-pause)
+  // Auto-pause live combat when the app is backgrounded or the phone is rotated to portrait,
+  // and flush the save on hide so the offline clock starts when the player actually leaves
+  useEffect(() => {
+    const pauseIfInCombat = () => {
+      if (shellStateRef.current !== 'playing' || sceneModeRef.current !== 'combat') return;
+      heldKeysRef.current.clear();
+      touchMoveRef.current = { x: 0, z: 0 };
+      manualChannelBtnRef.current = false;
+      document.body.dataset.state = 'paused';
+      setShellState('paused');
+    };
+    const flushSave = () => {
+      if (shellStateRef.current !== 'title') void persistSaveGame(saveRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        pauseIfInCombat();
+        flushSave();
+      }
+    };
+    const portraitTouch = window.matchMedia(PORTRAIT_PHONE_QUERY);
+    const onOrientation = () => {
+      if (portraitTouch.matches) pauseIfInCombat();
+    };
+    const heartbeat = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && shellStateRef.current === 'playing') flushSave();
+    }, HEARTBEAT_SAVE_MS);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushSave);
+    portraitTouch.addEventListener('change', onOrientation);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushSave);
+      portraitTouch.removeEventListener('change', onOrientation);
+      window.clearInterval(heartbeat);
+    };
+  }, []);
+
+  // Global keyboard controls + focus/blur safety (clear held keys on blur)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -806,6 +962,13 @@ export function App() {
       const spell = SPELL_MAP[spellId];
       if (!spell) return;
       const cost = spell.tier === 'supreme' ? 850 : spell.tier === 'intermediate' ? 350 : 120;
+      const cur = saveRef.current;
+      if (cur.magic.learnedSpells.includes(spellId)) return;
+      const missing = describeMissing(cur.player, { essence: cost });
+      if (missing) {
+        showToast(`${missing} để lĩnh hội ${spell.name}.`);
+        return;
+      }
       commitSave((prev) => {
         if (prev.player.essence < cost || prev.magic.learnedSpells.includes(spellId)) return prev;
         soundEngine.playForge();
@@ -848,6 +1011,13 @@ export function App() {
 
   const handleUpgradeMastery = useCallback(
     (spellId: string) => {
+      const cur = saveRef.current.magic.spellMastery[spellId] ?? { level: 1, exp: 0 };
+      if (cur.level >= 20) return;
+      const missing = describeMissing(saveRef.current.player, { essence: cur.level * 180 });
+      if (missing) {
+        showToast(`${missing} để nâng Thông Thạo.`);
+        return;
+      }
       commitSave((prev) => {
         const cur = prev.magic.spellMastery[spellId] ?? { level: 1, exp: 0 };
         const cost = cur.level * 180;
@@ -866,7 +1036,7 @@ export function App() {
         };
       });
     },
-    [commitSave],
+    [commitSave, showToast],
   );
 
   const handleUpgradeTalent = useCallback(
@@ -1002,9 +1172,20 @@ export function App() {
   // Forge 6 Operations
   const handleEnhanceItem = useCallback(
     (uid: string) => {
+      const item = saveRef.current.inventory.items.find((i) => i.uid === uid);
+      if (!item) return;
+      if (item.enhanceLevel >= MAX_ENHANCE_LEVEL) {
+        showToast(`Đã đạt cường hóa tối đa +${MAX_ENHANCE_LEVEL}.`);
+        return;
+      }
+      const missing = describeMissing(saveRef.current.player, getEnhanceCost(item));
+      if (missing) {
+        showToast(`${missing} để cường hóa.`);
+        return;
+      }
       commitSave((prev) => {
         const target = prev.inventory.items.find((i) => i.uid === uid);
-        if (!target || target.enhanceLevel >= 20) return prev;
+        if (!target || target.enhanceLevel >= MAX_ENHANCE_LEVEL) return prev;
         const cost = getEnhanceCost(target);
         if (prev.player.essence < cost.essence || prev.player.holyDust < cost.holyDust) return prev;
         soundEngine.playForge();
@@ -1026,7 +1207,7 @@ export function App() {
         };
       });
     },
-    [commitSave],
+    [commitSave, showToast],
   );
 
   const handleToggleLockAffix = useCallback(
@@ -1053,6 +1234,13 @@ export function App() {
 
   const handleReforgeItem = useCallback(
     (uid: string) => {
+      const item = saveRef.current.inventory.items.find((i) => i.uid === uid);
+      if (!item) return;
+      const missing = describeMissing(saveRef.current.player, getReforgeCost(item));
+      if (missing) {
+        showToast(`${missing} để tẩy luyện.`);
+        return;
+      }
       commitSave((prev) => {
         const target = prev.inventory.items.find((i) => i.uid === uid);
         if (!target) return prev;
@@ -1080,6 +1268,11 @@ export function App() {
 
   const handleEngraveItem = useCallback(
     (uid: string, element: ElementId) => {
+      const have = saveRef.current.inventory.materials[element] ?? 0;
+      if (have < 3) {
+        showToast(`Thiếu ${3 - have} tinh thể ${ELEMENTS[element].name} để khắc ấn.`);
+        return;
+      }
       commitSave((prev) => {
         const matCount = prev.inventory.materials[element] ?? 0;
         if (matCount < 3) return prev;
@@ -1103,6 +1296,13 @@ export function App() {
 
   const handleAscendItem = useCallback(
     (uid: string) => {
+      const item = saveRef.current.inventory.items.find((i) => i.uid === uid);
+      if (!item || !getNextRarity(item.rarity)) return;
+      const missing = describeMissing(saveRef.current.player, { essence: 600, astralShards: 1 });
+      if (missing) {
+        showToast(`${missing} để thăng phẩm.`);
+        return;
+      }
       commitSave((prev) => {
         const target = prev.inventory.items.find((i) => i.uid === uid);
         if (!target || !getNextRarity(target.rarity)) return prev;
@@ -1131,6 +1331,16 @@ export function App() {
 
   const handleCraftTargeted = useCallback(
     (slot: EquipmentSlot, setId: EquipmentSetId) => {
+      const cur = saveRef.current;
+      if (cur.inventory.items.length >= MAX_INVENTORY_CAPACITY) {
+        showToast(`Túi đồ đã đầy (${MAX_INVENTORY_CAPACITY}/${MAX_INVENTORY_CAPACITY}) — hãy tháo dỡ trang bị cũ!`);
+        return;
+      }
+      const missing = describeMissing(cur.player, { essence: 380, holyDust: 4 });
+      if (missing) {
+        showToast(`${missing} để chế tạo.`);
+        return;
+      }
       commitSave((prev) => {
         if (
           prev.inventory.items.length >= MAX_INVENTORY_CAPACITY ||
@@ -1156,7 +1366,7 @@ export function App() {
           },
           inventory: {
             ...prev.inventory,
-            items: [crafted, ...prev.inventory.items].slice(0, MAX_INVENTORY_CAPACITY),
+            items: [crafted, ...prev.inventory.items],
           },
         };
       });
@@ -1167,6 +1377,15 @@ export function App() {
 
   const handleTransferEnhance = useCallback(
     (sourceUid: string, targetUid: string) => {
+      const items = saveRef.current.inventory.items;
+      const srcItem = items.find((i) => i.uid === sourceUid);
+      const dstItem = items.find((i) => i.uid === targetUid);
+      if (!srcItem || !dstItem || srcItem.enhanceLevel <= 0) return;
+      // Never wipe the source's levels when the target would gain nothing
+      if (transferEnhancement(srcItem, dstItem).transferredLevels <= 0) {
+        showToast('Trang bị đích đã có cấp cường hóa cao hơn — chuyển giao không có lợi.');
+        return;
+      }
       commitSave((prev) => {
         const src = prev.inventory.items.find((i) => i.uid === sourceUid);
         const dst = prev.inventory.items.find((i) => i.uid === targetUid);
@@ -1231,10 +1450,14 @@ export function App() {
   const handleOpenArcaneChest = useCallback(() => {
     const cur = saveRef.current;
     if (cur.inventory.items.length >= MAX_INVENTORY_CAPACITY) {
-      showToast('Túi đồ đã đầy (40/40) — hãy tháo dỡ trang bị cũ!');
+      showToast(`Túi đồ đã đầy (${MAX_INVENTORY_CAPACITY}/${MAX_INVENTORY_CAPACITY}) — hãy tháo dỡ trang bị cũ!`);
       return;
     }
-    if (cur.player.essence < ARCANE_CHEST_COST) return;
+    const missing = describeMissing(cur.player, { essence: ARCANE_CHEST_COST });
+    if (missing) {
+      showToast(`${missing} để mở rương.`);
+      return;
+    }
     const rng = new SeededRandom((Date.now() ^ cur.inventory.items.length ^ cur.player.essence) >>> 0);
     const rolled = openArcaneChest(rng, cur.player.level);
     commitSave((prev) => {
@@ -1253,7 +1476,7 @@ export function App() {
         },
         inventory: {
           ...prev.inventory,
-          items: [rolled, ...prev.inventory.items].slice(0, MAX_INVENTORY_CAPACITY),
+          items: [rolled, ...prev.inventory.items],
         },
       };
     });
@@ -1280,6 +1503,12 @@ export function App() {
 
   const handleUpgradeRelic = useCallback(
     (relicId: string) => {
+      const lvNow = saveRef.current.inventory.relics[relicId] ?? 0;
+      const missing = describeMissing(saveRef.current.player, { essence: (lvNow + 1) * 420 });
+      if (missing) {
+        showToast(`${missing} để nâng Cổ Vật.`);
+        return;
+      }
       commitSave((prev) => {
         const curLv = prev.inventory.relics[relicId] ?? 0;
         const cost = (curLv + 1) * 420;
@@ -1373,43 +1602,29 @@ export function App() {
     [commitSave],
   );
 
-  const handleSimulateOfflineClaim = useCallback((hours: number) => {
-    const cur = saveRef.current;
-    const simulatedNow = cur.idle.lastLogoutAt + hours * 3600 * 1000;
-    const report = calculateOfflineRewards(cur, simulatedNow, 1);
-    if (report) setOfflineReport(report);
-  }, []);
+  // Dev-only (?dev=1): fast-forward the offline clock to QA the reward flow
+  const handleSimulateOfflineClaim = useCallback(
+    (hours: number) => {
+      if (!IS_DEV) return;
+      const cur = saveRef.current;
+      const simulatedNow = cur.idle.lastLogoutAt + hours * 3600 * 1000;
+      const report = calculateOfflineRewards(cur, simulatedNow, 1);
+      if (!report) return;
+      const nowMs = Date.now();
+      const applied = applyOfflineReport(cur, report, nowMs);
+      commitSave((prev) => applyOfflineReport(prev, report, nowMs).save);
+      setOfflineReport(applied.report);
+    },
+    [commitSave],
+  );
 
+  // Rewards were already credited and saved when the report was created; this only dismisses it
   const handleClaimOfflineReport = useCallback(() => {
     if (!offlineReport) return;
-    const rep = offlineReport;
-    commitSave((prev) => {
-      const lv = applyExpAndLevelUp(prev.player.level, prev.player.exp, rep.exp);
-      const nextMats = { ...prev.inventory.materials };
-      for (const [el, amt] of Object.entries(rep.materials)) {
-        nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
-      }
-      return {
-        ...prev,
-        player: {
-          ...prev.player,
-          level: lv.level,
-          exp: lv.exp,
-          essence: prev.player.essence + rep.essence,
-          holyDust: prev.player.holyDust + rep.holyDust,
-        },
-        inventory: {
-          ...prev.inventory,
-          materials: nextMats,
-          items: [...rep.droppedItems, ...prev.inventory.items].slice(0, MAX_INVENTORY_CAPACITY),
-        },
-        idle: { ...prev.idle, lastLogoutAt: Date.now() },
-      };
-    });
     soundEngine.playVictory();
     setOfflineReport(null);
-    showToast(`Đã nhận +${rep.essence.toLocaleString()} Tinh Hoa từ Thám Hiểm Ngoại Tuyến!`);
-  }, [offlineReport, commitSave, showToast]);
+    showToast(`Đã nhận +${offlineReport.essence.toLocaleString()} Tinh Hoa từ Thám Hiểm Ngoại Tuyến!`);
+  }, [offlineReport, showToast]);
 
   // Settings & Save Import/Export/Reset
   const handleChangeQuality = useCallback(
@@ -1451,28 +1666,42 @@ export function App() {
   }, [handleChangeQuality]);
 
   const handleExportJson = useCallback(() => {
-    const json = exportSaveToJson(saveRef.current);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'elemental-saga-save.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJson(exportSaveToJson(saveRef.current), 'elemental-saga-save.json');
   }, []);
 
   const handleImportJson = useCallback(
     (text: string): string | null => {
       const { save: parsed, error } = parseImportedSave(text);
       if (!parsed) return error ?? 'Không thể đọc dữ liệu.';
+      // Back up the current save before the import replaces it (GDD §13.4)
+      const previous = saveRef.current;
       setSave(parsed);
       saveRef.current = parsed;
-      void persistSaveGame(parsed);
+      void backupBeforeImport(previous).then(() => persistSaveGame(parsed));
       showToast('Khôi phục dữ liệu Save Game thành công!');
       return null;
     },
     [showToast],
   );
+
+  // Corrupt save flow (GDD §13.5): the player decides; nothing is overwritten silently
+  const handleExportCorruptSave = useCallback(() => {
+    const raw = corruptSaveRaw;
+    downloadJson(typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2), 'elemental-saga-save-loi.json');
+  }, [corruptSaveRaw]);
+
+  const handleStartFreshAfterCorrupt = useCallback(() => {
+    const raw = corruptSaveRaw;
+    void archiveCorruptSaveAndUnblock(raw)
+      .then(() => resetSaveGame())
+      .then((fresh) => {
+        setSave(fresh);
+        saveRef.current = fresh;
+        setHasExistingSave(false);
+        setCorruptSaveRaw(undefined);
+        showToast('Đã cất bản lỗi và tạo tiến trình mới.');
+      });
+  }, [corruptSaveRaw, showToast]);
 
   const handleResetSave = useCallback(() => {
     void resetSaveGame().then((fresh) => {
@@ -1639,6 +1868,7 @@ export function App() {
             <IdlePanel
               save={save}
               onUpdateIdleConfig={handleUpdateIdleConfig}
+              showDevTools={IS_DEV}
               onSimulateOfflineClaim={handleSimulateOfflineClaim}
               onClose={() => setActivePanel('none')}
             />
@@ -1647,6 +1877,7 @@ export function App() {
           {activePanel === 'settings' && (
             <SettingsSavePanel
               save={save}
+              showDevTools={IS_DEV}
               onChangeQuality={handleChangeQuality}
               onChangeSfxVolume={handleChangeSfxVolume}
               onToggleScreenShake={handleToggleScreenShake}
@@ -1734,6 +1965,17 @@ export function App() {
       {/* OFFLINE IDLE REPORT MODAL */}
       {shellState === 'playing' && offlineReport && (
         <OfflineReportModal report={offlineReport} onClaim={handleClaimOfflineReport} />
+      )}
+
+      {/* Portrait phones must rotate to landscape (CSS-driven, always mounted) */}
+      <RotateDeviceOverlay />
+
+      {/* CORRUPT SAVE DECISION (blocks play until the player chooses) */}
+      {corruptSaveRaw !== undefined && (
+        <CorruptSaveModal
+          onExportRaw={handleExportCorruptSave}
+          onStartFresh={handleStartFreshAfterCorrupt}
+        />
       )}
     </div>
   );

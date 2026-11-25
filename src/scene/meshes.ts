@@ -9,6 +9,16 @@ import {
   createStoneCourtyardTextures,
 } from './materials';
 
+export interface AnimatorHandle {
+  mixer: THREE.AnimationMixer;
+  actions: Record<string, THREE.AnimationAction>;
+  currentName: string;
+  lockUntil: number;
+  playLoop: (name: string, fadeSec?: number) => void;
+  playOnce: (name: string, fallbackLoop?: string, fadeSec?: number, clampEnd?: boolean) => void;
+  update: (dt: number) => void;
+}
+
 export interface MageRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -17,6 +27,7 @@ export interface MageRig {
   staffHalo: THREE.Mesh;
   floatingTome: THREE.Group;
   setStaffElement: (el: ElementId) => void;
+  animator?: AnimatorHandle;
 }
 
 export interface BossRig {
@@ -26,6 +37,7 @@ export interface BossRig {
   auraRing: THREE.Mesh;
   orbitParts: THREE.Object3D[];
   hitFlashMaterials: THREE.MeshStandardMaterial[];
+  animator?: AnimatorHandle;
 }
 
 export interface SanctumWorldRig {
@@ -40,6 +52,16 @@ export interface SanctumWorldRig {
   ambientMotes: THREE.InstancedMesh;
   moteBase: { x: number; y: number; z: number; speed: number; phase: number; scale: number }[];
   interactables: THREE.Object3D[];
+  mixers?: THREE.AnimationMixer[];
+  monuments?: {
+    nexus: THREE.Group;
+    portal: THREE.Group;
+    library: THREE.Group;
+    lab: THREE.Group;
+    forge: THREE.Group;
+    shrine: THREE.Group;
+    questBoard: THREE.Group;
+  };
 }
 
 let sharedShadowTex: THREE.CanvasTexture | null = null;
@@ -60,6 +82,7 @@ function getContactShadowDisc(radius: number, opacity = 0.68): THREE.Mesh {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = 0.025;
+  mesh.userData.isContactShadow = true;
   return mesh;
 }
 
@@ -81,6 +104,7 @@ function getGroundAuraDisc(radius: number, colorHex: number, maxAnisotropy: numb
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = 0.036;
+  mesh.userData.isGroundAura = true;
   return mesh;
 }
 
@@ -1055,6 +1079,15 @@ export function buildSanctumWorld(maxAnisotropy: number, isSoftwareGl = false): 
     ambientMotes,
     moteBase,
     interactables,
+    monuments: {
+      nexus: spireGroup,
+      portal: portalGroup,
+      library: libGroup,
+      lab: labGroup,
+      forge: forgeGroup,
+      shrine: relicGroup,
+      questBoard: questGroup,
+    },
   };
 }
 
@@ -1131,20 +1164,26 @@ export function buildArenaWorld(
     isSoftwareGl,
   );
 
+  const pylonSlots: THREE.Group[] = [];
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     const px = Math.cos(a) * 11.75;
     const pz = Math.sin(a) * 11.75;
+    const slot = new THREE.Group();
+    slot.position.set(px, 0, pz);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.85, 0.8, 6), pylonMat);
-    base.position.set(px, 0.4, pz);
+    base.position.set(0, 0.4, 0);
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.54, 2.8, 6), pylonMat);
-    shaft.position.set(px, 2.2, pz);
+    shaft.position.set(0, 2.2, 0);
     shaft.castShadow = true;
     const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), crystalMat);
-    beacon.position.set(px, 4.15, pz);
+    beacon.position.set(0, 4.15, 0);
     beacon.scale.set(0.75, 1.4, 0.75);
-    root.add(base, shaft, beacon);
+    slot.add(base, shaft, beacon);
+    root.add(slot);
+    pylonSlots.push(slot);
   }
+  root.userData.pylonSlots = pylonSlots;
 
   // Natural perimeter formations (InstancedMesh with per-instance color & ±15% scale variation)
   const rockMat = new THREE.MeshStandardMaterial({

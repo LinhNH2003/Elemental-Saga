@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Phone held in landscape (the supported mobile orientation). Desktop & tablets are unaffected. */
+@custom-variant phone (@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px));
+
 @layer base {
   html,
   body,
@@ -39,6 +42,47 @@
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* In landscape the notch / camera cut-out sits on the left or right edge */
+.pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Portrait phones are asked to rotate (landscape-only on mobile) */
+.rotate-device-overlay {
+  display: none;
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 520px) {
+  .rotate-device-overlay {
+    display: flex;
+  }
+}
+
+@keyframes rotate-device-hint {
+  0%,
+  25% {
+    transform: rotate(0deg);
+  }
+  65%,
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+
+.rotate-device-hint {
+  animation: rotate-device-hint 2.2s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rotate-device-hint {
+    animation: none;
+  }
 }
 
 .no-scrollbar {

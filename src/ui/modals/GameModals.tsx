@@ -1,6 +1,24 @@
 import React from 'react';
 import { ELEMENTS } from '../../content/elements';
-import { EquipmentItem, OfflineReport } from '../../core/types';
+import { AutoDismantleSummary, EquipmentItem, OfflineReport } from '../../core/types';
+import { ConfirmButton } from '../shared/ConfirmButton';
+
+/** Shows drops that did not fit the full bag and were converted into resources. */
+const AutoDismantleNotice: React.FC<{ summary: AutoDismantleSummary }> = ({ summary }) => (
+  <div className="rounded-lg border border-[#f59e0b]/50 bg-[#2a1f0e] p-2.5 text-xs text-[#fde68a] leading-relaxed">
+    <div className="font-bold">Túi đồ đầy — đã tự tháo dỡ {summary.names.length} món:</div>
+    <div className="text-[#fcd34d]/90">{summary.names.join(', ')}</div>
+    <div className="tabular-nums mt-0.5">
+      +{summary.essence.toLocaleString()} Tinh Hoa · +{summary.holyDust} Bụi
+      {Object.entries(summary.materials).map(([el, amt]) => (
+        <span key={el}>
+          {' '}
+          · +{amt} {ELEMENTS[el as keyof typeof ELEMENTS].materialName}
+        </span>
+      ))}
+    </div>
+  </div>
+);
 
 interface PauseModalProps {
   inCombat: boolean;
@@ -79,6 +97,8 @@ export interface BattleResultSummary {
   rewardExp: number;
   rewardMaterial?: { element: keyof typeof ELEMENTS; amount: number };
   droppedItem?: EquipmentItem | null;
+  /** Set when the bag was full and the drop was auto-dismantled. */
+  autoDismantled?: AutoDismantleSummary;
   unlockedAreaName?: string | null;
 }
 
@@ -151,11 +171,12 @@ export const BattleOutcomeModal: React.FC<{
               <span className="font-bold text-[#4ade80]">+{summary.rewardMaterial.amount}</span>
             </div>
           )}
-          {summary.droppedItem && (
+          {summary.droppedItem && !summary.autoDismantled && (
             <div className="pt-1 border-t border-[#293554] text-[#f59e0b] font-bold">
               Rơi trang bị: {summary.droppedItem.name} (Cấp {summary.droppedItem.itemLevel})
             </div>
           )}
+          {summary.autoDismantled && <AutoDismantleNotice summary={summary.autoDismantled} />}
           {summary.unlockedAreaName && (
             <div className="pt-1 border-t border-[#293554] text-[#4ade80] font-bold">
               Mở khóa khu vực mới: {summary.unlockedAreaName}!
@@ -211,6 +232,11 @@ export const OfflineReportModal: React.FC<{
         <p className="text-xs text-[#9cb0cf] mt-1 tabular-nums">
           Thời gian tích lũy: {hours} giờ {mins} phút ({report.cyclesCompleted} lượt hoàn thành · Tối đa 8 giờ)
         </p>
+        {report.elapsedSeconds > report.cappedSeconds && (
+          <p className="text-[11px] text-[#fbbf24] mt-0.5 tabular-nums">
+            Vắng mặt {Math.floor(report.elapsedSeconds / 3600)} giờ — phần vượt quá 8 giờ không được tính.
+          </p>
+        )}
 
         <div className="grid grid-cols-2 gap-2.5 my-4 tabular-nums">
           <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
@@ -242,14 +268,62 @@ export const OfflineReportModal: React.FC<{
           ))}
         </div>
 
+        {report.autoDismantled && (
+          <div className="mb-4">
+            <AutoDismantleNotice summary={report.autoDismantled} />
+          </div>
+        )}
+
         <button
           type="button"
           onClick={onClaim}
           className="w-full py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
         >
-          Nhận Toàn Bộ Phần Thưởng
+          Đã Nhận — Tiếp Tục
         </button>
       </div>
     </div>
   );
 };
+
+/**
+ * Shown when every stored save copy is unreadable (GDD §13.5). Progress is never reset
+ * silently: the player can export the broken data first, then explicitly start over.
+ */
+export const CorruptSaveModal: React.FC<{
+  onExportRaw: () => void;
+  onStartFresh: () => void;
+}> = ({ onExportRaw, onStartFresh }) => (
+  <div className="fixed inset-0 z-[60] bg-[#060912]/90 flex items-center justify-center p-4">
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-label="Dữ liệu lưu bị lỗi"
+      className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 border-[#e11d48] rounded-xl p-5 sm:p-6 shadow-2xl"
+    >
+      <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#fb7185]">Dữ Liệu Lưu Bị Lỗi</div>
+      <h2 className="font-display text-xl font-bold text-[#f8f2e2] mt-1">Không thể đọc tiến trình</h2>
+      <p className="text-xs text-[#b8c8e2] mt-2 leading-relaxed">
+        Bản lưu chính và các bản sao lưu đều không hợp lệ. Tiến trình chưa bị xóa. Bạn nên xuất bản lỗi ra
+        tệp để giữ lại, sau đó mới chọn bắt đầu lại.
+      </p>
+      <div className="flex flex-col gap-2.5 mt-5">
+        <button
+          type="button"
+          onClick={onExportRaw}
+          className="w-full min-h-[44px] py-2.5 rounded-lg bg-[#1c2947] hover:bg-[#25365e] text-[#67e8f9] font-bold text-sm border border-[#38bdf8]/50 cursor-pointer"
+        >
+          Xuất Bản Lỗi (.json)
+        </button>
+        <ConfirmButton
+          onConfirm={onStartFresh}
+          confirmLabel="Chắc chắn? Nhấn lần nữa để bắt đầu lại"
+          className="w-full min-h-[44px] py-2.5 rounded-lg font-bold text-sm cursor-pointer"
+          idleClassName="bg-[#361520] hover:bg-[#4a1c2b] text-[#fda4af] border border-[#f43f5e]/50"
+        >
+          Bắt Đầu Tiến Trình Mới
+        </ConfirmButton>
+      </div>
+    </div>
+  </div>
+);

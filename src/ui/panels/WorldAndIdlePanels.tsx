@@ -10,6 +10,7 @@ import {
   SaveGame,
 } from '../../core/types';
 import { ElementSvgIcon } from '../shared/ElementIcons';
+import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
 interface WorldPanelProps {
   save: SaveGame;
@@ -32,13 +33,13 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
   const kills = save.progression.defeatedBosses[boss.id] ?? 0;
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Bản Đồ Thế Giới"
-        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('lg')}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
               Cổng Thám Hiểm · 11 Khu Vực & Vệ Thần
@@ -48,15 +49,15 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            className={PANEL_CLOSE_BUTTON_CLASS}
           >
             Đóng
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
           {/* Left 11 Realms List */}
-          <div className="md:col-span-5 space-y-1.5">
+          <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 space-y-1.5">
             {AREAS.map((area) => {
               const unlocked = save.progression.unlockedAreas.includes(area.id);
               const selected = area.id === selectedArea.id;
@@ -112,7 +113,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
           </div>
 
           {/* Right Area & Boss Detail + Launch Modes */}
-          <div className="md:col-span-7 flex flex-col justify-between bg-[#121a2e] border border-[#2a3759] rounded-xl p-4">
+          <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 flex flex-col justify-between bg-[#121a2e] border border-[#2a3759] rounded-xl p-4">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -258,13 +259,13 @@ export const QuestPanel: React.FC<{
   );
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Bảng Nhiệm Vụ, Thành Tựu và Khu Trưng Bày"
-        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('lg')}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
@@ -281,7 +282,7 @@ export const QuestPanel: React.FC<{
             <button
               type="button"
               onClick={onClose}
-              className="sm:hidden min-h-[36px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+              className="sm:hidden min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
             >
               Đóng
             </button>
@@ -291,7 +292,7 @@ export const QuestPanel: React.FC<{
             <button
               type="button"
               onClick={() => setTab('quests')}
-              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'quests' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
@@ -300,7 +301,7 @@ export const QuestPanel: React.FC<{
             <button
               type="button"
               onClick={() => setTab('achievements')}
-              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'achievements'
                   ? 'bg-[#e6b85c] text-[#101522]'
                   : 'bg-[#1a243e] text-[#cbd8ed]'
@@ -311,7 +312,7 @@ export const QuestPanel: React.FC<{
             <button
               type="button"
               onClick={() => setTab('gallery')}
-              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'gallery' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
@@ -320,7 +321,7 @@ export const QuestPanel: React.FC<{
             <button
               type="button"
               onClick={onClose}
-              className="hidden sm:inline-flex min-h-[36px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+              className="hidden sm:inline-flex min-h-[36px] phone:min-h-[44px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
             >
               Đóng
             </button>
@@ -393,7 +394,7 @@ export const QuestPanel: React.FC<{
         )}
 
         {tab === 'achievements' && (
-          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-2.5 phone:grid-cols-2">
             {ACHIEVEMENTS.map((ach) => {
               const claimed = save.progression.claimedAchievements.includes(ach.id);
               const progress = Math.min(ach.targetCount, getAchievementProgress(ach.id));
@@ -561,22 +562,30 @@ export const QuestPanel: React.FC<{
 export const IdlePanel: React.FC<{
   save: SaveGame;
   onUpdateIdleConfig: (activity: IdleActivityType, areaId: string, bossId: string) => void;
+  /** Dev-only instant claim (?dev=1); hidden from players to prevent unlimited farming. */
+  showDevTools: boolean;
   onSimulateOfflineClaim: (hours: number) => void;
   onClose: () => void;
-}> = ({ save, onUpdateIdleConfig, onSimulateOfflineClaim, onClose }) => {
-  const unlockedAreas = AREAS.filter((a) => save.progression.unlockedAreas.includes(a.id));
+}> = ({ save, onUpdateIdleConfig, showDevTools, onSimulateOfflineClaim, onClose }) => {
+  const isDungeon = save.idle.activity === 'offline_dungeon';
+  // Offline dungeons only run in areas whose dungeon was already cleared (GDD 10.2)
+  const unlockedAreas = AREAS.filter(
+    (a) =>
+      save.progression.unlockedAreas.includes(a.id) &&
+      (!isDungeon || (save.progression.clearedDungeons?.[a.id] ?? []).length > 0),
+  );
   const defeatedBosses = Object.values(BOSSES).filter(
     (b) => (save.progression.defeatedBosses[b.id] ?? 0) > 0,
   );
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+    <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Tiến Trình Ngoại Tuyến"
-        className="pointer-events-auto w-full max-w-2xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        className={panelBoxClass('md')}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+        <div className={`flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
               Tiến Trình Idle · Tích Lũy Tối Đa 8 Giờ
@@ -586,7 +595,7 @@ export const IdlePanel: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            className={PANEL_CLOSE_BUTTON_CLASS}
           >
             Đóng
           </button>
@@ -653,6 +662,12 @@ export const IdlePanel: React.FC<{
                   </option>
                 ))}
               </select>
+              {isDungeon && unlockedAreas.length === 0 && (
+                <p className="text-[11px] text-[#fbbf24] mt-1">
+                  Chưa clear Hầm Ngục nào — hãy thắng một Hầm Ngục trong Bản Đồ Thế Giới trước. Tạm thời
+                  được tính như Thám Hiểm.
+                </p>
+              )}
             </div>
 
             <div>
@@ -678,21 +693,25 @@ export const IdlePanel: React.FC<{
             </div>
           </div>
 
-          <div className="bg-[#151e34] border border-[#c8a258]/40 rounded-lg p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-bold text-[#f8f2e2]">Nhận Nhanh Thưởng Thám Hiểm (2 Giờ)</div>
-              <p className="text-[11px] text-[#9cb0cf] mt-0.5">
-                Khi thoát game và quay lại, phần thưởng ngoại tuyến sẽ tự động tính lên tới 8 giờ.
-              </p>
+          <p className="text-[11px] text-[#9cb0cf]">
+            Khi thoát game và quay lại, phần thưởng ngoại tuyến sẽ tự động tính lên tới 8 giờ.
+          </p>
+
+          {showDevTools && (
+            <div className="bg-[#151e34] border border-dashed border-[#38bdf8]/60 rounded-lg p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-[#67e8f9]">[DEV] Tua nhanh đồng hồ ngoại tuyến 2 giờ</div>
+                <p className="text-[11px] text-[#9cb0cf] mt-0.5">Chỉ hiện với ?dev=1 — dùng để QA luồng thưởng.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSimulateOfflineClaim(2)}
+                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-[#38bdf8] hover:bg-[#5ccbfa] text-[#090d18] font-extrabold text-xs shrink-0 cursor-pointer"
+              >
+                Tua 2 Giờ
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onSimulateOfflineClaim(2)}
-              className="px-4 py-2.5 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-extrabold text-xs shrink-0 cursor-pointer"
-            >
-              Thu Hoạch Ngay (2h)
-            </button>
-          </div>
+          )}
         </div>
       </div>
     </div>

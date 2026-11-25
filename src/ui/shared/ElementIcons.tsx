@@ -1,15 +1,32 @@
 import React from 'react';
 import { ELEMENTS } from '../../content/elements';
-import { ElementId } from '../../core/types';
+import { ElementId, SpellTier, TargetingType } from '../../core/types';
 
 export const ElementSvgIcon: React.FC<{
   element: ElementId;
   className?: string;
 }> = ({ element, className = 'w-5 h-5' }) => {
   const color = ELEMENTS[element].colorHex;
+  const gradId = `es-el-grad-${element}`;
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <circle cx="12" cy="12" r="10.5" fill="rgba(10,14,24,0.88)" stroke={color} strokeWidth="1.6" />
+      <defs>
+        <radialGradient id={gradId} cx="50%" cy="45%" r="55%">
+          <stop offset="0%" stopColor={color} stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#080c17" stopOpacity="0.94" />
+        </radialGradient>
+      </defs>
+      <circle cx="12" cy="12" r="10.6" fill={`url(#${gradId})`} stroke={color} strokeWidth="1.5" />
+      <circle
+        cx="12"
+        cy="12"
+        r="8.7"
+        fill="none"
+        stroke={color}
+        strokeOpacity="0.42"
+        strokeWidth="0.7"
+        strokeDasharray="2.2 1.8"
+      />
       {element === 'fire' && (
         <path
           d="M12.3 5.2c1.2 2.4 3.4 3.5 3.4 6.6a3.9 3.9 0 0 1-7.8 0c0-1.9 1.1-3.3 2.1-4.3.2 1.2.9 1.7 1.5 1.7-.4-1.5.1-2.8.8-4z"
@@ -68,6 +85,68 @@ export const ElementSvgIcon: React.FC<{
     </svg>
   );
 };
+
+const TARGETING_SHORT: Record<TargetingType, string> = {
+  projectile: '➜',
+  aoe: '◎',
+  beam: '═',
+  nova: '✸',
+  shield: '◈',
+  homing: '✦',
+};
+
+/**
+ * Tiered Spell Crest combining Element emblem + Tier arcane frame (Sơ / Trung / Thượng Cấp) + Targeting glyph.
+ */
+export const SpellBadgeIcon: React.FC<{
+  element: ElementId;
+  tier: SpellTier;
+  targeting?: TargetingType;
+  className?: string;
+}> = ({ element, tier, targeting, className = 'w-6 h-6' }) => {
+  const color = ELEMENTS[element].colorHex;
+  const ringBorder =
+    tier === 'supreme'
+      ? 'border-[#fde047] shadow-[0_0_8px_rgba(253,224,71,0.45)]'
+      : tier === 'intermediate'
+        ? 'border-[#67e8f9]/70'
+        : 'border-[#334366]';
+
+  return (
+    <span className={`relative inline-flex items-center justify-center rounded-full border ${ringBorder} bg-[#0b101e] p-0.5 shrink-0 ${className}`}>
+      <ElementSvgIcon element={element} className="w-full h-full" />
+      {targeting && (
+        <span
+          className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0a0f1c] border text-[8px] leading-none flex items-center justify-center font-bold"
+          style={{ borderColor: color, color }}
+        >
+          {TARGETING_SHORT[targeting]}
+        </span>
+      )}
+    </span>
+  );
+};
+
+/**
+ * Colliding Element Reaction Emblem for Dual & Tri-Elemental reactions.
+ */
+export const ReactionEmblem: React.FC<{
+  elements: ElementId[];
+  isTri?: boolean;
+  colorHex?: string;
+}> = ({ elements, isTri, colorHex = '#fde047' }) => (
+  <span
+    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#0b101e]/90 border shrink-0"
+    style={{ borderColor: isTri ? '#fde047' : `${colorHex}88` }}
+  >
+    {elements.map((el, idx) => (
+      <React.Fragment key={`${el}-${idx}`}>
+        {idx > 0 && <span className="text-[9px] font-black text-[#e6b85c] mx-0.5">+</span>}
+        <ElementSvgIcon element={el} className="w-4 h-4" />
+      </React.Fragment>
+    ))}
+  </span>
+);
 
 /**
  * Bespoke inline <svg> Title Crest & Lockup for ELEMENTAL SAGA

@@ -1,13 +1,16 @@
 import { STARTER_EQUIPPED_ASPECTS } from '../content/aspects';
 import { STARTER_EQUIPMENT } from '../content/equipment';
-import { STARTER_EQUIPPED_SPELLS, STARTER_LEARNED_SPELLS } from '../content/spells';
+import { SPELL_MAP, STARTER_EQUIPPED_SPELLS, STARTER_LEARNED_SPELLS } from '../content/spells';
 import { SaveGame } from '../core/types';
+import { MAX_ENHANCE_LEVEL } from '../sim/crafting';
 
 export const CURRENT_SAVE_VERSION = 3;
 const IDB_NAME = 'elemental_saga_db';
 const IDB_STORE = 'saves';
 const IDB_KEY = 'primary_save';
 const IDB_BACKUP_KEY = 'migration_backup';
+const IDB_PRE_IMPORT_KEY = 'pre_import_backup';
+const IDB_CORRUPT_KEY = 'corrupt_backup';
 const LS_FALLBACK_KEY = 'elemental_saga_save_v2';
 
 export function createInitialSave(nowMs = Date.now()): SaveGame {
@@ -146,6 +149,48 @@ export function validateSaveGame(data: unknown): data is SaveGame {
   );
 }
 
+/**
+ * Strict content validation for imported saves (GDD §13.4): rejects negative values,
+ * duplicate item IDs, dangling equipment references and unknown spells.
+ * Returns a player-readable error, or null when the save is acceptable.
+ */
+export function findSaveIntegrityError(save: SaveGame): string | null {
+  const p = save.player;
+  if (!Number.isFinite(p.level) || p.level < 1 || p.level > 100) {
+    return 'Cấp độ nhân vật không hợp lệ (phải từ 1 đến 100).';
+  }
+  for (const [label, value] of [
+    ['EXP', p.exp],
+    ['Tinh Hoa', p.essence],
+    ['Bụi Thánh Quang', p.holyDust],
+    ['Mảnh Tinh Tú', p.astralShards],
+  ] as const) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return `Giá trị ${label} bị âm hoặc không hợp lệ.`;
+    }
+  }
+  for (const [el, amount] of Object.entries(save.inventory.materials ?? {})) {
+    if (typeof amount !== 'number' || amount < 0) return `Nguyên liệu ${el} bị âm.`;
+  }
+
+  const uids = new Set<string>();
+  for (const item of save.inventory.items) {
+    if (!item || typeof item.uid !== 'string') return 'Có vật phẩm thiếu mã định danh.';
+    if (uids.has(item.uid)) return `Trùng mã vật phẩm: ${item.uid}.`;
+    uids.add(item.uid);
+    if (item.enhanceLevel < 0 || item.itemLevel < 1) return `Vật phẩm ${item.name} có chỉ số âm.`;
+  }
+  for (const uid of Object.values(save.inventory.equipped ?? {})) {
+    if (uid && !uids.has(uid)) return 'Trang bị đang đeo không tồn tại trong túi đồ.';
+  }
+
+  if (save.magic.equippedSpells.length > 5) return 'Trang bị quá 5 phép.';
+  for (const spellId of save.magic.equippedSpells) {
+    if (!SPELL_MAP[spellId]) return `Phép không tồn tại: ${spellId}.`;
+  }
+  return null;
+}
+
 export function migrateSaveGame(raw: SaveGame): SaveGame {
   const base = createInitialSave(raw.metadata?.createdAt ?? Date.now());
   const existingBuilds = raw.player?.savedBuilds ?? [];
@@ -190,6 +235,10 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       ...base.inventory,
       ...raw.inventory,
       materials: { ...base.inventory.materials, ...(raw.inventory?.materials ?? {}) },
+      // Enhancement cap lowered from +20 to +15 (GDD §8.4)
+      items: (raw.inventory?.items ?? base.inventory.items).map((item) =>
+        item.enhanceLevel > MAX_ENHANCE_LEVEL ? { ...item, enhanceLevel: MAX_ENHANCE_LEVEL } : item,
+      ),
     },
     idle: { ...base.idle, ...raw.idle },
     settings: {
@@ -201,9 +250,13 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
   };
 }
 
+// One shared connection for the whole session (re-opened only if the browser closes it)
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve) => {
     try {
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -212,12 +265,27 @@ function openDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
+  return dbPromise;
 }
 
 async function idbGet<T>(key: string): Promise<T | null> {
@@ -250,32 +318,81 @@ async function idbSet(key: string, value: unknown): Promise<void> {
   });
 }
 
-export async function loadSaveGame(): Promise<{ save: SaveGame; isExisting: boolean }> {
-  let raw: unknown = await idbGet<SaveGame>(IDB_KEY);
-  if (!raw && typeof localStorage !== 'undefined') {
-    try {
-      const str = localStorage.getItem(LS_FALLBACK_KEY);
-      if (str) raw = JSON.parse(str);
-    } catch {
-      raw = null;
-    }
+export interface LoadSaveResult {
+  save: SaveGame;
+  isExisting: boolean;
+  /** Primary save was unreadable but a backup copy was restored. */
+  recoveredFromBackup?: boolean;
+  /** Every stored copy was unreadable: the raw data the player can still export. Writes stay blocked. */
+  corruptRaw?: unknown;
+}
+
+// While a corrupt save awaits the player's decision, nothing may overwrite it (GDD §13.5)
+let writesBlocked = false;
+
+function readLocalStorageSave(): unknown {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const str = localStorage.getItem(LS_FALLBACK_KEY);
+    return str ? JSON.parse(str) : null;
+  } catch {
+    // Unparsable JSON: keep the raw string so the player can still export it
+    return localStorage.getItem(LS_FALLBACK_KEY);
+  }
+}
+
+export async function loadSaveGame(): Promise<LoadSaveResult> {
+  const primary: unknown = (await idbGet<unknown>(IDB_KEY)) ?? readLocalStorageSave();
+  if (!primary) {
+    return { save: createInitialSave(), isExisting: false };
   }
 
-  if (validateSaveGame(raw)) {
-    if (raw.metadata.saveVersion < CURRENT_SAVE_VERSION) {
-      await idbSet(IDB_BACKUP_KEY, raw);
-      const migrated = migrateSaveGame(raw);
+  if (validateSaveGame(primary)) {
+    if (primary.metadata.saveVersion < CURRENT_SAVE_VERSION) {
+      await idbSet(IDB_BACKUP_KEY, primary);
+      const migrated = migrateSaveGame(primary);
       await persistSaveGame(migrated);
       return { save: migrated, isExisting: true };
     }
-    return { save: migrateSaveGame(raw), isExisting: true };
+    return { save: migrateSaveGame(primary), isExisting: true };
   }
 
-  const fresh = createInitialSave();
-  return { save: fresh, isExisting: false };
+  // Primary copy is damaged: try the migration backup, then the localStorage mirror
+  const candidates: unknown[] = [await idbGet<unknown>(IDB_BACKUP_KEY), readLocalStorageSave()];
+  for (const candidate of candidates) {
+    if (validateSaveGame(candidate)) {
+      await idbSet(IDB_CORRUPT_KEY, primary);
+      const restored = migrateSaveGame(candidate);
+      await persistSaveGame(restored);
+      return { save: restored, isExisting: true, recoveredFromBackup: true };
+    }
+  }
+
+  writesBlocked = true;
+  return { save: createInitialSave(), isExisting: false, corruptRaw: primary };
 }
 
-export async function persistSaveGame(save: SaveGame): Promise<void> {
+/** Player chose to start over after a corrupt save: archive the broken data, then allow writes again. */
+export async function archiveCorruptSaveAndUnblock(corruptRaw: unknown): Promise<void> {
+  await idbSet(IDB_CORRUPT_KEY, corruptRaw);
+  writesBlocked = false;
+}
+
+/** Keeps a copy of the current save before an import overwrites it (GDD §13.4). */
+export async function backupBeforeImport(current: SaveGame): Promise<void> {
+  await idbSet(IDB_PRE_IMPORT_KEY, current);
+}
+
+// Writes run strictly in call order so an older snapshot can never land after a newer one
+let writeChain: Promise<void> = Promise.resolve();
+
+export function persistSaveGame(save: SaveGame): Promise<void> {
+  if (writesBlocked) return writeChain;
+  writeChain = writeChain.then(() => writeSave(save));
+  return writeChain;
+}
+
+async function writeSave(save: SaveGame): Promise<void> {
   const stamped: SaveGame = {
     ...save,
     metadata: {
@@ -307,7 +424,12 @@ export function parseImportedSave(jsonText: string): { save: SaveGame | null; er
     if (!validateSaveGame(parsed)) {
       return { save: null, error: 'Tệp lưu không đúng cấu trúc Elemental Saga.' };
     }
-    return { save: migrateSaveGame(parsed) };
+    const migrated = migrateSaveGame(parsed);
+    const integrityError = findSaveIntegrityError(migrated);
+    if (integrityError) {
+      return { save: null, error: `Tệp lưu bị từ chối: ${integrityError}` };
+    }
+    return { save: migrated };
   } catch {
     return { save: null, error: 'Định dạng JSON không hợp lệ.' };
   }

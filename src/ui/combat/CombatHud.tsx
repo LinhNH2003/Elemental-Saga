@@ -7,7 +7,7 @@ import {
   CombatSnapshot,
 } from '../../core/types';
 import { FloatingCallout } from '../../scene/GameViewport';
-import { ElementSvgIcon } from '../shared/ElementIcons';
+import { ElementSvgIcon, SpellBadgeIcon } from '../shared/ElementIcons';
 import { VirtualJoystick } from './VirtualJoystick';
 
 interface CombatHudProps {
@@ -546,7 +546,12 @@ export const CombatHud: React.FC<CombatHudProps> = ({
                   >
                     <div className="flex items-center justify-between gap-0.5">
                       <span className="hidden sm:inline text-[10px] font-bold text-[#e6b85c]">{idx + 1}</span>
-                      <ElementSvgIcon element={spell.element} className="w-4 h-4 mx-auto sm:mx-0" />
+                      <SpellBadgeIcon
+                        element={spell.element}
+                        tier={spell.tier}
+                        targeting={spell.targeting}
+                        className="w-5 h-5 mx-auto sm:mx-0"
+                      />
                     </div>
                     <div className="text-[10px] sm:text-[11px] font-bold text-[#f4efe4] truncate mt-0.5 text-center sm:text-left">
                       {spell.name}

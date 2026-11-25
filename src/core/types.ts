@@ -434,6 +434,15 @@ export interface OfflineReport {
   holyDust: number;
   materials: Partial<Record<ElementId, number>>;
   droppedItems: EquipmentItem[];
+  /** Drops that did not fit the bag and were auto-dismantled on claim. */
+  autoDismantled?: AutoDismantleSummary;
+}
+
+export interface AutoDismantleSummary {
+  essence: number;
+  holyDust: number;
+  materials: Partial<Record<ElementId, number>>;
+  names: string[];
 }
 
 export interface CombatLogEntry {

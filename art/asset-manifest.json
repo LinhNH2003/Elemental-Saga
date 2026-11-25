@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "art_direction_brief": "art/art-direction-brief.md",
+  "master_source": "art/blender/elemental_saga_assets.blend",
+  "cc0_sources_dir": "art/cc0_sources",
+  "assets": [
+    {
+      "id": "mage",
+      "role": "player archmage character with skeletal animations (Idle, Walk, Run, Dodge, Cast, CastLong, Hit, Death)",
+      "path": "public/assets/models/mage.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Character Pack Adventures 1.0 + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_aetherion",
+      "role": "AETHERION boss (Earth Monolith) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_aetherion.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit 4GTN Forgotten + Rig_Large + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_sylvanus",
+      "role": "SYLVANUS boss (Nature) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_sylvanus.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Plant Warrior + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_ignis",
+      "role": "IGNIS boss (Fire Demon) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_ignis.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Tiefling + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_leviatha",
+      "role": "LEVIATHA boss (Water Kraken) with keyframed animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_leviatha.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Grab3D Kraken (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_glacieris",
+      "role": "GLACIERIS boss (Ice Frost Golem) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_glacieris.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit FrostGolem + Rig_Large + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_voltaris",
+      "role": "VOLTARIS boss (Lightning Avian Archon) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_voltaris.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Avian Swordsman + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_zephyra",
+      "role": "ZEPHYRA boss (Wind Wyvern) with keyframed flight animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_zephyra.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Grab3D Wyvern (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_terranos",
+      "role": "TERRANOS boss (Earth Dragon) with keyframed animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_terranos.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "OpenGameArt Earth Dragon (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_solaris",
+      "role": "SOLARIS boss (Light Paladin Seraph) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_solaris.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Paladin + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_umbrax",
+      "role": "UMBRAX boss (Dark Lich Archmage) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_umbrax.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Skeleton Mage + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "boss_chaos_prime",
+      "role": "CHAOS PRIME boss (Endgame Crystal Dragon) with keyframed animations (Idle, Walk, Attack, Hit, Death)",
+      "path": "public/assets/models/boss_chaos_prime.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Grab3D Crystal Dragon (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_nexus",
+      "role": "sanctum central elemental crystal nexus spire",
+      "path": "public/assets/models/hub_nexus.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_portal",
+      "role": "sanctum expedition portal monument",
+      "path": "public/assets/models/hub_portal.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_library",
+      "role": "sanctum arcane library with KayKit candle shelves, banner, and animated orbiting books",
+      "path": "public/assets/models/hub_library.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Dungeon + Quaternius RPG + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_lab",
+      "role": "sanctum elemental observatory with KayKit alchemy table, crystals, and animated armillary",
+      "path": "public/assets/models/hub_lab.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Dungeon + Quaternius RPG + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_forge",
+      "role": "sanctum arcane forge with Quaternius Blacksmith, KayKit torches, and animated ForgeFlame",
+      "path": "public/assets/models/hub_forge.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Medieval Village + KayKit Dungeon + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_shrine",
+      "role": "sanctum relic shrine with KayKit gold chest, shield pillars, candles, and animated RelicCrystal",
+      "path": "public/assets/models/hub_shrine.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Dungeon Remastered + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "hub_quest_board",
+      "role": "sanctum quest pavilion with KayKit pillars, banners, torches, and Quaternius scrolls",
+      "path": "public/assets/models/hub_quest_board.glb",
+      "status": "approved",
+      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Dungeon + Quaternius RPG + Blender 5.3", "license": "CC0-1.0" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "thermal_core",
+      "role": "combat thermal/void core entity prop",
+      "path": "public/assets/models/thermal_core.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "arena_pylon",
+      "role": "combat arena corner obelisk pylon",
+      "path": "public/assets/models/arena_pylon.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "element_materials",
+      "role": "9 elemental crystal material props",
+      "path": "public/assets/models/element_materials.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "equipment_gear",
+      "role": "4 equipment slot 3D showcase pieces (staff, robe, ring, core)",
+      "path": "public/assets/models/equipment_gear.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "vfx_spells",
+      "role": "smooth NURBS-ribbon and high-subdivision elemental projectiles and targeting shapes (Proj_fire..Proj_dark, Cast_Beam, Cast_Meteor, Cast_Nova, Cast_Shield)",
+      "path": "public/assets/models/vfx_spells.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3 + gltf-transform meshopt", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "vfx_reactions",
+      "role": "smooth NURBS-ribbon and elemental reaction burst models (React_Dual, React_Control, React_Break, React_Tri)",
+      "path": "public/assets/models/vfx_reactions.glb",
+      "status": "approved",
+      "source": { "kind": "blender-authored", "url_or_tool": "Blender 5.3 + gltf-transform meshopt", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "vfx_shader_textures",
+      "role": "seamless procedural FBM noise, Voronoi caustic noise, soft glow sprite, and directional streak textures for GLSL elemental shaders",
+      "path": "public/assets/vfx/",
+      "status": "approved",
+      "source": { "kind": "procedural-python", "url_or_tool": "Python/Pillow tileable noise generator", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "magic_circles",
+      "role": "11 elemental and reaction 512x512 RGBA magic circle overlays (circle_fire..circle_dark, circle_reaction, circle_tri)",
+      "path": "public/assets/vfx/",
+      "status": "approved",
+      "source": { "kind": "procedural-python", "url_or_tool": "Python/Pillow high-res rune generator", "license": "project-owned" },
+      "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    }
+  ]
+}
