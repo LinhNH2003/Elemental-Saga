@@ -34,22 +34,18 @@ Không cân bằng chỉ dựa vào cảm giác của người thiết kế. R&D
 
 Các con số là mục tiêu định hướng, không phải cam kết. Cần kiểm chứng qua playtest; nếu thời lượng tăng nhưng quyết định gameplay không tăng thì đó không phải tiến triển tốt.
 
-### 15.4. QA và test cases
+### 15.4. QA và test cases (ĐÃ TRIỂN KHAI 19 UNIT TESTS TỰ ĐỘNG)
 
-- Test mọi cặp reaction và bộ ba reaction hợp lệ, bao gồm thứ tự áp dụng khác nhau.
+Bộ test tự động headless tại `src/tests/sim.test.ts` (`npx tsx --test src/tests/sim.test.ts`) đã bao phủ 19 nhóm kiểm thử tất định:
 
-- Test status stack, refresh, consume, immunity và cleanse.
-
-- Test Auto AI khi thiếu mana, cooldown đồng thời, boss phase transition và nhiều mục tiêu.
-
-- Test save khi đóng tab đột ngột, reload, import sai, migration và quota IndexedDB.
-
-- Test offline elapsed âm, quá cap, timestamp bất thường và claim trùng.
-
-- Test hiệu năng với nhiều projectile, particle, shader và boss summon.
-
-- Test thao tác nâng cấp/reroll khi tài nguyên vừa đủ, thiếu một đơn vị hoặc click liên tục.
+- Kiểm chứng quy mô nội dung (9 nguyên tố, 27 phép, 27 aspects, 53 reactions, 11 vùng/boss), ảnh hưởng của Aspects, Damage Resolver (DEF/RES) và Reaction Engine (2/3 nguyên tố + ICD).
+- Mô phỏng chiến đấu tất định theo seed, chuyển phase IGNIS + sinh 3 Thermal Cores và chạy ổn định toàn bộ 5 chiến thuật Auto AI.
+- Chế tạo & kinh tế (khóa affix khi reforge, tháo dỡ, mở rương, chuyển cấp nâng cấp), nâng cấp dữ liệu save v2 → v3 và tính thưởng offline có trần 8 giờ.
+- Điều khiển Mobile Landscape: vùng chết/kẹp biên tròn của `VirtualJoystick`, bố cục 8 nút hình quạt (`≥ 44px`, nằm trong màn hình, không chồng lấn) và chuẩn hóa tỉ lệ cooldown `[0, 1]`.
+- Tháp Hầm Ngục & RPG vĩnh viễn: sinh bản đồ đa phòng, va chạm tường hầm ngục, xác thực tỉ lệ rơi đồ phân bậc (Boss 100% > Tinh Anh ~62% > Quái Nhỏ ~22%), tỉ lệ tăng sức mạnh từ `INT / VIT / WIS / AGI`, và chuyển tầng `1 → 2` giữ nguyên cấp độ & trang bị (zero-reset).
+- **Né Đúng Thời Điểm (`isTimedDodgeInTelegraph` & `CombatSimulation`):** Xác nhận tăng `perfectDodgeCount`, phát sự kiện `perfect_dodge`, cộng `+10 Nộ`, không cộng trùng trong cùng một lần lướt và không kích hoạt nhầm ngoài vùng nguy hiểm.
 
 ### 15.5. Performance
 
-Mục tiêu desktop 60 FPS là mục tiêu tham khảo, cần xác định cấu hình máy và trình duyệt chuẩn. Cần pooling projectile/particle, giới hạn VFX đồng thời, cleanup GPU resources, giảm shader cost và có quality presets. Nếu hỗ trợ mobile, cần một ngân sách hiệu năng riêng.
+Mục tiêu desktop 60 FPS là mục tiêu tham khảo, cần xác định cấu hình máy và trình duyệt chuẩn. Hệ thống đã triển khai 3 mức chất lượng **VFX (`Cao / Vừa / Nhẹ`)** cho phép tắt bóng đổ và hạ pixel ratio mượt trên thiết bị di động, dùng hoạt ảnh CSS thuần GPU (`transform` / `opacity`, không dùng `backdrop-filter` nặng) cho hiệu ứng viền **Né Hoàn Hảo** trên `CombatHud`, kết hợp dọn tài nguyên GPU khi chuyển cảnh.
+

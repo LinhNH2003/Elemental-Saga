@@ -1,15 +1,16 @@
 Kiến trúc cần phân tách simulation, rendering, UI, content và persistence. Mục tiêu là dễ mở rộng số lượng reaction/boss/item mà không làm logic gameplay phụ thuộc vào scene hoặc component UI.
 
-| Module | Trách nhiệm và ranh giới |
+| Module | Trách nhiệm và ranh giới (ĐÃ TRIỂN KHAI) |
 | --- | --- |
-| src/app | Composition root, route/screen orchestration, bootstrap. |
-| src/core | EventBus, CommandBus, clock, configuration, seeded random, shared types. |
-| src/sim | Pure gameplay rules: combat, boss, spells, elements, reactions, character, progression, equipment, crafting, relic, dungeon, quest, expedition, idle, economy. |
-| src/content | Data-driven definitions cho spell, element, reaction, boss, zone, quest, item, relic và balance tables. |
-| src/scene | Three.js renderer, entities, animation, camera, environment, VFX, shaders. |
-| src/audio | Audio manager, sound definitions, spatial/positional audio nếu cần. |
-| src/persistence | IndexedDB adapter, SaveManager, schema validation, migration, offline calculator. |
-| src/ui | React UI theo feature; phát command và subscribe state/events. |
+| `src/App.tsx` | Composition root, điều phối màn hình (Title, Sanctum, Boss Arena, Tower Dungeon), đồng bộ tức thì combat snapshot (bao gồm `perfectDodgeCount`), quản lý save và âm thanh. |
+| `src/core` | `types.ts` (shared domain types, `CombatSnapshot`, `DungeonSnapshot`, `PlayerAttributes`, `CombatVfxEvent`), `random.ts` (Seeded RNG). |
+| `src/sim` | Pure gameplay simulation độc lập khung hình: `combatSim.ts` (Boss & Dungeon combat, `isTimedDodgeInTelegraph`, AI 5 chiến thuật), `dungeonMap.ts` (sinh bản đồ đa phòng, va chạm tường, bảng rơi đồ `ENEMY_DROP_RATES`), `characterStats.ts` (tính chỉ số RPG `INT/VIT/WIS/AGI` & cấp độ), `reactionEngine.ts`, `damageResolver.ts`, `crafting.ts`, `offlineCalculator.ts`, `touchInput.ts` (logic joystick & bố cục radial cluster). |
+| `src/content` | Data-driven definitions cho 9 nguyên tố (`elements.ts`), 27 phép (`spells.ts`), 27 aspects (`aspects.ts`), 53 reactions (`reactions.ts`), 11 khu vực/boss (`areas.ts`), trang bị/set/relic (`equipment.ts`) và bảng thiên phú (`talents.ts`). |
+| `src/scene` | Three.js renderer (`GameViewport.ts`), nạp mô hình GLB (`assetLoader.ts`), vật liệu (`materials.ts`), thực thể 3D (`meshes.ts`), shader & VFX (`vfx.ts`, `vfxShaders.ts`), hỗ trợ cả sân Đấu Trường lẫn Tháp Hầm Ngục đa phòng và phản hồi camera/chữ nổi 3D cho Né Hoàn Hảo. |
+| `src/audio` | `soundEngine.ts` (Web Audio synthesizer cho SFX tung phép, phản ứng, nhặt đồ, lên cấp và Né Hoàn Hảo). |
+| `src/persistence` | `saveManager.ts` (lưu tự động, kiểm định schema và migration save v2 → v3 bảo toàn tiến trình RPG & hành trang). |
+| `src/ui` | React UI tối ưu Mobile Landscape: `combat/CombatHud.tsx` (HUD 3 vùng, Minimap, cụm kỹ năng hình quạt, VFX viền Né Hoàn Hảo), `combat/VirtualJoystick.tsx`, `hub/SanctumDock.tsx`, `panels/*`, `modals/GameModals.tsx`, `shared/RotateDeviceOverlay.tsx`, `shared/ConfirmButton.tsx`, `shared/ElementIcons.tsx`. |
+| `src/tests` | `sim.test.ts` — Bộ kiểm thử tự động (`node:test`) chạy headless, tất định cho toàn bộ logic simulation, layout cảm ứng và né đúng thời điểm. |
 
 ### 14.1. Quy tắc phụ thuộc
 

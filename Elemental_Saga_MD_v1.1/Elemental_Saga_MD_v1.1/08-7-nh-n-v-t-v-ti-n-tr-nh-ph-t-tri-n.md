@@ -2,7 +2,18 @@
 
 Player State quản lý các giá trị nền và tiến trình: level, EXP, HP, mana, shield, currency, chỉ số, phép đã mở, trang bị, inventory, aspect, reaction đã khám phá và các cờ mở khóa. Các giá trị này phải được validate khi load save.
 
-### 7.2. Nhóm chỉ số
+### 7.2. Nhóm chỉ số & Thuộc tính Nhập Vai vĩnh viễn (ĐÃ TRIỂN KHAI)
+
+Sức mạnh nhân vật phát triển liên tục và **không bao giờ bị reset khi sang màn hoặc tầng hầm ngục mới**. Mỗi cấp độ mang lại **3 điểm thuộc tính** (`totalAttributePointsForLevel = max(3, level × 3)`) để người chơi phân bổ tự do vào 4 thuộc tính RPG cốt lõi (có thể nâng trực tiếp ngay trong hầm ngục qua nút **Túi / Chỉ Số** và tẩy điểm bất cứ lúc nào):
+
+| Thuộc tính | Tên tiếng Việt | Hiệu quả mỗi điểm (ĐÃ TRIỂN KHAI) |
+| --- | --- | --- |
+| `INT` | Trí Tuệ | `+3.5` Pháp Lực (Spell Power), `+1.0%` Sát Thương tất cả Nguyên Tố. |
+| `VIT` | Thể Lực | `+28` HP tối đa, `+1.2%` Sức Mạnh Hộ Thuẫn (Shield Power). |
+| `WIS` | Tinh Thần | `+6` Max MP, `+0.3` MP/giây hồi phục, `+1.2%` Sát Thương Phản Ứng. |
+| `AGI` | Nhanh Nhẹn | `+0.5%` Tỉ lệ Chí Mạng, `+0.8%` Tốc Độ Niệm Phép, `+0.4%` Giảm Hồi Chiêu (CDR), `+0.6%` Tốc Độ Di Chuyển (tối đa `+35%`). |
+
+Ngoài 4 thuộc tính RPG nền, toàn bộ chỉ số tổng hợp (`computePlayerStats`) được cộng dồn từ cấp độ nhân vật, trang bị (`Staff`, `Robe`, `Seal Ring`, `Core`), bộ trang bị (2/4 món), Cổ Vật (Relic), Khía Cạnh Nguyên Tố (Aspects) và Cây Thiên Phú (Talent Tree):
 
 | Nhóm | Chỉ số | Tác động |
 | --- | --- | --- |
@@ -10,20 +21,18 @@ Player State quản lý các giá trị nền và tiến trình: level, EXP, HP,
 | Elemental | Element Damage, Reaction Damage, Penetration | Tăng hiệu quả theo nguyên tố hoặc reaction. |
 | Resource | Max Mana, Mana Regen, Cost Reduction | Điều chỉnh nhịp sử dụng phép. |
 | Defense | HP, Defense, Resistance, Shield Strength | Tăng khả năng sống sót. |
-| Utility | Cast Speed, Cooldown Reduction, Move/Evasion | Tăng tính linh hoạt. |
+| Utility | Cast Speed, Cooldown Reduction, Move/Evasion | Tăng tính linh hoạt và tốc độ thám hiểm. |
 
-Cần xác định stat nào là base stat, stat nào cộng từ item, stat nào có diminishing returns và giới hạn tối đa. UI nên cho xem nguồn đóng góp để người chơi hiểu vì sao chỉ số thay đổi.
+### 7.3. Character Level, EXP & Tiến trình không reset (ĐÃ TRIỂN KHAI)
 
-### 7.3. Character Level và EXP
-
-Đề xuất level cap 100. EXP cần được phân phối theo hoạt động và vùng; level up có phản hồi rõ, tăng một phần chỉ số nền và/hoặc mở khóa hệ thống. Tránh để level chỉ tăng damage mà không mở lựa chọn mới.
+Đề xuất level cap 100. Công thức EXP yêu cầu mỗi cấp: `round(250 × level^1.38 + 150 × level)`. EXP nhận trực tiếp khi tiêu diệt từng quái thường, Tinh Anh và Trùm Tầng trong Tháp Hầm Ngục cũng như khi hạ Boss Đấu Trường. Khi lên cấp ngay giữa hầm ngục, chỉ số cơ bản và điểm thuộc tính tăng ngay lập tức; toàn bộ cấp độ, điểm thuộc tính, trang bị đang mặc và hành trang đều **được bảo toàn xuyên suốt các tầng** (zero-reset).
 
 | Mốc | Mục tiêu mở khóa tham khảo |
 | --- | --- |
-| 1–10 | Hướng dẫn, phép cơ bản, Hub và boss đầu. |
-| 11–20 | Talent cơ bản, dungeon và nghiên cứu reaction. |
+| 1–10 | Hướng dẫn, phép cơ bản, Hub, Tháp Hầm Ngục tầng đầu và boss đầu. |
+| 11–20 | Talent cơ bản, dungeon nâng cao và nghiên cứu reaction. |
 | 21–40 | Spell mastery, vùng mới, build có định hướng. |
-| 41–60 | Relic, gear set, dungeon khó. |
+| 41–60 | Relic, gear set, tầng tháp khó. |
 | 61–80 | Nội dung endgame trung cấp, boss nhiều phase. |
 | 81–100 | Endgame, thử thách build và phần thưởng sưu tầm. |
 

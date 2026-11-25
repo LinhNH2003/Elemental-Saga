@@ -3,43 +3,74 @@ import { computeJoystickVector } from '../../sim/touchInput';
 
 interface VirtualJoystickProps {
   onMove: (x: number, z: number) => void;
+  compact?: boolean;
   className?: string;
 }
 
-const MAX_RADIUS = 38;
-
 /**
- * Ergonomic touch-and-pointer Virtual Thumbstick for mobile 3D arena movement.
- * Uses setPointerCapture + touch-none so dragging outside the ring stays smooth and locked.
+ * Authentic Mobile ARPG Floating-Feel Virtual Thumbstick (bottom-left thumb zone).
+ * - Larger touch-capture zone so your left thumb can grab anywhere in the corner.
+ * - Base ring re-centers subtly toward the initial touch point (clamped inside the zone) like Genshin / Liên Quân.
+ * - Live directional arc indicator shows exact movement heading.
  */
-export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove, className = '' }) => {
-  const padRef = useRef<HTMLDivElement | null>(null);
+export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
+  onMove,
+  compact = false,
+  className = '',
+}) => {
+  const zoneRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const originRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [state, setState] = useState({
+    active: false,
+    baseOffsetX: 0,
+    baseOffsetY: 0,
+    knobX: 0,
+    knobY: 0,
+    angleDeg: 0,
+    magnitude: 0,
+  });
+
+  const maxRadius = compact ? 38 : 44;
+  const ringSize = compact ? 104 : 122;
+  const knobSize = compact ? 42 : 48;
+  const maxFloatShift = compact ? 22 : 28;
 
   const updateFromClientPos = (clientX: number, clientY: number) => {
-    const el = padRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const vec = computeJoystickVector(clientX - cx, clientY - cy, MAX_RADIUS);
-    setKnob({ x: vec.knobX, y: vec.knobY, active: true });
+    const dx = clientX - originRef.current.x;
+    const dy = clientY - originRef.current.y;
+    const vec = computeJoystickVector(dx, dy, maxRadius);
+    setState((prev) => ({
+      ...prev,
+      active: true,
+      knobX: vec.knobX,
+      knobY: vec.knobY,
+      angleDeg: (vec.angleRad * 180) / Math.PI,
+      magnitude: vec.magnitude,
+    }));
     onMove(vec.x, vec.z);
   };
 
   const resetStick = () => {
     activePointerId.current = null;
-    setKnob({ x: 0, y: 0, active: false });
+    setState({
+      active: false,
+      baseOffsetX: 0,
+      baseOffsetY: 0,
+      knobX: 0,
+      knobY: 0,
+      angleDeg: 0,
+      magnitude: 0,
+    });
     onMove(0, 0);
   };
 
   return (
     <div
-      ref={padRef}
+      ref={zoneRef}
       role="slider"
       aria-label="Cần điều khiển di chuyển"
-      aria-valuetext={knob.active ? 'Đang di chuyển' : 'Đứng yên'}
+      aria-valuetext={state.active ? 'Đang di chuyển' : 'Đứng yên'}
       tabIndex={-1}
       onPointerDown={(e) => {
         if (activePointerId.current !== null) return;
@@ -47,6 +78,20 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove, classN
         e.stopPropagation();
         activePointerId.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
+
+        const rect = e.currentTarget.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const shiftX = Math.max(-maxFloatShift, Math.min(maxFloatShift, e.clientX - centerX));
+        const shiftY = Math.max(-maxFloatShift, Math.min(maxFloatShift, e.clientY - centerY));
+
+        originRef.current = { x: centerX + shiftX, y: centerY + shiftY };
+        setState((prev) => ({
+          ...prev,
+          active: true,
+          baseOffsetX: shiftX,
+          baseOffsetY: shiftY,
+        }));
         updateFromClientPos(e.clientX, e.clientY);
       }}
       onPointerMove={(e) => {
@@ -65,30 +110,82 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove, classN
         if (activePointerId.current !== e.pointerId) return;
         resetStick();
       }}
-      className={`relative w-24 h-24 sm:w-28 sm:h-28 rounded-full touch-none select-none flex items-center justify-center border-2 transition-colors ${
-        knob.active
-          ? 'bg-[#0e1529]/82 border-[#e6b85c]'
-          : 'bg-[#0c1222]/72 border-[#c8a258]/50'
-      } shadow-[0_6px_22px_rgba(0,0,0,0.65)] ${className}`}
+      className={`relative flex items-center justify-center touch-none select-none cursor-pointer ${
+        compact ? 'w-[144px] h-[144px]' : 'w-[168px] h-[168px]'
+      } ${className}`}
     >
-      {/* Subtle 4-way directional notches */}
-      <span className="pointer-events-none absolute top-1.5 text-[9px] text-[#e6b85c]/65 font-bold">▲</span>
-      <span className="pointer-events-none absolute bottom-1.5 text-[9px] text-[#e6b85c]/65 font-bold">▼</span>
-      <span className="pointer-events-none absolute left-2 text-[9px] text-[#e6b85c]/65 font-bold">◀</span>
-      <span className="pointer-events-none absolute right-2 text-[9px] text-[#e6b85c]/65 font-bold">▶</span>
-
-      {/* Inner tactile thumb knob */}
+      {/* Floating outer arcane ring */}
       <div
-        className={`pointer-events-none w-10 h-10 sm:w-11 sm:h-11 rounded-full border-2 flex items-center justify-center transition-transform duration-75 ${
-          knob.active
-            ? 'bg-[#e6b85c] border-[#fff4cf] shadow-[0_0_16px_rgba(230,184,92,0.7)]'
-            : 'bg-[#1c2846] border-[#c8a258]/80'
+        className={`relative rounded-full flex items-center justify-center border-2 transition-opacity duration-150 ${
+          state.active
+            ? 'opacity-100 bg-[#0d1426]/65 border-[#e6b85c]/85 shadow-[0_0_24px_rgba(230,184,92,0.32)]'
+            : 'opacity-70 bg-[#0b1020]/45 border-[#c8a258]/40 shadow-[0_6px_18px_rgba(0,0,0,0.5)]'
         }`}
         style={{
-          transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,
+          width: `${ringSize}px`,
+          height: `${ringSize}px`,
+          transform: `translate3d(${state.baseOffsetX}px, ${state.baseOffsetY}px, 0)`,
         }}
       >
-        <div className="w-3 h-3 rounded-full bg-[#fff4cf]/70" />
+        {/* Inner decorative rune ring */}
+        <svg
+          viewBox="0 0 120 120"
+          className="pointer-events-none absolute inset-0 w-full h-full"
+          aria-hidden="true"
+        >
+          <circle
+            cx="60"
+            cy="60"
+            r="46"
+            fill="none"
+            stroke="#c8a258"
+            strokeOpacity={state.active ? 0.36 : 0.2}
+            strokeWidth="1"
+            strokeDasharray="4 5"
+          />
+          {/* 4 cardinal ticks */}
+          <path
+            d="M60 7l3 6h-6l3-6zM60 113l3-6h-6l3 6zM7 60l6-3v6l-6-3zM113 60l-6-3v6l6-3z"
+            fill="#e6b85c"
+            fillOpacity={state.active ? 0.72 : 0.42}
+          />
+          {/* Active heading arc */}
+          {state.active && state.magnitude > 0.05 && (
+            <g transform={`rotate(${state.angleDeg} 60 60)`}>
+              <path
+                d="M 94 34 A 48 48 0 0 1 94 86"
+                fill="none"
+                stroke="#fde047"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeOpacity="0.9"
+              />
+              <polygon points="114,60 105,55 105,65" fill="#fde047" />
+            </g>
+          )}
+        </svg>
+
+        {/* Tactile thumb knob */}
+        <div
+          className={`pointer-events-none rounded-full border-2 flex items-center justify-center transition-colors duration-100 ${
+            state.active
+              ? 'bg-[#e6b85c] border-[#fff6d6] shadow-[0_0_18px_rgba(230,184,92,0.75)]'
+              : 'bg-[#1a2645]/92 border-[#d4b06a]/85 shadow-[0_4px_12px_rgba(0,0,0,0.65)]'
+          }`}
+          style={{
+            width: `${knobSize}px`,
+            height: `${knobSize}px`,
+            transform: `translate3d(${state.knobX}px, ${state.knobY}px, 0)`,
+          }}
+        >
+          <div
+            className={`w-3.5 h-3.5 rounded-full border ${
+              state.active
+                ? 'bg-[#fff9e6] border-[#a8741e]'
+                : 'bg-[#e6b85c]/65 border-[#fff0c4]/60'
+            }`}
+          />
+        </div>
       </div>
     </div>
   );

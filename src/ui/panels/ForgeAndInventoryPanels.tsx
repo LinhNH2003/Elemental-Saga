@@ -3,6 +3,7 @@ import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
 import { EQUIPMENT_SETS, RARITY_META, RELICS, SLOT_LABELS } from '../../content/equipment';
 import {
   AnimationQuality,
+  AttributeKey,
   AutoBattleStrategy,
   ComputedPlayerStats,
   ElementId,
@@ -10,7 +11,15 @@ import {
   EquipmentSlot,
   SaveGame,
 } from '../../core/types';
-import { computeItemEffectivePower, computePlayerStats } from '../../sim/characterStats';
+import {
+  ATTRIBUTE_META,
+  DEFAULT_PLAYER_ATTRIBUTES,
+  computeItemEffectivePower,
+  computePlayerStats,
+  expRequiredForLevel,
+  spentAttributePoints,
+  totalAttributePointsForLevel,
+} from '../../sim/characterStats';
 import { HeadlessSimResult, runHeadlessBattle } from '../../sim/combatSim';
 import {
   ARCANE_CHEST_COST,
@@ -95,10 +104,10 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 compact-h:grid-cols-12 compact-h:overflow-hidden compact-h:min-h-0 compact-h:p-2.5 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
           {/* Left item list + Arcane Chest + Targeted Crafting */}
-          <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 space-y-3">
-            <div className="space-y-1.5 max-h-52 phone:max-h-none overflow-y-auto pr-1">
+          <div className="sm:col-span-5 compact-h:col-span-5 compact-h:overflow-y-auto compact-h:min-h-0 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 space-y-3">
+            <div className="space-y-1.5 max-h-52 compact-h:max-h-none phone:max-h-none overflow-y-auto pr-1">
               {save.inventory.items.map((it) => {
                 const rarity = RARITY_META[it.rarity];
                 const equipped = Object.values(save.inventory.equipped).includes(it.uid);
@@ -195,7 +204,7 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
 
           {/* Right Forge Operations */}
           {item && enhCost && refCost && dismantleYield && (
-            <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3.5">
+            <div className="sm:col-span-7 compact-h:col-span-7 compact-h:overflow-y-auto compact-h:min-h-0 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 sm:p-4 space-y-3">
               <div className="flex items-start justify-between">
                 <div>
                   <span
@@ -432,60 +441,85 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
 export const InventoryRelicPanel: React.FC<{
   save: SaveGame;
   stats: ComputedPlayerStats;
+  inDungeon?: boolean;
   onEquipItem: (uid: string) => void;
   onDismantleItem: (uid: string) => void;
   onOpenArcaneChest: () => void;
   onUpgradeRelic: (relicId: string) => void;
+  onAllocateAttribute?: (key: AttributeKey, amount: number) => void;
+  onResetAttributes?: () => void;
   onClose: () => void;
 }> = ({
   save,
   stats,
+  inDungeon = false,
   onEquipItem,
   onDismantleItem,
   onOpenArcaneChest,
   onUpgradeRelic,
+  onAllocateAttribute,
+  onResetAttributes,
   onClose,
 }) => {
   const [tab, setTab] = useState<'gear' | 'relics'>('gear');
   const bagCount = save.inventory.items.length;
   const bagFull = bagCount >= MAX_INVENTORY_CAPACITY;
+  const attrs = save.player.attributes ?? DEFAULT_PLAYER_ATTRIBUTES;
+  const totalAttrPts = totalAttributePointsForLevel(save.player.level);
+  const spentAttrPts = spentAttributePoints(attrs);
+  const freeAttrPts = Math.max(0, totalAttrPts - spentAttrPts);
+  const expReq = expRequiredForLevel(save.player.level);
+  const expPct = Math.min(100, Math.round((save.player.exp / Math.max(1, expReq)) * 100));
 
   return (
     <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
-        aria-label="Trang Bị và Điện Thờ Cổ Vật"
+        aria-label="Nhân Vật, Chỉ Số và Trang Bị"
         className={panelBoxClass('lg')}
       >
-        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
-              {tab === 'gear'
-                ? `Trang Bị (${bagCount}/${MAX_INVENTORY_CAPACITY})`
-                : 'Điện Thờ Cổ Vật'}
-            </h2>
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
+          <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2] truncate">
+                {tab === 'gear'
+                  ? `Pháp Sư Cấp ${save.player.level} · Túi Đồ (${bagCount}/${MAX_INVENTORY_CAPACITY})`
+                  : 'Điện Thờ Cổ Vật'}
+              </h2>
+              {inDungeon && (
+                <div className="text-[10px] font-bold text-[#4ade80] truncate">
+                  Cộng điểm & mặc đồ áp dụng ngay lập tức — không reset tiến trình tầng!
+                </div>
+              )}
+            </div>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={onClose}
-              className="sm:hidden min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
             >
               Đóng
             </button>
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setTab('gear')}
-              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                 tab === 'gear' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
-              4 Ô Trang Bị
+              <span>Chỉ Số & Đồ</span>
+              {freeAttrPts > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#e11d48] text-white text-[9px] font-extrabold tabular-nums">
+                  +{freeAttrPts}
+                </span>
+              )}
             </button>
             <button
               type="button"
               onClick={() => setTab('relics')}
-              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'relics' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
@@ -493,8 +527,9 @@ export const InventoryRelicPanel: React.FC<{
             </button>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={onClose}
-              className="hidden sm:inline-flex min-h-[36px] phone:min-h-[44px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+              className="hidden sm:inline-flex min-h-[34px] items-center px-2.5 py-1 rounded bg-[#1b243d] hover:bg-[#263354] border border-[#e6b85c]/35 text-[11px] font-bold text-[#e6b85c] cursor-pointer shrink-0 whitespace-nowrap"
             >
               Đóng
             </button>
@@ -502,13 +537,91 @@ export const InventoryRelicPanel: React.FC<{
         </div>
 
         {tab === 'gear' ? (
-          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-12 gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
-            {/* Left 4-Group Stats & Active Sets */}
-            <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3 text-xs tabular-nums">
-              <div className="font-bold text-[#e6b85c] uppercase tracking-wider text-[11px]">
-                4 Nhóm Chỉ Số Pháp Sư (Cấp {save.player.level})
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
+            {/* Left RPG Attributes + 4-Group Stats & Active Sets */}
+            <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 sm:p-3.5 space-y-2.5 text-xs tabular-nums">
+              {/* Level & EXP Bar */}
+              <div>
+                <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                  <span className="text-[#e6b85c]">Cấp {save.player.level} · Tháp Cao Nhất: Tầng {save.progression.highestTowerFloor ?? 1}</span>
+                  <span className="text-[#67e8f9]">{save.player.exp.toLocaleString()}/{expReq.toLocaleString()} EXP</span>
+                </div>
+                <div className="h-1.5 w-full bg-[#1a2235] rounded-full overflow-hidden">
+                  <div className="h-full bg-[#e6b85c]" style={{ width: `${expPct}%` }} />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+
+              {/* Persistent RPG Attribute Allocation (INT / VIT / WIS / AGI) */}
+              {onAllocateAttribute && (
+                <div className="bg-[#0e1526] border border-[#314168] rounded-lg p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-extrabold text-[#fde047] uppercase tracking-wider">
+                      Điểm Tiềm Năng: {freeAttrPts} / {totalAttrPts}
+                    </div>
+                    {onResetAttributes && spentAttrPts > 0 && (
+                      <button
+                        type="button"
+                        onClick={onResetAttributes}
+                        className="px-2 py-0.5 rounded bg-[#1b243d] hover:bg-[#273457] text-[10px] font-bold text-[#9cb0cf] hover:text-[#fde047] cursor-pointer"
+                      >
+                        Tẩy Điểm
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    {(['int', 'vit', 'wis', 'agi'] as AttributeKey[]).map((attrKey) => {
+                      const meta = ATTRIBUTE_META[attrKey];
+                      const val = attrs[attrKey] ?? 0;
+                      return (
+                        <div
+                          key={attrKey}
+                          className="flex items-center justify-between gap-1.5 bg-[#131c33] rounded px-2 py-1 border border-[#243252]"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="text-[10px] font-black px-1 rounded bg-[#0a0f1c]"
+                                style={{ color: meta.colorHex }}
+                              >
+                                {meta.code}
+                              </span>
+                              <span className="font-bold text-[#f4efe4] text-[11px]">{meta.name}</span>
+                              <span className="font-extrabold text-[#fde047] text-xs">{val}</span>
+                            </div>
+                            <div className="text-[9.5px] text-[#8fa4c4] truncate">{meta.summary}</div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={freeAttrPts < 1}
+                              onClick={() => onAllocateAttribute(attrKey, 1)}
+                              className={`min-w-[30px] h-7 px-1.5 rounded text-[11px] font-extrabold cursor-pointer ${
+                                freeAttrPts >= 1
+                                  ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                                  : 'bg-[#1a2236] text-[#5e7091] cursor-not-allowed'
+                              }`}
+                            >
+                              +1
+                            </button>
+                            {freeAttrPts >= 5 && (
+                              <button
+                                type="button"
+                                onClick={() => onAllocateAttribute(attrKey, 5)}
+                                className="min-w-[30px] h-7 px-1.5 rounded text-[10px] font-extrabold bg-[#38bdf8] hover:bg-[#60cdfa] text-[#0b0e17] cursor-pointer"
+                              >
+                                +5
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-1.5">
                 <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
                   <div className="text-[10px] text-[#8fa4c4]">Tấn Công</div>
                   <div>Pháp Lực: <strong className="text-[#fde047]">{stats.spellPower}</strong></div>
@@ -520,18 +633,18 @@ export const InventoryRelicPanel: React.FC<{
                   <div>Tam Nguyên: <strong className="text-[#fde047]">+{Math.round(stats.triReactionBonus * 100)}%</strong></div>
                 </div>
                 <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
-                  <div className="text-[10px] text-[#8fa4c4]">Tài Nguyên</div>
+                  <div className="text-[10px] text-[#8fa4c4]">Sinh Tồn</div>
                   <div>HP: <strong className="text-[#fda4af]">{stats.maxHp}</strong></div>
                   <div>Mana: <strong className="text-[#7dd3fc]">{stats.maxMana}</strong> ({stats.manaRegen}/s)</div>
                 </div>
                 <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
-                  <div className="text-[10px] text-[#8fa4c4]">Tiện Ích</div>
-                  <div>Tốc Niệm: <strong>{Math.round(stats.castSpeed * 100)}%</strong></div>
-                  <div>Giảm CD: <strong>{Math.round(stats.cdr * 100)}%</strong></div>
+                  <div className="text-[10px] text-[#8fa4c4]">Cơ Động</div>
+                  <div>Tốc Niệm: <strong>{Math.round(stats.castSpeed * 100)}%</strong> · CD -{Math.round(stats.cdr * 100)}%</div>
+                  <div>Tốc Chạy: <strong className="text-[#4ade80]">+{Math.round((stats.moveSpeedBonus ?? 0) * 100)}%</strong></div>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[#263250]">
+              <div className="pt-1.5 border-t border-[#263250]">
                 <div className="text-[11px] font-bold text-[#4ade80] mb-1">Hiệu Ứng Bộ Trang Bị</div>
                 {stats.activeSets.length === 0 ? (
                   <div className="text-[#7b8eac]">Đeo 2 hoặc 4 món cùng bộ để kích hoạt thưởng bộ.</div>
@@ -551,7 +664,7 @@ export const InventoryRelicPanel: React.FC<{
                 type="button"
                 disabled={bagFull}
                 onClick={onOpenArcaneChest}
-                className={`w-full min-h-[44px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                className={`w-full min-h-[40px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
                   !bagFull && save.player.essence >= ARCANE_CHEST_COST
                     ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
                     : 'bg-[#1a2236] text-[#6f82a3]'

@@ -40,9 +40,22 @@ export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
 export type EquipmentSetId = 'elemental' | 'reaction' | 'critical' | 'mana' | 'hybrid';
 
-export type CombatMode = 'boss' | 'dungeon' | 'survival';
+export type CombatMode = 'boss' | 'dungeon' | 'survival' | 'tower';
 
 export type DungeonDifficulty = 'normal' | 'hard' | 'nightmare';
+
+export type EnemyTier = 'normal' | 'elite' | 'boss';
+
+export type EnemyArchetype = 'swarmer' | 'ranged' | 'brute' | 'warden' | 'boss';
+
+export type AttributeKey = 'int' | 'vit' | 'wis' | 'agi';
+
+export interface PlayerAttributes {
+  int: number; // Trí Tuệ: Pháp Lực & Sát thương Nguyên tố
+  vit: number; // Thể Lực: HP tối đa & Hộ thuẫn
+  wis: number; // Tinh Thần: Max Mana, Hồi Mana & Phản ứng
+  agi: number; // Nhanh Nhẹn: Chí mạng, Tốc niệm, Giảm CD & Tốc chạy
+}
 
 export type IdleActivityType = 'boss_farm' | 'expedition' | 'offline_dungeon';
 
@@ -351,6 +364,7 @@ export interface ComputedPlayerStats {
   castSpeed: number; // multiplier >= 1.0
   cdr: number; // 0..0.5
   shieldPower: number; // multiplier >= 1.0
+  moveSpeedBonus: number; // 0..0.35
   manaOnReaction: number;
   shieldOnCast: number;
   offlineBonus: number;
@@ -371,6 +385,7 @@ export interface SaveGame {
     essence: number; // Tinh Hoa
     holyDust: number; // Bụi Thánh Quang
     astralShards: number; // Mảnh Tinh Thể
+    attributes: PlayerAttributes;
     talents: Record<string, number>;
     activeBuildIndex: number;
     savedBuilds: {
@@ -385,6 +400,8 @@ export interface SaveGame {
     defeatedBosses: Record<string, number>; // bossId -> kill count
     clearedDungeons: Record<string, DungeonDifficulty[]>;
     bestSurvivalWave: number;
+    highestTowerFloor: number;
+    totalMonstersSlain: number;
     completedQuests: string[];
     claimedQuests: string[];
     claimedAchievements: string[];
@@ -505,10 +522,13 @@ export interface CombatVfxEvent {
     | 'boss_hit'
     | 'player_hurt'
     | 'player_dodge'
+    | 'perfect_dodge'
     | 'channel_mana'
     | 'phase_shift'
     | 'core_break'
-    | 'ultimate';
+    | 'ultimate'
+    | 'level_up'
+    | 'loot_pickup';
   element: ElementId;
   elements?: ElementId[];
   fromX?: number;
@@ -521,6 +541,123 @@ export interface CombatVfxEvent {
   colorHex?: string;
   tier?: SpellTier;
   targeting?: TargetingType;
+}
+
+export interface DungeonRoomRect {
+  id: string;
+  name: string;
+  role: 'entry' | 'corridor' | 'wing' | 'atrium' | 'sanctum';
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
+export interface DungeonProp {
+  x: number;
+  z: number;
+  kind: 'pillar' | 'brazier' | 'crystal';
+}
+
+export interface DungeonFloorLayout {
+  floor: number;
+  areaId: string;
+  floorName: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  rooms: DungeonRoomRect[];
+  props: DungeonProp[];
+  spawnX: number;
+  spawnZ: number;
+  portalX: number;
+  portalZ: number;
+}
+
+export interface DungeonEnemySnapshot {
+  id: string;
+  name: string;
+  tier: EnemyTier;
+  archetype: EnemyArchetype;
+  element: ElementId;
+  bossId?: string;
+  bossArchetype?: BossArchetype;
+  x: number;
+  z: number;
+  facing: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  auras: ActiveAura[];
+  stunned: number;
+  armorShred: number;
+  isAggro: boolean;
+  isAlive: boolean;
+  telegraph: BossTelegraph | null;
+}
+
+export interface WorldLootDrop {
+  id: string;
+  x: number;
+  z: number;
+  kind: 'equipment' | 'essence' | 'material';
+  rarity: ItemRarity;
+  label: string;
+  colorHex: string;
+  sourceTier: EnemyTier;
+  sourceName: string;
+  essence: number;
+  exp: number;
+  holyDust: number;
+  astralShards: number;
+  materialElement?: ElementId;
+  materialAmount?: number;
+  item?: EquipmentItem;
+  age: number;
+}
+
+export interface DungeonRewardEvent {
+  id: number;
+  sourceTier: EnemyTier;
+  sourceName: string;
+  exp: number;
+  essence: number;
+  holyDust: number;
+  astralShards: number;
+  materialElement?: ElementId;
+  materialAmount?: number;
+  item?: EquipmentItem;
+  floorCleared?: number;
+  bossId?: string;
+  areaId?: string;
+  isKill?: boolean;
+  isPickup?: boolean;
+}
+
+export interface DungeonSnapshot {
+  floor: number;
+  floorName: string;
+  areaId: string;
+  layout: DungeonFloorLayout;
+  enemies: DungeonEnemySnapshot[];
+  targetEnemyId: string | null;
+  targetEnemyTier: EnemyTier;
+  lootDrops: WorldLootDrop[];
+  portal: {
+    x: number;
+    z: number;
+    unlocked: boolean;
+    nearPlayer: boolean;
+  };
+  enemiesRemaining: number;
+  enemiesTotal: number;
+  elitesRemaining: number;
+  bossAlive: boolean;
+  sessionKills: number;
+  sessionLootCount: number;
+  sessionExpGained: number;
+  sessionEssenceGained: number;
 }
 
 export interface CombatSnapshot {
@@ -559,6 +696,7 @@ export interface CombatSnapshot {
   playerChanneling: boolean;
   playerDodgeCooldown: number;
   playerInvuln: number;
+  perfectDodgeCount: number;
   spellCooldowns: Record<string, number>;
   elapsedTime: number;
   enrageRemaining: number;
@@ -574,4 +712,5 @@ export interface CombatSnapshot {
   activeSurvivalUpgrades: string[];
   outcome: 'ongoing' | 'victory' | 'defeat';
   combatLog: CombatLogEntry[];
+  dungeon?: DungeonSnapshot;
 }

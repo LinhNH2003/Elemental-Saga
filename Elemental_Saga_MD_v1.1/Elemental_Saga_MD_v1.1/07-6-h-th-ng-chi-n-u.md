@@ -2,19 +2,17 @@
 
 Một encounter điển hình gồm khởi tạo trận, lựa chọn/kiểm tra build, spawn đối thủ, chạy simulation theo thời gian, xử lý input hoặc Auto, cập nhật trạng thái, kiểm tra điều kiện thắng/thua, tính thưởng và lưu kết quả. Combat logic phải chạy độc lập với frame rate để có thể test và fast-forward.
 
-### 6.2. Manual Combat
+### 6.2. Manual Combat (ĐÃ TRIỂN KHAI — Chuẩn Mobile Landscape & Keyboard)
 
-Manual cho phép người chơi chủ động quyết định phép nào được sử dụng và thời điểm sử dụng. Người chơi cần quan sát cooldown, mana, trạng thái boss và cảnh báo vùng nguy hiểm. Nếu có di chuyển, input cần đơn giản và nhất quán.
+Manual cho phép người chơi chủ động di chuyển, định vị, né đòn và tung phép theo thời gian thực.
 
-- Phép được kích hoạt bằng phím/nút tương ứng hoặc thanh kỹ năng.
-
-- Hiển thị mana, cooldown, cast time và trạng thái không thể dùng.
-
-- Boss telegraph trước đòn nguy hiểm; người chơi có đủ thời gian phản ứng theo độ khó.
-
-- Phản ứng đúng có thể tạo lợi thế như tránh damage, phá posture hoặc mở cửa sổ burst.
-
-- Ultimate hoặc kỹ năng mạnh cần có điều kiện tài nguyên/cooldown rõ.
+- **Điều khiển Mobile Landscape (2 ngón tay):** Cần gạt ảo (`VirtualJoystick`, có deadzone và giới hạn tròn mượt) ở góc dưới bên trái để di chuyển tự do 360°; cụm kỹ năng hình quạt (`Radial Skill Cluster`) ở góc dưới bên phải gồm 5 ô phép, nút **Tụ Linh** (hồi MP nhanh), nút **Né (Dodge)** và nút **Tuyệt Kỹ (Ultimate)**.
+- **Điều khiển Bàn phím (Desktop):** `WASD` / phím mũi tên để di chuyển, phím `1–5` để tung phép, `Space` / `Shift` để **Né**, `Q` để **Tụ Linh**, `E` để kích hoạt **Tuyệt Kỹ**, `Esc` để tạm dừng.
+- Hiển thị rõ năng lượng (MP), vòng đếm hồi chiêu (cooldown overlay), trạng thái không đủ tài nguyên và thông báo Boss Telegraph.
+- **Né Đúng Thời Điểm (Timed Dodge — "Né Hoàn Hảo"):**
+  - Kích hoạt khi người chơi nhấn **Né** trong lúc đứng trong vùng cảnh báo đòn đánh (telegraph) của Boss/Quái (`isTimedDodgeInTelegraph`), hoặc khi khung bất tử sau khi Né (`playerInvuln > 0`) hóa giải thành công một cú nện telegraph hoặc đòn cận chiến của quái hầm ngục.
+  - Khử trùng lặp theo từng cú lướt (`perfectDodgeAwardedThisDash`) để mỗi lần né chỉ kích hoạt tối đa 1 lần; né ở vùng an toàn trống sẽ không kích hoạt nhầm.
+  - Phần thưởng & phản hồi tức thì: cộng ngay **`+10 Nộ`**, phát âm thanh né chuẩn, xung chấn camera nhẹ (`+0.24`), chữ nổi 3D **`NÉ HOÀN HẢO! +10 NỘ`**, và kích hoạt hiệu ứng VFX trên `CombatHud` (nhấp nháy viền màn hình lục lam + 4 khung góc sáng + rung nhẹ viền màn hình + vòng sáng nhấn mạnh nút **Né** + nhãn **Né Hoàn Hảo** ở đáy giữa màn hình).
 
 ### 6.3. Auto Combat
 
@@ -32,11 +30,13 @@ Auto cần có fallback khi không có phép khả dụng: đánh thường, h�
 
 ### 6.4. Hybrid Mode
 
-Người chơi có thể chuyển giữa Auto và Manual trong trận nếu thiết kế input cho phép. Chuyển chế độ không được reset cooldown, mất trạng thái hoặc làm sai lệch simulation. Có thể hỗ trợ các mức Auto: toàn phần, chỉ tự chọn phép, hoặc tự đánh khi người chơi không input.
+Người chơi có thể chuyển giữa Auto (`TỰ ĐÁNH`) và Manual (`ĐÁNH TAY`) ngay trong trận mà không làm reset cooldown, mất trạng thái hoặc gián đoạn simulation. Khi đang bật Auto, người chơi vẫn có thể chủ động bấm kỹ năng hoặc Né để can thiệp tức thời.
 
-### 6.5. Di chuyển và hình phạt khi thất bại
+### 6.5. Di chuyển và hình phạt khi thất bại (ĐÃ TRIỂN KHAI)
 
-CHỜ XÁC NHẬN: mức độ di chuyển. Đề xuất là di chuyển giới hạn, chủ yếu để né vùng nguy hiểm hoặc định vị; không yêu cầu điều khiển phức tạp. CHỜ XÁC NHẬN: hình phạt khi chết. Đề xuất giai đoạn đầu là cho retry mà không mất currency/vật phẩm; thất bại có thể không nhận thưởng clear.
+- **Di chuyển tự do 3D:** Nhân vật di chuyển mượt trong cả Đấu Trường Boss (giới hạn tròn) lẫn bản đồ Tháp Hầm Ngục rộng nhiều phòng có kiểm tra va chạm tường (`resolveDungeonWallCollision`), kết hợp kỹ năng **Né (Dodge)** có i-frame và thưởng **Né Hoàn Hảo**.
+- **Hình phạt khi thất bại:** Khi gục ngã, người chơi giữ nguyên toàn bộ cấp độ, chỉ số RPG, trang bị và vật phẩm đã nhặt được trong quá trình thám hiểm; có thể quay về Thánh Điện hoặc thử lại tầng/Boss mà không bị trừ tài nguyên.
+
 
 ### 6.6. Boss AI và phase
 

@@ -3,15 +3,63 @@ import { ELEMENT_IDS } from '../content/elements';
 import { EQUIPMENT_SETS, RARITY_META, RELIC_MAP } from '../content/equipment';
 import { TALENT_NODES } from '../content/talents';
 import {
+  AttributeKey,
   ComputedPlayerStats,
   ElementId,
   EquipmentItem,
   EquipmentSetId,
+  PlayerAttributes,
   SaveGame,
 } from '../core/types';
 
+export const ATTRIBUTE_META: Record<
+  AttributeKey,
+  { code: string; name: string; colorHex: string; summary: string }
+> = {
+  int: {
+    code: 'INT',
+    name: 'Trí Tuệ',
+    colorHex: '#67e8f9',
+    summary: '+3.5 Pháp Lực, +1% ST Nguyên Tố',
+  },
+  vit: {
+    code: 'VIT',
+    name: 'Thể Lực',
+    colorHex: '#fda4af',
+    summary: '+28 HP tối đa, +1.2% Hộ Thuẫn',
+  },
+  wis: {
+    code: 'WIS',
+    name: 'Tinh Thần',
+    colorHex: '#c084fc',
+    summary: '+6 Max MP, +0.3 MP/s, +1.2% ST Phản Ứng',
+  },
+  agi: {
+    code: 'AGI',
+    name: 'Nhanh Nhẹn',
+    colorHex: '#fde047',
+    summary: '+0.5% Chí Mạng, +0.8% Tốc Niệm, +0.4% Giảm CD, +Tốc Chạy',
+  },
+};
+
+export const DEFAULT_PLAYER_ATTRIBUTES: PlayerAttributes = {
+  int: 0,
+  vit: 0,
+  wis: 0,
+  agi: 0,
+};
+
 export function expRequiredForLevel(level: number): number {
   return Math.round(250 * Math.pow(level, 1.38) + 150 * level);
+}
+
+export function totalAttributePointsForLevel(level: number): number {
+  return Math.max(3, level * 3);
+}
+
+export function spentAttributePoints(attrs?: Partial<PlayerAttributes>): number {
+  if (!attrs) return 0;
+  return (attrs.int ?? 0) + (attrs.vit ?? 0) + (attrs.wis ?? 0) + (attrs.agi ?? 0);
 }
 
 export function totalTalentPointsForLevel(level: number): number {
@@ -45,22 +93,30 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     dark: 0,
   };
 
-  let maxHp = 480 + (level - 1) * 48;
-  let spellPower = 48 + (level - 1) * 9.5;
+  const attrs = save.player.attributes ?? DEFAULT_PLAYER_ATTRIBUTES;
+
+  let maxHp = 480 + (level - 1) * 48 + (attrs.vit ?? 0) * 28;
+  let spellPower = 48 + (level - 1) * 9.5 + (attrs.int ?? 0) * 3.5;
   let spellPowerPct = 0;
-  let critRate = 0.12;
+  let critRate = 0.12 + (attrs.agi ?? 0) * 0.005;
   let critDamage = 1.6;
-  let reactionDamage = 0;
+  let reactionDamage = (attrs.wis ?? 0) * 0.012;
   let triReactionBonus = 0;
-  let maxMana = 120 + (level - 1) * 4;
-  let manaRegen = 9.5 + (level - 1) * 0.18;
+  let maxMana = 120 + (level - 1) * 4 + (attrs.wis ?? 0) * 6;
+  let manaRegen = 9.5 + (level - 1) * 0.18 + (attrs.wis ?? 0) * 0.3;
   let manaCostReduction = 0;
-  let castSpeed = 1.0;
-  let cdr = 0;
-  let shieldPower = 1.0;
+  let castSpeed = 1.0 + (attrs.agi ?? 0) * 0.008;
+  let cdr = (attrs.agi ?? 0) * 0.004;
+  let shieldPower = 1.0 + (attrs.vit ?? 0) * 0.012;
+  const moveSpeedBonus = Math.min(0.35, (attrs.agi ?? 0) * 0.006);
   let manaOnReaction = 0;
   let shieldOnCast = 0;
   let offlineBonus = 0;
+
+  if ((attrs.int ?? 0) > 0) {
+    const intElemBonus = (attrs.int ?? 0) * 0.01;
+    for (const el of ELEMENT_IDS) elementDamage[el] += intElemBonus;
+  }
 
   // Equipped gear
   const equippedItems: EquipmentItem[] = [];
@@ -327,6 +383,7 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     castSpeed: Math.min(2.5, castSpeed),
     cdr: Math.min(0.48, cdr),
     shieldPower,
+    moveSpeedBonus,
     manaOnReaction: Math.round(manaOnReaction),
     shieldOnCast: Math.round(shieldOnCast),
     offlineBonus,

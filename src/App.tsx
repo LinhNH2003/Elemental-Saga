@@ -7,15 +7,19 @@ import { findReactionByElements } from './content/reactions';
 import { SPELL_MAP } from './content/spells';
 import { ACHIEVEMENTS, QUESTS, TALENT_NODES } from './content/talents';
 import { SeededRandom } from './core/random';
+import { RARITY_META } from './content/equipment';
 import {
   ActiveSceneMode,
   AnimationQuality,
+  AttributeKey,
   AutoBattleStrategy,
   CombatMode,
   CombatSnapshot,
   CombatVfxEvent,
   DungeonDifficulty,
+  DungeonRewardEvent,
   ElementId,
+  EquipmentItem,
   EquipmentSetId,
   EquipmentSlot,
   GameShellState,
@@ -38,9 +42,12 @@ import {
 } from './persistence/saveManager';
 import { FloatingCallout, GameViewportEngine } from './scene/GameViewport';
 import {
+  DEFAULT_PLAYER_ATTRIBUTES,
   computePlayerStats,
   expRequiredForLevel,
+  spentAttributePoints,
   spentTalentPoints,
+  totalAttributePointsForLevel,
   totalTalentPointsForLevel,
 } from './sim/characterStats';
 import { CombatSimulation } from './sim/combatSim';
@@ -61,9 +68,10 @@ import {
   reforgeEquipment,
   transferEnhancement,
 } from './sim/crafting';
+import { getTowerFloorTheme } from './sim/dungeonMap';
 import { calculateOfflineRewards } from './sim/offlineCalculator';
 import { TitleScreen } from './ui/TitleScreen';
-import { CombatHud } from './ui/combat/CombatHud';
+import { CombatHud, LootFeedEntry } from './ui/combat/CombatHud';
 import { SanctumDock } from './ui/hub/SanctumDock';
 import {
   BattleOutcomeModal,
@@ -93,6 +101,7 @@ interface ActiveCombatRequest {
   areaId: string;
   bossId: string;
   dungeonDifficulty?: DungeonDifficulty;
+  towerFloor?: number;
 }
 
 const QUALITY_ORDER: AnimationQuality[] = ['cinematic', 'balanced', 'performance'];
@@ -200,6 +209,8 @@ export function App() {
   const [floatingCallouts, setFloatingCallouts] = useState<FloatingCallout[]>([]);
   const [toastText, setToastText] = useState<string | null>(null);
   const [corruptSaveRaw, setCorruptSaveRaw] = useState<unknown>(undefined);
+  const [inDungeonBagOpen, setInDungeonBagOpen] = useState(false);
+  const [lootFeed, setLootFeed] = useState<LootFeedEntry[]>([]);
 
   // Refs for stable Three.js engine & zero-remount render loop
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -210,10 +221,13 @@ export function App() {
   const shellStateRef = useRef<GameShellState>(shellState);
   const sceneModeRef = useRef<ActiveSceneMode>(sceneMode);
   const activePanelRef = useRef<HubPanelId>(activePanel);
+  const inDungeonBagRef = useRef(false);
+  const lootFeedSeqRef = useRef(1);
   const outcomeHandledRef = useRef(false);
   const outcomeTimeoutRef = useRef<number | null>(null);
   const lastUiSyncRef = useRef(0);
   const lastPhaseRef = useRef(-1);
+  const lastPerfectDodgeRef = useRef(0);
   const hadPendingUpgradesRef = useRef(false);
 
   // Player live combat input refs
@@ -229,8 +243,21 @@ export function App() {
   shellStateRef.current = shellState;
   sceneModeRef.current = sceneMode;
   activePanelRef.current = activePanel;
+  inDungeonBagRef.current = inDungeonBagOpen;
 
   const stats = useMemo(() => computePlayerStats(save), [save]);
+  const unspentAttrPoints = useMemo(() => {
+    const attrs = save.player.attributes ?? DEFAULT_PLAYER_ATTRIBUTES;
+    return Math.max(0, totalAttributePointsForLevel(save.player.level) - spentAttributePoints(attrs));
+  }, [save.player.level, save.player.attributes]);
+
+  const pushLootFeed = useCallback((text: string, color: string) => {
+    const id = lootFeedSeqRef.current++;
+    setLootFeed((prev) => [...prev.slice(-4), { id, text, color }]);
+    window.setTimeout(() => {
+      setLootFeed((prev) => prev.filter((item) => item.id !== id));
+    }, 4400);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastText(msg);
@@ -246,6 +273,152 @@ export function App() {
       return next;
     });
   }, []);
+
+  /**
+   * Commits live Dungeon/Tower kills, EXP, Level-Ups, Essence, Materials & Equipment drops
+   * directly into persistent SaveGame and hot-updates active CombatSimulation stats with ZERO reset!
+   */
+  const applyDungeonRewardsLive = useCallback(
+    (events: DungeonRewardEvent[], sim: CombatSimulation) => {
+      if (events.length === 0) return;
+
+      let totalExp = 0;
+      let totalEssence = 0;
+      let totalDust = 0;
+      let totalShards = 0;
+      let killsAdded = 0;
+      let highestClearedFloor = 0;
+      const matsDelta: Partial<Record<ElementId, number>> = {};
+      const itemsToAdd: EquipmentItem[] = [];
+      const defeatedBossIds: string[] = [];
+      const clearedAreaIds: string[] = [];
+
+      for (const ev of events) {
+        totalExp += ev.exp;
+        totalEssence += ev.essence;
+        totalDust += ev.holyDust;
+        totalShards += ev.astralShards;
+        if (ev.isKill) killsAdded += 1;
+        if (ev.materialElement && ev.materialAmount) {
+          matsDelta[ev.materialElement] = (matsDelta[ev.materialElement] ?? 0) + ev.materialAmount;
+        }
+        if (ev.item) {
+          itemsToAdd.push(ev.item);
+          const rm = RARITY_META[ev.item.rarity];
+          pushLootFeed(`Nhặt [${rm.label}]: ${ev.item.name} (Lv.${ev.item.itemLevel})`, rm.colorHex);
+        } else if (ev.isPickup && (ev.essence > 0 || ev.materialElement)) {
+          const matText =
+            ev.materialElement && ev.materialAmount
+              ? ` · +${ev.materialAmount} ${ELEMENTS[ev.materialElement].name}`
+              : '';
+          pushLootFeed(`+${ev.essence} Tinh Hoa${matText}`, '#fde047');
+        } else if (ev.isKill && ev.exp > 0) {
+          pushLootFeed(`Hạ ${ev.sourceName}: +${ev.exp} EXP · +${ev.essence} TH`, '#67e8f9');
+        }
+        if (ev.floorCleared && ev.floorCleared > highestClearedFloor) {
+          highestClearedFloor = ev.floorCleared;
+        }
+        if (ev.bossId) defeatedBossIds.push(ev.bossId);
+        if (ev.areaId && ev.floorCleared) clearedAreaIds.push(ev.areaId);
+      }
+
+      const prevSnap = saveRef.current;
+      const lvBefore = prevSnap.player.level;
+      const lvAfter = applyExpAndLevelUp(prevSnap.player.level, prevSnap.player.exp, totalExp);
+      const leveledUp = lvAfter.level > lvBefore;
+
+      let updatedSave: SaveGame | null = null;
+      commitSave((prev) => {
+        const lv = applyExpAndLevelUp(prev.player.level, prev.player.exp, totalExp);
+        const bag = addItemsWithOverflow(prev.inventory.items, itemsToAdd);
+        const nextMats = { ...prev.inventory.materials };
+        for (const [el, amt] of Object.entries(matsDelta)) {
+          nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
+        }
+        for (const [el, amt] of Object.entries(bag.overflow.materials)) {
+          nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
+        }
+
+        const nextDefeated = { ...prev.progression.defeatedBosses };
+        for (const bid of defeatedBossIds) {
+          nextDefeated[bid] = (nextDefeated[bid] ?? 0) + 1;
+        }
+
+        let nextUnlocked = prev.progression.unlockedAreas;
+        for (const aid of clearedAreaIds) {
+          const area = AREA_MAP[aid];
+          if (area) {
+            const nextArea = AREAS.find((a) => a.index === area.index + 1);
+            if (nextArea && !nextUnlocked.includes(nextArea.id)) {
+              nextUnlocked = [...nextUnlocked, nextArea.id];
+            }
+          }
+        }
+
+        const nextClearedDungeons = { ...prev.progression.clearedDungeons };
+        if (sim.mode === 'dungeon' && sim.dungeonDifficulty && highestClearedFloor > 0) {
+          const existing = nextClearedDungeons[sim.areaId] ?? [];
+          if (!existing.includes(sim.dungeonDifficulty)) {
+            nextClearedDungeons[sim.areaId] = [...existing, sim.dungeonDifficulty];
+          }
+        }
+
+        const nextHighestFloor = Math.max(
+          prev.progression.highestTowerFloor ?? 1,
+          highestClearedFloor > 0 ? highestClearedFloor + 1 : 1,
+        );
+
+        const nextSave: SaveGame = {
+          ...prev,
+          player: {
+            ...prev.player,
+            level: lv.level,
+            exp: lv.exp,
+            essence: prev.player.essence + totalEssence + bag.overflow.essence,
+            holyDust: prev.player.holyDust + totalDust + bag.overflow.holyDust,
+            astralShards: prev.player.astralShards + totalShards,
+          },
+          progression: {
+            ...prev.progression,
+            unlockedAreas: nextUnlocked,
+            defeatedBosses: nextDefeated,
+            clearedDungeons: nextClearedDungeons,
+            highestTowerFloor: nextHighestFloor,
+            totalMonstersSlain: (prev.progression.totalMonstersSlain ?? 0) + killsAdded,
+          },
+          magic: {
+            ...prev.magic,
+            discoveredReactions: Array.from(
+              new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
+            ),
+          },
+          inventory: {
+            ...prev.inventory,
+            materials: nextMats,
+            items: bag.items,
+          },
+        };
+        updatedSave = nextSave;
+        return nextSave;
+      });
+
+      if (leveledUp) {
+        const finalSave = updatedSave ?? {
+          ...prevSnap,
+          player: { ...prevSnap.player, level: lvAfter.level, exp: lvAfter.exp },
+        };
+        const nextStats = computePlayerStats(finalSave);
+        sim.hotUpdatePlayerStats(nextStats, lvAfter.level, true);
+        soundEngine.playVictory();
+        pushLootFeed(`★ LÊN CẤP ${lvAfter.level}! +${(lvAfter.level - lvBefore) * 3} Điểm Tiềm Năng`, '#fde047');
+        showToast(`LÊN CẤP ${lvAfter.level}! Mở [Túi / Chỉ Số] để cộng Điểm Tiềm Năng ngay!`);
+      }
+    },
+    [commitSave, pushLootFeed, showToast],
+  );
+
+  const applyDungeonRewardsRef = useRef(applyDungeonRewardsLive);
+  applyDungeonRewardsRef.current = applyDungeonRewardsLive;
 
   // Sync document.body.dataset.state & viewport shell state
   useEffect(() => {
@@ -331,6 +504,38 @@ export function App() {
   // Handle Battle Completion (Awards, Level-Up, Unlocks, Frozen Summary Snapshot)
   const finalizeCombatOutcome = useCallback(
     (sim: CombatSimulation) => {
+      // Dungeon / Tower mode uses zero-reset continuous progression & revive!
+      if (sim.isDungeonMode()) {
+        sim.collectAllRemainingLoot();
+        const leftover = sim.drainRewardEvents();
+        if (leftover.length > 0) applyDungeonRewardsRef.current(leftover, sim);
+        soundEngine.playDefeat();
+        const snap = sim.getSnapshot();
+        const frozenSummary: BattleResultSummary = {
+          victory: false,
+          bossName: snap.dungeon?.floorName ?? snap.bossName,
+          duration: sim.elapsedTime,
+          totalDamage: Math.round(sim.totalDamageDealt),
+          damageTaken: Math.round(sim.damageTaken),
+          reactionsTriggered: sim.reactionsTriggered,
+          triReactionsTriggered: sim.triReactionsTriggered,
+          bossHpRemaining: Math.round(sim.bossHp),
+          rewardEssence: snap.dungeon?.sessionEssenceGained ?? 0,
+          rewardExp: snap.dungeon?.sessionExpGained ?? 0,
+          isDungeonRevive: true,
+          floorNumber: snap.dungeon?.floor ?? 1,
+          sessionKills: snap.dungeon?.sessionKills ?? 0,
+          sessionLootCount: snap.dungeon?.sessionLootCount ?? 0,
+        };
+        if (outcomeTimeoutRef.current) window.clearTimeout(outcomeTimeoutRef.current);
+        outcomeTimeoutRef.current = window.setTimeout(() => {
+          setBattleSummary(frozenSummary);
+          document.body.dataset.state = 'gameover';
+          setShellState('gameover');
+        }, 380);
+        return;
+      }
+
       const victory = sim.outcome === 'victory';
       const boss = BOSSES[sim.getSnapshot().bossId] ?? BOSSES['boss_aetherion'];
       const area = AREA_MAP[sim.areaId] ?? AREAS[0];
@@ -540,7 +745,12 @@ export function App() {
       },
       (dt: number) => {
         const sim = combatSimRef.current;
-        if (!sim || shellStateRef.current !== 'playing' || sceneModeRef.current !== 'combat') {
+        if (
+          !sim ||
+          shellStateRef.current !== 'playing' ||
+          sceneModeRef.current !== 'combat' ||
+          inDungeonBagRef.current
+        ) {
           return { snapshot: sim ? sim.getSnapshot() : null, vfxEvents: [] as CombatVfxEvent[] };
         }
 
@@ -572,26 +782,36 @@ export function App() {
           channelHeld,
         });
 
+        // Live persistent RPG rewards & level-up drain for Dungeon/Tower exploration
+        const rewardEvents = sim.drainRewardEvents();
+        if (rewardEvents.length > 0) {
+          applyDungeonRewardsRef.current(rewardEvents, sim);
+        }
+
         const vfxEvents = sim.drainVfxEvents();
         for (const ev of vfxEvents) {
           if (ev.type === 'spell_cast') soundEngine.playCast(ev.element);
           else if (ev.type === 'spell_hit') soundEngine.playImpact(ev.element, Boolean(ev.isCrit));
           else if (ev.type === 'reaction') soundEngine.playReaction(false);
           else if (ev.type === 'tri_reaction' || ev.type === 'ultimate') soundEngine.playReaction(true);
-          else if (ev.type === 'player_dodge') soundEngine.playDodge();
+          else if (ev.type === 'player_dodge' || ev.type === 'perfect_dodge') soundEngine.playDodge();
           else if (ev.type === 'phase_shift') soundEngine.playTelegraph();
+          else if (ev.type === 'loot_pickup') soundEngine.playForge();
         }
 
         const snap = sim.getSnapshot();
         const now = performance.now();
         const urgentChange =
           snap.outcome !== 'ongoing' ||
+          rewardEvents.length > 0 ||
           snap.bossPhaseIndex !== lastPhaseRef.current ||
+          snap.perfectDodgeCount !== lastPerfectDodgeRef.current ||
           Boolean(snap.pendingSurvivalUpgrades) !== hadPendingUpgradesRef.current;
 
         if (urgentChange || now - lastUiSyncRef.current >= 95) {
           lastUiSyncRef.current = now;
           lastPhaseRef.current = snap.bossPhaseIndex;
+          lastPerfectDodgeRef.current = snap.perfectDodgeCount;
           hadPendingUpgradesRef.current = Boolean(snap.pendingSurvivalUpgrades);
           setCombatSnapshot(snap);
         }
@@ -628,6 +848,7 @@ export function App() {
     lastCombatReqRef.current = req;
     outcomeHandledRef.current = false;
     lastPhaseRef.current = 0;
+    lastPerfectDodgeRef.current = 0;
     hadPendingUpgradesRef.current = false;
     heldKeysRef.current.clear();
     touchMoveRef.current = { x: 0, z: 0 };
@@ -641,6 +862,8 @@ export function App() {
       areaId: req.areaId,
       bossId: req.bossId,
       dungeonDifficulty: req.dungeonDifficulty,
+      towerFloor: req.towerFloor ?? (req.mode === 'tower' ? Math.max(1, curSave.progression.highestTowerFloor ?? 1) : 1),
+      playerLevel: curSave.player.level,
       seed: (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0,
       playerStats: computedStats,
       equippedSpellIds: curSave.magic.equippedSpells,
@@ -650,11 +873,14 @@ export function App() {
     });
 
     combatSimRef.current = sim;
+    setInDungeonBagOpen(false);
+    setLootFeed([]);
     setBattleSummary(null);
     setActivePanel('none');
     setSceneMode('combat');
     sceneModeRef.current = 'combat';
-    viewportRef.current?.setSceneMode('combat', req.areaId, req.bossId);
+    viewportRef.current?.setShellState('playing');
+    viewportRef.current?.setSceneMode('combat', sim.areaId, sim.getSnapshot().bossId, sim.isDungeonMode());
     setCombatSnapshot(sim.getSnapshot());
     document.body.dataset.state = 'playing';
     setShellState('playing');
@@ -665,7 +891,31 @@ export function App() {
       window.clearTimeout(outcomeTimeoutRef.current);
       outcomeTimeoutRef.current = null;
     }
+    const sim = combatSimRef.current;
+    if (sim && sim.isDungeonMode()) {
+      // Scoop remaining drops & persist reactions before returning so zero loot is ever lost
+      sim.collectAllRemainingLoot();
+      const leftover = sim.drainRewardEvents();
+      if (leftover.length > 0) applyDungeonRewardsRef.current(leftover, sim);
+      if (sim.reactionsTriggered > 0 || sim.discoveredReactionIds.size > 0) {
+        commitSave((prev) => ({
+          ...prev,
+          progression: {
+            ...prev.progression,
+            totalReactionsTriggered: prev.progression.totalReactionsTriggered + sim.reactionsTriggered,
+          },
+          magic: {
+            ...prev.magic,
+            discoveredReactions: Array.from(
+              new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
+            ),
+          },
+        }));
+      }
+    }
     combatSimRef.current = null;
+    setInDungeonBagOpen(false);
+    setLootFeed([]);
     heldKeysRef.current.clear();
     touchMoveRef.current = { x: 0, z: 0 };
     setCombatSnapshot(null);
@@ -676,7 +926,7 @@ export function App() {
     viewportRef.current?.setSceneMode('sanctum');
     document.body.dataset.state = 'playing';
     setShellState('playing');
-  }, []);
+  }, [commitSave]);
 
   const returnToTitle = useCallback(() => {
     if (outcomeTimeoutRef.current) {
@@ -684,6 +934,8 @@ export function App() {
       outcomeTimeoutRef.current = null;
     }
     combatSimRef.current = null;
+    setInDungeonBagOpen(false);
+    setLootFeed([]);
     heldKeysRef.current.clear();
     touchMoveRef.current = { x: 0, z: 0 };
     setCombatSnapshot(null);
@@ -704,14 +956,56 @@ export function App() {
     viewportRef.current?.setSceneMode('sanctum');
   }, []);
 
-  const handleQuickIgnisDemo = useCallback(() => {
+  const handleQuickTowerExplore = useCallback(() => {
     void requestLandscapeLock();
+    const floor = Math.max(1, saveRef.current.progression.highestTowerFloor ?? 1);
+    const theme = getTowerFloorTheme(floor);
     startCombat({
-      mode: 'boss',
-      areaId: 'inferno_abyss',
-      bossId: 'boss_ignis',
+      mode: 'tower',
+      areaId: theme.area.id,
+      bossId: theme.boss.id,
+      towerFloor: floor,
     });
   }, [startCombat]);
+
+  const handleAdvanceTowerFloor = useCallback(() => {
+    const sim = combatSimRef.current;
+    if (!sim || !sim.isDungeonMode()) return;
+    if (!sim.advanceToNextFloor()) return;
+    const events = sim.drainRewardEvents();
+    if (events.length > 0) applyDungeonRewardsRef.current(events, sim);
+    const snap = sim.getSnapshot();
+    const nextFloor = snap.dungeon?.floor ?? 1;
+    commitSave((prev) => ({
+      ...prev,
+      progression: {
+        ...prev.progression,
+        highestTowerFloor: Math.max(prev.progression.highestTowerFloor ?? 1, nextFloor),
+      },
+    }));
+    soundEngine.playVictory();
+    setCombatSnapshot(snap);
+    showToast(`Tiến vào ${snap.dungeon?.floorName ?? `Tầng ${nextFloor}`} — chỉ số & đồ giữ nguyên!`);
+  }, [commitSave, showToast]);
+
+  const handleReviveInDungeon = useCallback(() => {
+    const sim = combatSimRef.current;
+    if (!sim || !sim.isDungeonMode()) return;
+    sim.reviveOnCurrentFloor();
+    outcomeHandledRef.current = false;
+    setBattleSummary(null);
+    setCombatSnapshot(sim.getSnapshot());
+    document.body.dataset.state = 'playing';
+    setShellState('playing');
+    showToast('Đã hồi sinh — toàn bộ cấp độ, chỉ số & trang bị được giữ nguyên!');
+  }, [showToast]);
+
+  const handleCycleTarget = useCallback(() => {
+    const sim = combatSimRef.current;
+    if (!sim) return;
+    sim.cycleTarget();
+    setCombatSnapshot(sim.getSnapshot());
+  }, []);
 
   const toggleMute = useCallback(() => {
     commitSave((prev) => {
@@ -807,7 +1101,9 @@ export function App() {
 
       if (e.code === 'Escape') {
         e.preventDefault();
-        if (curMode !== 'combat' && activePanelRef.current !== 'none') {
+        if (curMode === 'combat' && inDungeonBagRef.current) {
+          setInDungeonBagOpen(false);
+        } else if (curMode !== 'combat' && activePanelRef.current !== 'none') {
           setActivePanel('none');
         } else {
           heldKeysRef.current.clear();
@@ -832,6 +1128,25 @@ export function App() {
         }
         return;
       }
+
+      if (e.code === 'KeyC') {
+        e.preventDefault();
+        heldKeysRef.current.clear();
+        setInDungeonBagOpen((v) => !v);
+        return;
+      }
+
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        const sim = combatSimRef.current;
+        if (sim && sim.isDungeonMode()) {
+          sim.cycleTarget();
+          setCombatSnapshot(sim.getSnapshot());
+        }
+        return;
+      }
+
+      if (inDungeonBagRef.current) return;
 
       // Live Combat controls
       if (
@@ -1483,20 +1798,84 @@ export function App() {
     showToast(`Mở Rương Cổ Ngữ nhận được: ${rolled.name}!`);
   }, [commitSave, showToast]);
 
-  // Inventory & Relic Actions
+  // RPG Attribute Allocation (INT / VIT / WIS / AGI) with live mid-dungeon hot-update
+  const handleAllocateAttribute = useCallback(
+    (key: AttributeKey, amount: number) => {
+      let nextSaveSnapshot: SaveGame | null = null;
+      commitSave((prev) => {
+        const attrs = prev.player.attributes ?? { ...DEFAULT_PLAYER_ATTRIBUTES };
+        const total = totalAttributePointsForLevel(prev.player.level);
+        const spent = spentAttributePoints(attrs);
+        const free = Math.max(0, total - spent);
+        const add = Math.min(free, Math.max(1, amount));
+        if (add <= 0) return prev;
+        soundEngine.playForge();
+        const nextSave: SaveGame = {
+          ...prev,
+          player: {
+            ...prev.player,
+            attributes: {
+              ...attrs,
+              [key]: (attrs[key] ?? 0) + add,
+            },
+          },
+        };
+        nextSaveSnapshot = nextSave;
+        return nextSave;
+      });
+      if (nextSaveSnapshot && combatSimRef.current) {
+        const updated = nextSaveSnapshot as SaveGame;
+        combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
+        setCombatSnapshot(combatSimRef.current.getSnapshot());
+      }
+    },
+    [commitSave],
+  );
+
+  const handleResetAttributes = useCallback(() => {
+    let nextSaveSnapshot: SaveGame | null = null;
+    commitSave((prev) => {
+      const nextSave: SaveGame = {
+        ...prev,
+        player: {
+          ...prev.player,
+          attributes: { int: 0, vit: 0, wis: 0, agi: 0 },
+        },
+      };
+      nextSaveSnapshot = nextSave;
+      return nextSave;
+    });
+    if (nextSaveSnapshot && combatSimRef.current) {
+      const updated = nextSaveSnapshot as SaveGame;
+      combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
+      setCombatSnapshot(combatSimRef.current.getSnapshot());
+    }
+    showToast('Đã tẩy toàn bộ Điểm Tiềm Năng — có thể phân bổ lại ngay!');
+  }, [commitSave, showToast]);
+
+  // Inventory & Relic Actions (also hot-update live combat stats when equipped mid-dungeon!)
   const handleEquipItem = useCallback(
     (uid: string) => {
+      let nextSaveSnapshot: SaveGame | null = null;
       commitSave((prev) => {
         const item = prev.inventory.items.find((i) => i.uid === uid);
         if (!item) return prev;
-        return {
+        soundEngine.playForge();
+        const nextSave: SaveGame = {
           ...prev,
           inventory: {
             ...prev.inventory,
             equipped: { ...prev.inventory.equipped, [item.slot]: item.uid },
           },
         };
+        nextSaveSnapshot = nextSave;
+        return nextSave;
       });
+      if (nextSaveSnapshot && combatSimRef.current) {
+        const updated = nextSaveSnapshot as SaveGame;
+        combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
+        setCombatSnapshot(combatSimRef.current.getSnapshot());
+      }
     },
     [commitSave],
   );
@@ -1509,12 +1888,13 @@ export function App() {
         showToast(`${missing} để nâng Cổ Vật.`);
         return;
       }
+      let nextSaveSnapshot: SaveGame | null = null;
       commitSave((prev) => {
         const curLv = prev.inventory.relics[relicId] ?? 0;
         const cost = (curLv + 1) * 420;
         if (prev.player.essence < cost) return prev;
         soundEngine.playForge();
-        return {
+        const nextSave: SaveGame = {
           ...prev,
           player: { ...prev.player, essence: prev.player.essence - cost },
           inventory: {
@@ -1522,7 +1902,14 @@ export function App() {
             relics: { ...prev.inventory.relics, [relicId]: curLv + 1 },
           },
         };
+        nextSaveSnapshot = nextSave;
+        return nextSave;
       });
+      if (nextSaveSnapshot && combatSimRef.current) {
+        const updated = nextSaveSnapshot as SaveGame;
+        combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
+        setCombatSnapshot(combatSimRef.current.getSnapshot());
+      }
       showToast('Đã nâng cấp Cổ Vật!');
     },
     [commitSave, showToast],
@@ -1762,9 +2149,10 @@ export function App() {
         <TitleScreen
           hasExistingSave={hasExistingSave}
           playerLevel={save.player.level}
+          highestTowerFloor={Math.max(1, save.progression.highestTowerFloor ?? 1)}
           discoveredCount={save.magic.discoveredReactions.length}
           onStart={handleStartFromTitle}
-          onQuickBossDemo={handleQuickIgnisDemo}
+          onQuickTowerExplore={handleQuickTowerExplore}
         />
       )}
 
@@ -1778,6 +2166,7 @@ export function App() {
             dockCollapsed={dockCollapsed}
             hoverLabel={hoverLabel}
             unclaimedQuestCount={unclaimedQuestCount}
+            unspentAttrPoints={unspentAttrPoints}
             onSelectPanel={(panel) => setActivePanel(panel)}
             onToggleCollapse={() => setDockCollapsed((v) => !v)}
             onCycleCamera={() => {
@@ -1849,6 +2238,8 @@ export function App() {
               onDismantleItem={handleDismantleItem}
               onOpenArcaneChest={handleOpenArcaneChest}
               onUpgradeRelic={handleUpgradeRelic}
+              onAllocateAttribute={handleAllocateAttribute}
+              onResetAttributes={handleResetAttributes}
               onClose={() => setActivePanel('none')}
             />
           )}
@@ -1900,6 +2291,11 @@ export function App() {
             floatingCallouts={floatingCallouts}
             animationQuality={save.settings.animationQuality}
             muted={save.settings.muted}
+            playerLevel={save.player.level}
+            playerExp={save.player.exp}
+            unspentAttrPoints={unspentAttrPoints}
+            lootFeed={lootFeed}
+            screenShakeEnabled={save.settings.screenShake ?? true}
             onMoveVector={(x, z) => {
               touchMoveRef.current.x = x;
               touchMoveRef.current.z = z;
@@ -1923,6 +2319,12 @@ export function App() {
               combatSimRef.current?.selectSurvivalUpgrade(upgradeId);
               if (combatSimRef.current) setCombatSnapshot(combatSimRef.current.getSnapshot());
             }}
+            onCycleTarget={handleCycleTarget}
+            onAdvanceFloor={handleAdvanceTowerFloor}
+            onOpenCharacterBag={() => {
+              heldKeysRef.current.clear();
+              setInDungeonBagOpen(true);
+            }}
             onToggleMute={toggleMute}
             onPause={() => {
               heldKeysRef.current.clear();
@@ -1932,6 +2334,22 @@ export function App() {
             onRetreatToHub={returnToSanctum}
           />
         )}
+
+      {/* LIVE IN-DUNGEON RPG CHARACTER & BAG OVERLAY (ZERO RESET) */}
+      {shellState === 'playing' && sceneMode === 'combat' && inDungeonBagOpen && (
+        <InventoryRelicPanel
+          save={save}
+          stats={stats}
+          inDungeon
+          onEquipItem={handleEquipItem}
+          onDismantleItem={handleDismantleItem}
+          onOpenArcaneChest={handleOpenArcaneChest}
+          onUpgradeRelic={handleUpgradeRelic}
+          onAllocateAttribute={handleAllocateAttribute}
+          onResetAttributes={handleResetAttributes}
+          onClose={() => setInDungeonBagOpen(false)}
+        />
+      )}
 
       {/* PAUSE MODAL */}
       {shellState === 'paused' && (
@@ -1958,6 +2376,7 @@ export function App() {
           onRetry={() => {
             if (lastCombatReqRef.current) startCombat(lastCombatReqRef.current);
           }}
+          onReviveOnFloor={battleSummary.isDungeonRevive ? handleReviveInDungeon : undefined}
           onReturnHub={returnToSanctum}
         />
       )}

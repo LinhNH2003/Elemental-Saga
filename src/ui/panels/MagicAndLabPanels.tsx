@@ -454,10 +454,10 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
 
   if (tab === 'lab' || tab === 'freecast') {
     return (
-      <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-2 sm:p-3 pb-24 sm:pb-28 pt-safe phone:items-end phone:justify-start phone:gap-2 phone:py-2 phone:pb-2 phone:pr-[max(0.5rem,env(safe-area-inset-right))]">
-        {/* Top Lab Banner leaving center 3D stage 100% unobstructed (phone: right-hand control column) */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 phone:flex-col phone:w-[300px] phone:shrink-0">
-          <div className="pointer-events-auto flex items-center justify-between gap-2 bg-[#0e1424]/94 border border-[#4ade80]/60 rounded-xl px-3 sm:px-4 py-2 max-w-full sm:max-w-md phone:max-w-none phone:w-full phone:py-1.5">
+      <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-2 sm:p-3 pt-safe pb-safe pl-safe pr-safe">
+        {/* Top Lab Banner leaving center 3D stage 100% unobstructed */}
+        <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-2">
+          <div className="pointer-events-auto flex items-center justify-between gap-2 bg-[#0e1424]/94 border border-[#4ade80]/60 rounded-xl px-3 sm:px-4 py-1.5 sm:py-2 max-w-full sm:max-w-md">
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#4ade80] font-bold truncate">
                 {tab === 'lab'
@@ -471,7 +471,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="sm:hidden min-h-[34px] phone:min-h-[44px] px-2.5 py-1 rounded-lg bg-[#19233c] border border-[#c8a258]/60 text-[11px] font-bold text-[#e6b85c] shrink-0"
+              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded-lg bg-[#19233c] border border-[#c8a258]/60 text-[11px] font-bold text-[#e6b85c] shrink-0"
             >
               Đóng
             </button>
@@ -482,7 +482,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
 
         {/* Bottom Compact Stage Dock */}
         {tab === 'lab' ? (
-          <div className="mx-auto w-full max-w-3xl pointer-events-auto bg-[#0e1424]/95 border-2 border-[#c8a258]/65 rounded-xl p-3 sm:p-4 shadow-2xl space-y-2.5 sm:space-y-3">
+          <div className="mx-auto w-full max-w-3xl pointer-events-auto bg-[#0e1424]/95 border-2 border-[#c8a258]/65 rounded-xl p-2.5 sm:p-3.5 shadow-2xl space-y-2 sm:space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label htmlFor="lab-el-a" className="block text-[11px] font-bold text-[#e6b85c] mb-1">

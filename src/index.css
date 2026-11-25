@@ -1,7 +1,10 @@
 @import "tailwindcss";
 
-/* Phone held in landscape (the supported mobile orientation). Desktop & tablets are unaffected. */
+/* Phone held in landscape (touch device) */
 @custom-variant phone (@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px));
+
+/* Compact landscape viewport height (covers real landscape phones AND mobile emulators/short windows) */
+@custom-variant compact-h (@media (max-height: 520px));
 
 @layer base {
   html,
@@ -79,8 +82,112 @@
   animation: rotate-device-hint 2.2s ease-in-out infinite alternate;
 }
 
+@keyframes skill-ready-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.18;
+  }
+}
+
+.animate-skill-ready {
+  animation: skill-ready-pulse 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes skill-tap-burst {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+.animate-skill-burst {
+  animation: skill-tap-burst 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes dodge-edge-flash {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  38% {
+    opacity: 0.78;
+  }
+  55% {
+    opacity: 0.94;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-dodge-edge-flash {
+  animation: dodge-edge-flash 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes dodge-edge-shake {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  18% {
+    transform: translate3d(-3px, 2px, 0);
+  }
+  36% {
+    transform: translate3d(3px, -2px, 0);
+  }
+  56% {
+    transform: translate3d(-2px, -1px, 0);
+  }
+  76% {
+    transform: translate3d(1.5px, 1px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-dodge-edge-shake {
+  animation: dodge-edge-shake 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes dodge-banner-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 6px, 0) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1.03);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(-50%, -2px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -8px, 0) scale(0.98);
+  }
+}
+
+.animate-dodge-banner-pop {
+  animation: dodge-banner-pop 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .rotate-device-hint {
+  .rotate-device-hint,
+  .animate-skill-ready,
+  .animate-skill-burst,
+  .animate-dodge-edge-shake {
     animation: none;
   }
 }

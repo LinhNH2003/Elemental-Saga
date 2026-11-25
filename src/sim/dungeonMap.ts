@@ -1,0 +1,517 @@
+import { AREAS, AREA_MAP, BOSSES } from '../content/areas';
+import { ELEMENT_IDS, ELEMENTS } from '../content/elements';
+import { RARITY_META } from '../content/equipment';
+import { SeededRandom } from '../core/random';
+import {
+  AreaDef,
+  BossDef,
+  DungeonFloorLayout,
+  DungeonProp,
+  DungeonRoomRect,
+  ElementId,
+  EnemyArchetype,
+  EnemyTier,
+  EquipmentItem,
+  ItemRarity,
+} from '../core/types';
+import { generateEquipmentItem } from './crafting';
+
+export interface EnemyDropRateProfile {
+  tier: EnemyTier;
+  label: string;
+  gearChance: number;
+  materialChance: number;
+  expMult: number;
+  essenceMult: number;
+  holyDustRange: [number, number];
+  astralShardChance: number;
+  rarityWeights: Record<ItemRarity, number>;
+}
+
+/**
+ * Explicit per-tier loot drop tables shared between simulation & UI tooltips.
+ * Small Mobs -> frequent Essence/EXP + 22% gear;
+ * Big Elites -> 62% Rare/Epic/Legendary gear + guaranteed materials + Holy Dust;
+ * Floor Boss -> 100% high-tier gear + Astral Shards + unlocks Next-Floor Portal.
+ */
+export const ENEMY_DROP_RATES: Record<EnemyTier, EnemyDropRateProfile> = {
+  normal: {
+    tier: 'normal',
+    label: 'Quái Nhỏ',
+    gearChance: 0.22,
+    materialChance: 0.32,
+    expMult: 1.0,
+    essenceMult: 1.0,
+    holyDustRange: [0, 0],
+    astralShardChance: 0,
+    rarityWeights: {
+      common: 0.64,
+      rare: 0.30,
+      epic: 0.06,
+      legendary: 0,
+      mythic: 0,
+    },
+  },
+  elite: {
+    tier: 'elite',
+    label: 'Quái To · Tinh Anh',
+    gearChance: 0.62,
+    materialChance: 1.0,
+    expMult: 3.6,
+    essenceMult: 3.5,
+    holyDustRange: [1, 3],
+    astralShardChance: 0.08,
+    rarityWeights: {
+      common: 0,
+      rare: 0.44,
+      epic: 0.40,
+      legendary: 0.14,
+      mythic: 0.02,
+    },
+  },
+  boss: {
+    tier: 'boss',
+    label: 'Trùm Tầng',
+    gearChance: 1.0,
+    materialChance: 1.0,
+    expMult: 8.5,
+    essenceMult: 8.2,
+    holyDustRange: [3, 6],
+    astralShardChance: 0.65,
+    rarityWeights: {
+      common: 0,
+      rare: 0.16,
+      epic: 0.44,
+      legendary: 0.30,
+      mythic: 0.10,
+    },
+  },
+};
+
+export interface DungeonEnemySpawn {
+  id: string;
+  name: string;
+  tier: EnemyTier;
+  archetype: EnemyArchetype;
+  element: ElementId;
+  x: number;
+  z: number;
+  radius: number;
+  hp: number;
+  attack: number;
+  def: number;
+  moveSpeed: number;
+  aggroRadius: number;
+  attackRange: number;
+  attackInterval: number;
+  bossDef?: BossDef;
+}
+
+export interface GeneratedDungeonFloor {
+  layout: DungeonFloorLayout;
+  area: AreaDef;
+  boss: BossDef;
+  spawns: DungeonEnemySpawn[];
+}
+
+const FLOOR_TITLES = [
+  'Hành Lang Cổ Ngữ',
+  'Mê Cung Nguyên Tố',
+  'Pháo Đài Đá Thạch',
+  'Điện Thờ Tinh Thể',
+  'Hầm Ngục Hư Không',
+  'Tháp Đỉnh Vĩnh Hằng',
+];
+
+const SMALL_SWARMER_NAMES: Record<ElementId, string> = {
+  fire: 'Tiểu Quỷ Dung Nham',
+  water: 'Tinh Linh Sóng Ngầm',
+  ice: 'Ma Sói Băng Giá',
+  lightning: 'Bóng Chớp Hoạt Linh',
+  wind: 'Phong Khuyển Xoáy',
+  earth: 'Thạch Yêu Tí Hon',
+  nature: 'Bào Tử Gai Rừng',
+  light: 'Vệ Binh Quang Ảnh',
+  dark: 'Bóng Ma Hư Không',
+};
+
+const SMALL_RANGED_NAMES: Record<ElementId, string> = {
+  fire: 'Pháp Hồn Tro Tàn',
+  water: 'Thủy Sứ Triều Dâng',
+  ice: 'Tinh Thể Băng Tiễn',
+  lightning: 'Cầu Sét Tuần Tra',
+  wind: 'Linh Vũ Cao Nguyên',
+  earth: 'Phù Thạch Cổ Ngữ',
+  nature: 'Hoa Độc Phun Sương',
+  light: 'Quang Cầu Thẩm Phán',
+  dark: 'Nguyền Hồn Đêm Tối',
+};
+
+const ELITE_WARDEN_NAMES: Record<ElementId, string> = {
+  fire: 'Cự Nhân Hỏa Ngục (Tinh Anh)',
+  water: 'Kỵ Sĩ Thủy Triều (Tinh Anh)',
+  ice: 'Giáp Sĩ Băng Sơn (Tinh Anh)',
+  lightning: 'Lôi Tướng Quá Áp (Tinh Anh)',
+  wind: 'Phong Thần Hộ Vệ (Tinh Anh)',
+  earth: 'Thạch Cự Khôi Lỗi (Tinh Anh)',
+  nature: 'Cổ Mộc Thủ Hộ (Tinh Anh)',
+  light: 'Thánh Kỵ Quang Minh (Tinh Anh)',
+  dark: 'Ác Ma Hư Vô (Tinh Anh)',
+};
+
+export function getTowerFloorTheme(floor: number, forcedAreaId?: string): { area: AreaDef; boss: BossDef } {
+  const safeFloor = Math.max(1, Math.floor(floor));
+  const area =
+    (forcedAreaId && AREA_MAP[forcedAreaId]) ||
+    AREAS[(safeFloor - 1) % AREAS.length] ||
+    AREAS[0];
+  const boss = BOSSES[area.bossId] ?? BOSSES['boss_aetherion'];
+  return { area, boss };
+}
+
+function getAreaPrimaryElement(area: AreaDef, boss: BossDef, rng: SeededRandom): ElementId {
+  if (area.element !== 'mixed' && area.element !== 'chaos') return area.element;
+  if (area.element === 'chaos') return rng.pick(ELEMENT_IDS);
+  return boss.element;
+}
+
+/**
+ * Generates a wide (~54m x 64m), multi-chamber explorable dungeon/tower floor
+ * with safe south spawn, central atrium, optional left/right treasure wings with Big Elites,
+ * and a spacious northern Boss Sanctum housing the Floor Guardian & Next-Floor Portal.
+ */
+export function generateDungeonFloor(
+  floor: number,
+  forcedAreaId?: string,
+  seedOffset = 0,
+): GeneratedDungeonFloor {
+  const safeFloor = Math.max(1, Math.floor(floor));
+  const rng = new SeededRandom(safeFloor * 7919 + 1337 + seedOffset * 97);
+  const { area, boss } = getTowerFloorTheme(safeFloor, forcedAreaId);
+  const variant = safeFloor % 3;
+
+  // Wide overlapping chambers & corridors (>= 6.6m corridor width for smooth movement & camera framing)
+  const wingZ = variant === 1 ? -4 : variant === 2 ? 6 : 2;
+  const rooms: DungeonRoomRect[] = [
+    // South Entry Hall (safe player spawn facing North)
+    { id: 'entry', name: 'Sảnh Nhập Tháp', role: 'entry', x: 0, z: 22, w: 14, d: 12 },
+    // South-to-Center Grand Corridor
+    { id: 'corr_s', name: 'Hành Lang Nam', role: 'corridor', x: 0, z: 13.5, w: 7.4, d: 9 },
+    // Central Atrium (first big multi-pack clash)
+    { id: 'atrium', name: 'Đại Sảnh Trung Tâm', role: 'atrium', x: 0, z: 2, w: 18, d: 16 },
+    // West Wing Corridor + Treasure Chamber
+    { id: 'corr_w', name: 'Hành Lang Tây', role: 'corridor', x: -12, z: wingZ, w: 8, d: 6.8 },
+    { id: 'wing_w', name: 'Kho Báu Cánh Tây', role: 'wing', x: -20.5, z: wingZ, w: 13, d: 13 },
+    // East Wing Corridor + Treasure Chamber
+    { id: 'corr_e', name: 'Hành Lang Đông', role: 'corridor', x: 12, z: wingZ, w: 8, d: 6.8 },
+    { id: 'wing_e', name: 'Kho Báu Cánh Đông', role: 'wing', x: 20.5, z: wingZ, w: 13, d: 13 },
+    // Center-to-North Boss Corridor
+    { id: 'corr_n', name: 'Hành Lang Bắc', role: 'corridor', x: 0, z: -9, w: 7.6, d: 9 },
+    // North Boss Sanctum + Next-Floor Portal
+    { id: 'sanctum', name: 'Điện Thủ Hộ', role: 'sanctum', x: 0, z: -20, w: 20, d: 16 },
+  ];
+
+  // Decorative perimeter pillars, braziers & crystals placed cleanly outside walkable centerlines
+  const props: DungeonProp[] = [
+    { x: -5.4, z: 25.5, kind: 'brazier' },
+    { x: 5.4, z: 25.5, kind: 'brazier' },
+    { x: -5.4, z: 18.2, kind: 'pillar' },
+    { x: 5.4, z: 18.2, kind: 'pillar' },
+    { x: -7.2, z: 8.2, kind: 'brazier' },
+    { x: 7.2, z: 8.2, kind: 'brazier' },
+    { x: -7.2, z: -4.2, kind: 'pillar' },
+    { x: 7.2, z: -4.2, kind: 'pillar' },
+    { x: -25.2, z: wingZ - 4.6, kind: 'crystal' },
+    { x: -25.2, z: wingZ + 4.6, kind: 'brazier' },
+    { x: 25.2, z: wingZ - 4.6, kind: 'crystal' },
+    { x: 25.2, z: wingZ + 4.6, kind: 'brazier' },
+    { x: -8.2, z: -13.8, kind: 'brazier' },
+    { x: 8.2, z: -13.8, kind: 'brazier' },
+    { x: -8.2, z: -26.2, kind: 'crystal' },
+    { x: 8.2, z: -26.2, kind: 'crystal' },
+  ];
+
+  const layout: DungeonFloorLayout = {
+    floor: safeFloor,
+    areaId: area.id,
+    floorName: `Tầng ${safeFloor} · ${FLOOR_TITLES[(safeFloor - 1) % FLOOR_TITLES.length]} (${area.name})`,
+    minX: -27.5,
+    maxX: 27.5,
+    minZ: -28.5,
+    maxZ: 28.5,
+    rooms,
+    props,
+    spawnX: 0,
+    spawnZ: 23.2,
+    portalX: 0,
+    portalZ: -26.0,
+  };
+
+  // Smooth exponential-linear RPG scaling per Tower Floor (zero reset!)
+  const floorScale = 1 + (safeFloor - 1) * 0.28 + Math.pow(Math.max(0, safeFloor - 1), 1.35) * 0.06;
+  const atkScale = 1 + (safeFloor - 1) * 0.16;
+  const primaryEl = getAreaPrimaryElement(area, boss, rng);
+  const altEl = ELEMENT_IDS[(ELEMENT_IDS.indexOf(primaryEl) + 2) % ELEMENT_IDS.length];
+
+  const spawns: DungeonEnemySpawn[] = [];
+  let seq = 1;
+
+  const addSmallMob = (x: number, z: number, archetype: 'swarmer' | 'ranged', el: ElementId) => {
+    const isRanged = archetype === 'ranged';
+    spawns.push({
+      id: `mob_f${safeFloor}_${seq++}`,
+      name: isRanged ? SMALL_RANGED_NAMES[el] : SMALL_SWARMER_NAMES[el],
+      tier: 'normal',
+      archetype,
+      element: el,
+      x,
+      z,
+      radius: 0.9,
+      hp: Math.round((isRanged ? 190 : 240) * floorScale),
+      attack: Math.round((isRanged ? 15 : 18) * atkScale),
+      def: Math.round(10 + safeFloor * 2.5),
+      moveSpeed: isRanged ? 3.2 : 4.35,
+      aggroRadius: 13.5,
+      attackRange: isRanged ? 8.5 : 2.3,
+      attackInterval: isRanged ? 2.5 : 1.75,
+    });
+  };
+
+  const addElite = (x: number, z: number, archetype: 'brute' | 'warden', el: ElementId) => {
+    spawns.push({
+      id: `elite_f${safeFloor}_${seq++}`,
+      name: ELITE_WARDEN_NAMES[el],
+      tier: 'elite',
+      archetype,
+      element: el,
+      x,
+      z,
+      radius: 1.48,
+      hp: Math.round(780 * floorScale),
+      attack: Math.round(32 * atkScale),
+      def: Math.round(24 + safeFloor * 4.2),
+      moveSpeed: 3.1,
+      aggroRadius: 14.5,
+      attackRange: archetype === 'warden' ? 6.5 : 3.2,
+      attackInterval: 2.75,
+    });
+  };
+
+  // 1. Entry Corridor Vanguard (2 small mobs right ahead so combat starts within seconds!)
+  addSmallMob(-1.8, 12.6, 'swarmer', primaryEl);
+  addSmallMob(1.8, 11.4, 'ranged', altEl);
+
+  // 2. Central Atrium Pack (3 small mobs + 1 Big Elite Warden)
+  addSmallMob(-4.8, 4.6, 'swarmer', primaryEl);
+  addSmallMob(4.8, 4.2, 'swarmer', primaryEl);
+  addSmallMob(0, -1.8, 'ranged', altEl);
+  addElite(0, 2.2, 'brute', primaryEl);
+
+  // 3. West Wing Farming Chamber (2 small mobs + 1 Big Elite)
+  addSmallMob(-18.2, wingZ + 2.8, 'swarmer', altEl);
+  addSmallMob(-22.5, wingZ - 2.6, 'ranged', primaryEl);
+  addElite(-20.8, wingZ, 'warden', altEl);
+
+  // 4. East Wing Farming Chamber (2 small mobs + 1 Big Elite)
+  addSmallMob(18.2, wingZ - 2.6, 'swarmer', primaryEl);
+  addSmallMob(22.5, wingZ + 2.8, 'ranged', altEl);
+  addElite(20.8, wingZ, 'brute', primaryEl);
+
+  // 5. North Boss Sanctum (2 small escorts + Floor Guardian Boss)
+  addSmallMob(-5.2, -16.2, 'ranged', altEl);
+  addSmallMob(5.2, -16.2, 'swarmer', primaryEl);
+
+  const scaledBossHp = Math.round(Math.max(1350, boss.maxHp * 0.55) * (1 + (safeFloor - 1) * 0.25));
+  spawns.push({
+    id: `boss_f${safeFloor}_${boss.id}`,
+    name: `${boss.name} · Tầng ${safeFloor}`,
+    tier: 'boss',
+    archetype: 'boss',
+    element: boss.element,
+    x: 0,
+    z: -20.4,
+    radius: 2.15,
+    hp: scaledBossHp,
+    attack: Math.round(Math.max(30, boss.attack * 0.72) * atkScale),
+    def: Math.round(boss.def * 0.7 + safeFloor * 3.5),
+    moveSpeed: 2.55,
+    aggroRadius: 15.5,
+    attackRange: 10.5,
+    attackInterval: Math.max(1.8, (boss.phases[0]?.attackInterval ?? 3.0) * 0.92),
+    bossDef: boss,
+  });
+
+  return { layout, area, boss, spawns };
+}
+
+/** Checks whether a circle centered at (x, z) lies inside the union of dungeon rooms. */
+export function isPointInDungeon(
+  x: number,
+  z: number,
+  margin: number,
+  layout: DungeonFloorLayout,
+): boolean {
+  const m = Math.max(0.2, margin);
+  // Sample center + 4 cardinal edge points against the union of rooms so corridor seams never block movement
+  const pts: [number, number][] = [
+    [x, z],
+    [x + m, z],
+    [x - m, z],
+    [x, z + m],
+    [x, z - m],
+  ];
+  for (const [px, pz] of pts) {
+    let insideAny = false;
+    for (const r of layout.rooms) {
+      const halfW = r.w * 0.5;
+      const halfD = r.d * 0.5;
+      if (px >= r.x - halfW && px <= r.x + halfW && pz >= r.z - halfD && pz <= r.z + halfD) {
+        insideAny = true;
+        break;
+      }
+    }
+    if (!insideAny) return false;
+  }
+  return true;
+}
+
+/** Smooth wall-sliding collision resolver keeping entities inside dungeon rooms & corridors. */
+export function resolveDungeonCollision(
+  nextX: number,
+  nextZ: number,
+  prevX: number,
+  prevZ: number,
+  radius: number,
+  layout: DungeonFloorLayout,
+): { x: number; z: number } {
+  if (isPointInDungeon(nextX, nextZ, radius, layout)) {
+    return { x: nextX, z: nextZ };
+  }
+  // Try X-axis slide
+  if (isPointInDungeon(nextX, prevZ, radius, layout)) {
+    return { x: nextX, z: prevZ };
+  }
+  // Try Z-axis slide
+  if (isPointInDungeon(prevX, nextZ, radius, layout)) {
+    return { x: prevX, z: nextZ };
+  }
+  // Keep previous valid spot if already valid
+  if (isPointInDungeon(prevX, prevZ, radius, layout)) {
+    return { x: prevX, z: prevZ };
+  }
+  // Fallback: clamp cleanly into nearest room interior
+  let bestX = layout.spawnX;
+  let bestZ = layout.spawnZ;
+  let bestDistSq = Infinity;
+  for (const r of layout.rooms) {
+    const hw = Math.max(0.5, r.w * 0.5 - radius);
+    const hd = Math.max(0.5, r.d * 0.5 - radius);
+    const cx = Math.max(r.x - hw, Math.min(r.x + hw, nextX));
+    const cz = Math.max(r.z - hd, Math.min(r.z + hd, nextZ));
+    const dSq = (cx - nextX) ** 2 + (cz - nextZ) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = cx;
+      bestZ = cz;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
+function rollWeightedRarity(
+  rng: SeededRandom,
+  weights: Record<ItemRarity, number>,
+  floor: number,
+): ItemRarity {
+  // Higher floors slightly tilt luck toward Epic/Legendary/Mythic
+  const luckShift = Math.min(0.18, Math.max(0, (floor - 1) * 0.018));
+  const w: Record<ItemRarity, number> = {
+    common: Math.max(0, weights.common - luckShift * 0.6),
+    rare: Math.max(0, weights.rare - luckShift * 0.2),
+    epic: weights.epic + luckShift * 0.35,
+    legendary: weights.legendary + luckShift * 0.32,
+    mythic: weights.mythic + (floor >= 3 ? luckShift * 0.13 : 0),
+  };
+  const total = w.common + w.rare + w.epic + w.legendary + w.mythic;
+  let roll = rng.next() * total;
+  for (const r of ['mythic', 'legendary', 'epic', 'rare', 'common'] as ItemRarity[]) {
+    roll -= w[r];
+    if (roll <= 0) return r;
+  }
+  return 'rare';
+}
+
+export interface RolledEnemyDrop {
+  exp: number;
+  essence: number;
+  holyDust: number;
+  astralShards: number;
+  materialElement?: ElementId;
+  materialAmount?: number;
+  item?: EquipmentItem;
+  rarity: ItemRarity;
+  colorHex: string;
+}
+
+/**
+ * Deterministic per-tier drop roll for Small Mob / Big Elite / Floor Boss.
+ */
+export function rollEnemyLootDrop(params: {
+  tier: EnemyTier;
+  element: ElementId;
+  floor: number;
+  playerLevel: number;
+  rng: SeededRandom;
+}): RolledEnemyDrop {
+  const { tier, element, floor, playerLevel, rng } = params;
+  const profile = ENEMY_DROP_RATES[tier];
+  const floorMult = 1 + (floor - 1) * 0.22;
+
+  const exp = Math.round(58 * profile.expMult * floorMult);
+  const essence = Math.round(32 * profile.essenceMult * floorMult * rng.range(0.9, 1.15));
+  const holyDust =
+    profile.holyDustRange[1] > 0
+      ? rng.int(profile.holyDustRange[0], profile.holyDustRange[1])
+      : 0;
+  const astralShards = rng.next() < profile.astralShardChance ? 1 : 0;
+
+  let materialElement: ElementId | undefined;
+  let materialAmount: number | undefined;
+  if (rng.next() < profile.materialChance) {
+    materialElement = element;
+    materialAmount = tier === 'boss' ? rng.int(3, 5) : tier === 'elite' ? rng.int(1, 3) : 1;
+  }
+
+  let item: EquipmentItem | undefined;
+  if (rng.next() < profile.gearChance) {
+    const rarity = rollWeightedRarity(rng, profile.rarityWeights, floor);
+    const itemLevel = Math.max(1, Math.max(playerLevel, floor * 2) + rng.int(0, tier === 'boss' ? 2 : 1));
+    item = generateEquipmentItem({
+      rng,
+      itemLevel,
+      rarity,
+      elementBias: element,
+    });
+  }
+
+  const rarity: ItemRarity = item
+    ? item.rarity
+    : tier === 'boss'
+      ? 'epic'
+      : tier === 'elite'
+        ? 'rare'
+        : 'common';
+  const colorHex = item ? RARITY_META[item.rarity].colorHex : ELEMENTS[element].colorHex;
+
+  return {
+    exp,
+    essence,
+    holyDust,
+    astralShards,
+    materialElement,
+    materialAmount,
+    item,
+    rarity,
+    colorHex,
+  };
+}

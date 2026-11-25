@@ -100,18 +100,24 @@ export interface BattleResultSummary {
   /** Set when the bag was full and the drop was auto-dismantled. */
   autoDismantled?: AutoDismantleSummary;
   unlockedAreaName?: string | null;
+  /** Dungeon/Tower zero-reset revive metadata */
+  isDungeonRevive?: boolean;
+  floorNumber?: number;
+  sessionKills?: number;
+  sessionLootCount?: number;
 }
 
 export const BattleOutcomeModal: React.FC<{
   summary: BattleResultSummary;
   onRetry: () => void;
+  onReviveOnFloor?: () => void;
   onReturnHub: () => void;
-}> = ({ summary, onRetry, onReturnHub }) => (
+}> = ({ summary, onRetry, onReviveOnFloor, onReturnHub }) => (
   <div className="fixed inset-0 z-50 bg-[#060912]/84 flex items-center justify-center p-4">
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={summary.victory ? 'Chiến Thắng' : 'Thất Bại'}
+      aria-label={summary.victory ? 'Chiến Thắng' : 'Kiệt Sức'}
       className={`w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 rounded-xl p-5 sm:p-6 shadow-2xl ${
         summary.victory ? 'border-[#e6b85c]' : 'border-[#e11d48]'
       }`}
@@ -122,7 +128,7 @@ export const BattleOutcomeModal: React.FC<{
             summary.victory ? 'text-[#e6b85c]' : 'text-[#fb7185]'
           }`}
         >
-          {summary.bossName}
+          {summary.isDungeonRevive ? `Tháp Hầm Ngục · Tầng ${summary.floorNumber ?? 1}` : summary.bossName}
         </div>
         <h2 className="font-display text-3xl font-extrabold text-[#f8f2e2] mt-1">
           {summary.victory ? 'CHIẾN THẮNG' : 'KIỆT SỨC'}
@@ -132,22 +138,35 @@ export const BattleOutcomeModal: React.FC<{
       {/* 3 Tabular-nums Stat Tiles */}
       <div className="grid grid-cols-3 gap-2.5 my-5 tabular-nums">
         <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
-          <div className="text-[10px] uppercase text-[#8fa4c4]">Thời Gian</div>
-          <div className="text-base font-extrabold text-[#f4efe4]">{summary.duration.toFixed(1)}s</div>
-        </div>
-        <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
-          <div className="text-[10px] uppercase text-[#8fa4c4]">Phản Ứng</div>
-          <div className="text-base font-extrabold text-[#c084fc]">
-            {summary.reactionsTriggered}
-            {summary.triReactionsTriggered > 0 ? ` (${summary.triReactionsTriggered}★)` : ''}
+          <div className="text-[10px] uppercase text-[#8fa4c4]">
+            {summary.isDungeonRevive ? 'Quái Đã Diệt' : 'Thời Gian'}
+          </div>
+          <div className="text-base font-extrabold text-[#f4efe4]">
+            {summary.isDungeonRevive ? (summary.sessionKills ?? 0) : `${summary.duration.toFixed(1)}s`}
           </div>
         </div>
         <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
           <div className="text-[10px] uppercase text-[#8fa4c4]">
-            {summary.victory ? 'Tổng Sát Thương' : 'HP Boss Còn'}
+            {summary.isDungeonRevive ? 'Đồ Đã Nhặt' : 'Phản Ứng'}
+          </div>
+          <div className="text-base font-extrabold text-[#c084fc]">
+            {summary.isDungeonRevive
+              ? `${summary.sessionLootCount ?? 0} món`
+              : `${summary.reactionsTriggered}${summary.triReactionsTriggered > 0 ? ` (${summary.triReactionsTriggered}★)` : ''}`}
+          </div>
+        </div>
+        <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
+          <div className="text-[10px] uppercase text-[#8fa4c4]">
+            {summary.isDungeonRevive
+              ? 'EXP Tích Lũy'
+              : summary.victory
+                ? 'Tổng Sát Thương'
+                : 'HP Boss Còn'}
           </div>
           <div className="text-base font-extrabold text-[#fde047]">
-            {(summary.victory ? summary.totalDamage : summary.bossHpRemaining).toLocaleString()}
+            {summary.isDungeonRevive
+              ? `+${summary.rewardExp.toLocaleString()}`
+              : (summary.victory ? summary.totalDamage : summary.bossHpRemaining).toLocaleString()}
           </div>
         </div>
       </div>
@@ -183,6 +202,10 @@ export const BattleOutcomeModal: React.FC<{
             </div>
           )}
         </div>
+      ) : summary.isDungeonRevive ? (
+        <p className="text-xs text-[#b8c8e2] text-center mb-5 leading-relaxed">
+          Toàn bộ <strong className="text-[#4ade80]">Cấp Độ, Điểm Tiềm Năng, Tinh Hoa và Trang Bị đã nhặt</strong> đều được lưu vĩnh viễn! Bạn có thể hồi sinh ngay tại Tầng {summary.floorNumber ?? 1} hoặc về Thánh Điện nâng cấp đồ.
+        </p>
       ) : (
         <p className="text-xs text-[#b8c8e2] text-center mb-5 leading-relaxed">
           Thử lại ngay không mất tài nguyên. Bạn có thể nâng cấp trang bị tại Lò Rèn hoặc đổi chiến thuật Phản Ứng!
@@ -190,14 +213,25 @@ export const BattleOutcomeModal: React.FC<{
       )}
 
       <div className="flex gap-2.5">
-        <button
-          type="button"
-          data-start="true"
-          onClick={onRetry}
-          className="flex-1 py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
-        >
-          {summary.victory ? 'Đánh Lại Farm' : 'Thử Lại Ngay'}
-        </button>
+        {summary.isDungeonRevive && onReviveOnFloor ? (
+          <button
+            type="button"
+            data-start="true"
+            onClick={onReviveOnFloor}
+            className="flex-1 py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
+          >
+            Hồi Sinh Tầng {summary.floorNumber ?? 1}
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-start="true"
+            onClick={onRetry}
+            className="flex-1 py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
+          >
+            {summary.victory ? 'Đánh Lại Farm' : 'Thử Lại Ngay'}
+          </button>
+        )}
         <button
           type="button"
           onClick={onReturnHub}

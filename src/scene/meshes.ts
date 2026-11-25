@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { ELEMENTS } from '../content/elements';
-import { AreaDef, BossArchetype, ElementId, HubPanelId } from '../core/types';
+import {
+  AreaDef,
+  BossArchetype,
+  DungeonEnemySnapshot,
+  DungeonFloorLayout,
+  ElementId,
+  EnemyTier,
+  HubPanelId,
+  WorldLootDrop,
+} from '../core/types';
 import {
   createContactShadowTexture,
   createMagicCircleTexture,
@@ -1246,3 +1255,663 @@ export function buildArenaWorld(
 
   return root;
 }
+
+export interface DungeonWorldRig {
+  root: THREE.Group;
+  portalVortex: THREE.Mesh;
+  portalRing: THREE.Mesh;
+  portalKeystone: THREE.Mesh;
+  brazierFlames: THREE.Mesh[];
+  setPortalUnlocked: (unlocked: boolean) => void;
+}
+
+export interface DungeonEnemyRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  coreMesh: THREE.Mesh;
+  auraRing?: THREE.Mesh;
+  orbitParts: THREE.Object3D[];
+  hitFlashMaterials: THREE.MeshStandardMaterial[];
+  hpBarGroup: THREE.Group;
+  hpBarFill: THREE.Mesh;
+  tier: EnemyTier;
+  hitFlashTimer: number;
+  bossRig?: BossRig;
+}
+
+export interface LootDropRig {
+  root: THREE.Group;
+  gemMesh: THREE.Mesh;
+  beamMesh: THREE.Mesh;
+  ringMesh: THREE.Mesh;
+}
+
+function isInsideAnyDungeonRoom(x: number, z: number, layout: DungeonFloorLayout): boolean {
+  for (const r of layout.rooms) {
+    if (
+      x >= r.x - r.w * 0.5 &&
+      x <= r.x + r.w * 0.5 &&
+      z >= r.z - r.d * 0.5 &&
+      z <= r.z + r.d * 0.5
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Wide Multi-Chamber 3D Dungeon / Tower Floor World:
+ * - Tiled carved stone chambers & wide corridors with biome-tinted masonry
+ * - Instanced perimeter fortress walls (lower on south edge so 3/4 camera never clips!)
+ * - Glowing corridor braziers, pillars, crystal alcoves, North Sanctum rune circle,
+ *   and an unlockable Next-Floor Portal Gate.
+ */
+export function buildDungeonFloorWorld(
+  layout: DungeonFloorLayout,
+  area: AreaDef,
+  maxAnisotropy: number,
+  isSoftwareGl = false,
+): DungeonWorldRig {
+  const root = new THREE.Group();
+  const accentHex = new THREE.Color(area.accentColorHex).getHex();
+  const masonryTex = createRuneMasonryTextures(area.groundColorHex, area.accentColorHex, maxAnisotropy);
+  const portalTex = createPortalSwirlTexture(maxAnisotropy);
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: masonryTex.map,
+    bumpMap: masonryTex.bumpMap,
+    bumpScale: 0.08,
+    roughness: 0.82,
+    metalness: 0.16,
+  });
+function createDungeonFlagstoneTexture(
+  baseHex: string,
+  accentHex: string,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const base = new THREE.Color(baseHex).lerp(new THREE.Color('#182032'), 0.65);
+    const mortar = base.clone().multiplyScalar(0.45);
+    ctx.fillStyle = `#${mortar.getHexString()}`;
+    ctx.fillRect(0, 0, size, size);
+
+    const rows = 4;
+    const tileH = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const cols = 4;
+      const tileW = size / cols;
+      const offset = (r % 2) * (tileW * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const x = c * tileW + offset;
+        const y = r * tileH;
+        const shade = 0.86 + (((r * 7 + (c + 3) * 13) % 9) / 9) * 0.24;
+        const tileCol = base.clone().multiplyScalar(shade);
+        ctx.fillStyle = `#${tileCol.getHexString()}`;
+        ctx.fillRect(x + 2.5, y + 2.5, tileW - 5, tileH - 5);
+
+        // Subtle beveled top-left highlight & bottom-right shadow
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x + 2.5, y + 2.5, tileW - 5, 2.5);
+        ctx.fillRect(x + 2.5, y + 2.5, 2.5, tileH - 5);
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(x + 2.5, y + tileH - 5, tileW - 5, 2.5);
+      }
+    }
+
+    // Subtle inlaid arcane seam glow along tile borders
+    ctx.strokeStyle = accentHex;
+    ctx.globalAlpha = 0.14;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(1.5, 1.5, size - 3, size - 3);
+    ctx.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(4, maxAnisotropy);
+  return tex;
+}
+
+  const trimGoldMat = createBrushedGoldMaterial();
+  const crystalMat = createHeroCrystalMaterial(accentHex, accentHex, 1.55, isSoftwareGl);
+  const flagstoneTex = createDungeonFlagstoneTexture(
+    area.groundColorHex,
+    area.accentColorHex,
+    maxAnisotropy,
+  );
+
+  // 1. Deep Atmospheric Abyss Floor Plane fading cleanly into fog
+  const abyssColor = new THREE.Color('#090d17');
+  const abyss = new THREE.Mesh(
+    new THREE.PlaneGeometry(180, 180),
+    new THREE.MeshStandardMaterial({ color: abyssColor, roughness: 0.98, metalness: 0.02 }),
+  );
+  abyss.rotation.x = -Math.PI / 2;
+  abyss.position.y = -2.2;
+  root.add(abyss);
+
+  // 2. Sculpted Multi-Room Walkable Stone Floor Slabs + Beveled Undersides (corridors recessed slightly to prevent Z-fighting)
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(area.groundColorHex).multiplyScalar(0.55),
+    roughness: 0.9,
+    metalness: 0.1,
+  });
+
+  for (const room of layout.rooms) {
+    const mapClone = flagstoneTex.clone();
+    mapClone.wrapS = THREE.RepeatWrapping;
+    mapClone.wrapT = THREE.RepeatWrapping;
+    mapClone.repeat.set(Math.max(1, room.w / 4.5), Math.max(1, room.d / 4.5));
+    mapClone.needsUpdate = true;
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: mapClone,
+      roughness: 0.84,
+      metalness: 0.14,
+    });
+    const slabH = 0.72;
+    const yOffset = room.role === 'corridor' ? -0.025 : 0;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(room.w + 0.35, slabH, room.d + 0.35), [
+      rimMat,
+      rimMat,
+      floorMat,
+      rimMat,
+      rimMat,
+      rimMat,
+    ]);
+    slab.position.set(room.x, -slabH * 0.5 + yOffset, room.z);
+    slab.receiveShadow = true;
+    root.add(slab);
+  }
+
+  // Highlight magic circles in Central Atrium & North Boss Sanctum
+  const atriumCircle = getGroundAuraDisc(4.4, accentHex, maxAnisotropy);
+  atriumCircle.position.set(0, 0.03, 2);
+  root.add(atriumCircle);
+
+  const sanctumCircle = getGroundAuraDisc(6.2, accentHex, maxAnisotropy);
+  sanctumCircle.position.set(0, 0.032, -20);
+  root.add(sanctumCircle);
+
+  // 3. Instanced Stone Perimeter Walls along room edges (skipping open doorways & keeping south edges low for clear camera sightlines)
+  interface WallSeg {
+    x: number;
+    z: number;
+    sx: number;
+    sy: number;
+    sz: number;
+  }
+  const wallSegs: WallSeg[] = [];
+  const step = 2.6;
+
+  for (const r of layout.rooms) {
+    const x0 = r.x - r.w * 0.5;
+    const x1 = r.x + r.w * 0.5;
+    const z0 = r.z - r.d * 0.5;
+    const z1 = r.z + r.d * 0.5;
+
+    // North & South edges
+    const cols = Math.max(2, Math.round(r.w / step));
+    const segW = r.w / cols;
+    for (let i = 0; i < cols; i++) {
+      const cx = x0 + (i + 0.5) * segW;
+      // North wall (tall dramatic wall)
+      if (!isInsideAnyDungeonRoom(cx, z0 - 0.9, layout)) {
+        wallSegs.push({ x: cx, z: z0 - 0.42, sx: segW + 0.14, sy: 2.5, sz: 0.85 });
+      }
+      // South parapet (low rim so 3/4 isometric camera never gets blocked!)
+      if (!isInsideAnyDungeonRoom(cx, z1 + 0.9, layout)) {
+        wallSegs.push({ x: cx, z: z1 + 0.42, sx: segW + 0.14, sy: 0.72, sz: 0.75 });
+      }
+    }
+
+    // West & East edges
+    const rows = Math.max(2, Math.round(r.d / step));
+    const segD = r.d / rows;
+    for (let j = 0; j < rows; j++) {
+      const cz = z0 + (j + 0.5) * segD;
+      if (!isInsideAnyDungeonRoom(x0 - 0.9, cz, layout)) {
+        wallSegs.push({ x: x0 - 0.42, z: cz, sx: 0.85, sy: 2.15, sz: segD + 0.14 });
+      }
+      if (!isInsideAnyDungeonRoom(x1 + 0.9, cz, layout)) {
+        wallSegs.push({ x: x1 + 0.42, z: cz, sx: 0.85, sy: 2.15, sz: segD + 0.14 });
+      }
+    }
+  }
+
+  if (wallSegs.length > 0) {
+    const wallGeo = new THREE.BoxGeometry(1, 1, 1);
+    const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, wallSegs.length);
+    wallInst.castShadow = !isSoftwareGl;
+    wallInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < wallSegs.length; i++) {
+      const w = wallSegs[i];
+      dummy.position.set(w.x, w.sy * 0.5, w.z);
+      dummy.scale.set(w.sx, w.sy, w.sz);
+      dummy.updateMatrix();
+      wallInst.setMatrixAt(i, dummy.matrix);
+    }
+    wallInst.instanceMatrix.needsUpdate = true;
+    wallInst.computeBoundingSphere();
+    root.add(wallInst);
+  }
+
+  // 4. Environmental Props (Pillars, Glowing Braziers, Elemental Crystals)
+  const brazierFlames: THREE.Mesh[] = [];
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    emissive: accentHex,
+    emissiveIntensity: 2.0,
+    roughness: 0.18,
+  });
+
+  for (const prop of layout.props) {
+    if (prop.kind === 'pillar') {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 0.55, 6), wallMat);
+      base.position.y = 0.28;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.48, 2.7, 6), wallMat);
+      shaft.position.y = 1.85;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.45, 0.34, 6), trimGoldMat);
+      cap.position.y = 3.35;
+      g.add(base, shaft, cap);
+      g.position.set(prop.x, 0, prop.z);
+      root.add(g);
+    } else if (prop.kind === 'brazier') {
+      const g = new THREE.Group();
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 1.05, 8), wallMat);
+      stand.position.y = 0.52;
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.3, 0.32, 8), trimGoldMat);
+      bowl.position.y = 1.18;
+      const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), flameMat);
+      flame.position.y = 1.65;
+      flame.scale.set(0.85, 1.45, 0.85);
+      brazierFlames.push(flame);
+      g.add(stand, bowl, flame);
+      g.position.set(prop.x, 0, prop.z);
+      root.add(g);
+    } else {
+      const g = new THREE.Group();
+      const c1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), crystalMat);
+      c1.position.y = 1.15;
+      c1.scale.set(0.68, 1.95, 0.68);
+      const c2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), crystalMat);
+      c2.position.set(0.45, 0.65, 0.2);
+      c2.rotation.z = -0.35;
+      c2.scale.set(0.65, 1.5, 0.65);
+      g.add(c1, c2);
+      g.position.set(prop.x, 0, prop.z);
+      root.add(g);
+    }
+  }
+
+  // 5. Grand North Next-Floor Portal Arch at (portalX, 0, portalZ)
+  const portalGroup = new THREE.Group();
+  portalGroup.position.set(layout.portalX, 0, layout.portalZ);
+  const pBase = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.42, 2.0), wallMat);
+  pBase.position.y = 0.21;
+  const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4.4, 0.88), wallMat);
+  pLeft.position.set(-1.85, 2.4, 0);
+  const pRight = pLeft.clone();
+  pRight.position.x = 1.85;
+  const pArch = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.32, 10, 26, Math.PI), trimGoldMat);
+  pArch.position.set(0, 4.15, 0);
+  const keystoneMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    emissive: 0x334155,
+    emissiveIntensity: 0.4,
+    roughness: 0.2,
+  });
+  const portalKeystone = new THREE.Mesh(new THREE.OctahedronGeometry(0.44, 0), keystoneMat);
+  portalKeystone.position.set(0, 6.02, 0.15);
+
+  const vortexMat = new THREE.MeshBasicMaterial({
+    map: portalTex,
+    color: 0x475569,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+  });
+  const portalVortex = new THREE.Mesh(new THREE.CircleGeometry(1.68, 28), vortexMat);
+  portalVortex.position.set(0, 2.55, 0.04);
+
+  const portalRing = getGroundAuraDisc(2.5, 0x38bdf8, maxAnisotropy);
+  portalRing.position.set(0, 0.04, 0.6);
+  (portalRing.material as THREE.MeshBasicMaterial).opacity = 0.15;
+
+  portalGroup.add(pBase, pLeft, pRight, pArch, portalKeystone, portalVortex, portalRing);
+  root.add(portalGroup);
+
+  const setPortalUnlocked = (unlocked: boolean) => {
+    if (unlocked) {
+      vortexMat.color.setHex(0x67e8f9);
+      vortexMat.opacity = 0.96;
+      keystoneMat.color.setHex(0xfde047);
+      keystoneMat.emissive.setHex(0x38bdf8);
+      keystoneMat.emissiveIntensity = 2.2;
+      (portalRing.material as THREE.MeshBasicMaterial).color.setHex(0x4ade80);
+      (portalRing.material as THREE.MeshBasicMaterial).opacity = 0.85;
+    } else {
+      vortexMat.color.setHex(0x475569);
+      vortexMat.opacity = 0.25;
+      keystoneMat.color.setHex(0x64748b);
+      keystoneMat.emissive.setHex(0x1e293b);
+      keystoneMat.emissiveIntensity = 0.35;
+      (portalRing.material as THREE.MeshBasicMaterial).color.setHex(0x64748b);
+      (portalRing.material as THREE.MeshBasicMaterial).opacity = 0.18;
+    }
+  };
+  setPortalUnlocked(false);
+
+  return {
+    root,
+    portalVortex,
+    portalRing,
+    portalKeystone,
+    brazierFlames,
+    setPortalUnlocked,
+  };
+}
+
+/**
+ * Builds distinct 3D composite rigs for Small Mobs (Swarmer / Ranged),
+ * Big Elites (Armored Juggernaut with Gold Aura), and Floor Bosses,
+ * each with an overhead 3D HP bar for clear multi-enemy combat readability.
+ */
+export function buildDungeonEnemyRig(
+  enemy: DungeonEnemySnapshot,
+  maxAnisotropy: number,
+  isSoftwareGl = false,
+): DungeonEnemyRig {
+  const elDef = ELEMENTS[enemy.element];
+
+  // Helper to build overhead 3D HP bar
+  const buildHpBar = (width: number, yPos: number, fillHex: number) => {
+    const hpBarGroup = new THREE.Group();
+    hpBarGroup.position.y = yPos;
+    const bg = new THREE.Mesh(
+      new THREE.PlaneGeometry(width + 0.1, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0x090d18, side: THREE.DoubleSide }),
+    );
+    const fillGeo = new THREE.PlaneGeometry(width, 0.14);
+    fillGeo.translate(width * 0.5, 0, 0);
+    const hpBarFill = new THREE.Mesh(
+      fillGeo,
+      new THREE.MeshBasicMaterial({ color: fillHex, side: THREE.DoubleSide }),
+    );
+    hpBarFill.position.set(-width * 0.5, 0, 0.02);
+    hpBarGroup.add(bg, hpBarFill);
+    return { hpBarGroup, hpBarFill };
+  };
+
+  if (enemy.tier === 'boss') {
+    const bossRig = buildBossMesh(
+      enemy.bossArchetype ?? 'monolith',
+      enemy.element,
+      maxAnisotropy,
+      isSoftwareGl,
+    );
+    const { hpBarGroup, hpBarFill } = buildHpBar(2.9, 4.85, 0xf43f5e);
+    bossRig.root.add(hpBarGroup);
+    return {
+      root: bossRig.root,
+      bodyGroup: bossRig.bodyGroup,
+      coreMesh: bossRig.coreMesh,
+      auraRing: bossRig.auraRing,
+      orbitParts: bossRig.orbitParts,
+      hitFlashMaterials: bossRig.hitFlashMaterials,
+      hpBarGroup,
+      hpBarFill,
+      tier: 'boss',
+      hitFlashTimer: 0,
+      bossRig,
+    };
+  }
+
+  const root = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  const armorMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(elDef.colorInt).lerp(new THREE.Color(0x1a2032), 0.62),
+    roughness: 0.74,
+    metalness: 0.22,
+  });
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0x4b556e,
+    roughness: 0.3,
+    metalness: 0.82,
+  });
+  const goldMat = createBrushedGoldMaterial();
+  const coreMat = createHeroCrystalMaterial(elDef.colorInt, elDef.colorInt, 1.7, isSoftwareGl);
+
+  const hitFlashMaterials: THREE.MeshStandardMaterial[] = [armorMat, metalMat];
+  const orbitParts: THREE.Object3D[] = [];
+  let coreMesh: THREE.Mesh;
+  let auraRing: THREE.Mesh | undefined;
+
+  if (enemy.tier === 'elite') {
+    // BIG ELITE (Quái To · Tinh Anh): 11-part armored warden/brute with golden pauldrons + elite floor ring
+    root.add(getContactShadowDisc(1.65, 0.76));
+    auraRing = getGroundAuraDisc(1.85, 0xf59e0b, maxAnisotropy);
+    root.add(auraRing);
+
+    [-0.44, 0.44].forEach((x) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.85, 8), armorMat);
+      leg.position.set(x, 0.42, 0);
+      bodyGroup.add(leg);
+    });
+
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.86, 0), armorMat);
+    torso.position.y = 1.48;
+    torso.scale.set(1.18, 1.1, 0.92);
+    torso.castShadow = true;
+    bodyGroup.add(torso);
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.1, 8, 18), goldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 2.15;
+    bodyGroup.add(collar);
+
+    coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), coreMat);
+    coreMesh.position.set(0, 1.52, 0.62);
+    bodyGroup.add(coreMesh);
+
+    const helm = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.56), metalMat);
+    helm.position.set(0, 2.52, 0.08);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 6), goldMat);
+    hornL.position.set(-0.36, 2.86, 0.05);
+    hornL.rotation.z = 0.5;
+    const hornR = hornL.clone();
+    hornR.position.x = 0.36;
+    hornR.rotation.z = -0.5;
+    bodyGroup.add(helm, hornL, hornR);
+
+    [-1.12, 1.12].forEach((x) => {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), goldMat);
+      pauldron.position.set(x, 1.92, 0);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 1.05, 8), armorMat);
+      arm.position.set(x * 1.06, 1.08, 0.22);
+      const fist = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), coreMat);
+      fist.position.set(x * 1.1, 0.56, 0.32);
+      bodyGroup.add(pauldron, arm, fist);
+      orbitParts.push(fist);
+    });
+
+    const { hpBarGroup, hpBarFill } = buildHpBar(2.1, 3.55, 0xc084fc);
+    root.add(hpBarGroup);
+    return {
+      root,
+      bodyGroup,
+      coreMesh,
+      auraRing,
+      orbitParts,
+      hitFlashMaterials,
+      hpBarGroup,
+      hpBarFill,
+      tier: 'elite',
+      hitFlashTimer: 0,
+    };
+  }
+
+  // SMALL MOBS (Quái Nhỏ): Distinct Swarmer vs Ranged Wisp silhouettes
+  root.add(getContactShadowDisc(0.92, 0.68));
+  if (enemy.archetype === 'ranged') {
+    // Floating Arcane Wisp / Caster Imp (6 parts)
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.25, 8), armorMat);
+    cloak.position.y = 0.85;
+    cloak.castShadow = true;
+    coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), coreMat);
+    coreMesh.position.y = 1.62;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.045, 8, 20), coreMat);
+    halo.position.y = 1.62;
+    halo.rotation.x = Math.PI / 2.6;
+    const shardL = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 5), metalMat);
+    shardL.position.set(-0.62, 1.48, 0.15);
+    const shardR = shardL.clone();
+    shardR.position.x = 0.62;
+    bodyGroup.add(cloak, coreMesh, halo, shardL, shardR);
+    orbitParts.push(halo, shardL, shardR);
+  } else {
+    // Agile Elemental Swarmer / Stalker (7 parts)
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 0), armorMat);
+    torso.position.set(0, 0.72, 0);
+    torso.scale.set(1.05, 0.88, 1.25);
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.56, 6), metalMat);
+    head.rotation.x = Math.PI / 2;
+    head.position.set(0, 0.92, 0.45);
+    coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), coreMat);
+    coreMesh.position.set(0, 1.16, -0.08);
+    [-0.44, 0.44].forEach((x) => {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 5), coreMat);
+      claw.position.set(x, 0.45, 0.36);
+      claw.rotation.x = Math.PI / 2.4;
+      bodyGroup.add(claw);
+    });
+    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.44, 6), armorMat);
+    legL.position.set(-0.24, 0.22, -0.05);
+    const legR = legL.clone();
+    legR.position.x = 0.24;
+    bodyGroup.add(torso, head, coreMesh, legL, legR);
+  }
+
+  const { hpBarGroup, hpBarFill } = buildHpBar(1.35, 2.25, 0xfb923c);
+  root.add(hpBarGroup);
+
+  return {
+    root,
+    bodyGroup,
+    coreMesh,
+    orbitParts,
+    hitFlashMaterials,
+    hpBarGroup,
+    hpBarFill,
+    tier: 'normal',
+    hitFlashTimer: 0,
+  };
+}
+
+/**
+ * 3D World Loot Drop Orb + Rising Translucent Rarity Light Pillar.
+ */
+export function buildLootDropRig(drop: WorldLootDrop): LootDropRig {
+  const root = new THREE.Group();
+  const colorInt = new THREE.Color(drop.colorHex).getHex();
+  const isGear = drop.kind === 'equipment';
+
+  const gemMat = new THREE.MeshStandardMaterial({
+    color: colorInt,
+    emissive: colorInt,
+    emissiveIntensity: isGear ? 2.2 : 1.5,
+    roughness: 0.14,
+    metalness: 0.35,
+  });
+  const gemGeo = isGear ? new THREE.OctahedronGeometry(0.36, 0) : new THREE.OctahedronGeometry(0.24, 0);
+  const gemMesh = new THREE.Mesh(gemGeo, gemMat);
+  gemMesh.position.y = isGear ? 0.82 : 0.58;
+  gemMesh.scale.set(0.85, 1.35, 0.85);
+  root.add(gemMesh);
+
+  const beamHeight = isGear
+    ? drop.rarity === 'mythic' || drop.rarity === 'legendary'
+      ? 5.2
+      : drop.rarity === 'epic'
+        ? 4.2
+        : 3.2
+    : 1.5;
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: colorInt,
+    transparent: true,
+    opacity: isGear ? 0.42 : 0.24,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const beamMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(isGear ? 0.07 : 0.04, isGear ? 0.32 : 0.18, beamHeight, 10, 1, true),
+    beamMat,
+  );
+  beamMesh.position.y = beamHeight * 0.5 + 0.06;
+  root.add(beamMesh);
+
+  const ringMesh = new THREE.Mesh(
+    new THREE.RingGeometry(isGear ? 0.35 : 0.22, isGear ? 0.58 : 0.36, 20),
+    new THREE.MeshBasicMaterial({
+      color: colorInt,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  ringMesh.rotation.x = -Math.PI / 2;
+  ringMesh.position.y = 0.04;
+  root.add(ringMesh);
+
+  return { root, gemMesh, beamMesh, ringMesh };
+}
+
+/**
+ * Ground Target Lock Reticle orbiting beneath the currently targeted dungeon enemy.
+ */
+export function buildTargetReticleMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.08, 32), mat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  g.add(ring);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const tick = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 4), mat);
+    tick.position.set(Math.cos(a) * 1.24, 0.08, Math.sin(a) * 1.24);
+    tick.rotation.z = Math.PI / 2;
+    tick.rotation.y = -a;
+    g.add(tick);
+  }
+  g.visible = false;
+  return g;
+}
+

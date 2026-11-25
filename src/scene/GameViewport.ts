@@ -13,12 +13,19 @@ import {
 import { createSkyDomeTexture } from './materials';
 import {
   BossRig,
+  DungeonEnemyRig,
+  DungeonWorldRig,
+  LootDropRig,
   MageRig,
   SanctumWorldRig,
   buildArenaWorld,
   buildBossMesh,
+  buildDungeonEnemyRig,
+  buildDungeonFloorWorld,
+  buildLootDropRig,
   buildMageMesh,
   buildSanctumWorld,
+  buildTargetReticleMesh,
   buildThermalCoreMesh,
 } from './meshes';
 import {
@@ -90,6 +97,12 @@ export class GameViewportEngine {
   private sanctumGroup: SanctumWorldRig;
   private arenaGroup: THREE.Group | null = null;
   private currentArenaAreaId: string | null = null;
+  private dungeonWorldRig: DungeonWorldRig | null = null;
+  private currentDungeonKey: string | null = null;
+  private dungeonEnemyRigs: Map<string, DungeonEnemyRig> = new Map();
+  private lootDropRigs: Map<string, LootDropRig> = new Map();
+  private targetReticle: THREE.Group;
+  private followCamLookAt = new THREE.Vector3(0, 1.4, 20);
   private mageRig: MageRig;
   private bossRig: BossRig | null = null;
   private currentBossKey: string | null = null;
@@ -247,6 +260,9 @@ export class GameViewportEngine {
     this.vfx = new SpellVfxSystem(this.maxAnisotropy);
     this.scene.add(this.vfx.root);
 
+    this.targetReticle = buildTargetReticleMesh();
+    this.scene.add(this.targetReticle);
+
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
@@ -347,16 +363,20 @@ export class GameViewportEngine {
     this.desiredTargetY = preset.targetY;
   }
 
-  public setSceneMode(mode: ActiveSceneMode, areaId?: string, bossId?: string) {
+  public setSceneMode(mode: ActiveSceneMode, areaId?: string, bossId?: string, isDungeon = false) {
     this.sceneMode = mode;
     this.vfx.clearAll();
     this.clearCoreMeshes();
+    this.clearDungeonRuntimeMeshes();
     this.activePointers.clear();
 
     if (mode === 'sanctum' || mode === 'lab') {
       this.sanctumGroup.root.visible = true;
       if (this.arenaGroup) this.arenaGroup.visible = false;
+      if (this.dungeonWorldRig) this.dungeonWorldRig.root.visible = false;
+      this.currentDungeonKey = '';
       if (this.bossRig) this.bossRig.root.visible = false;
+      this.targetReticle.visible = false;
       this.mageRig.root.visible = mode === 'sanctum';
       this.mageRig.root.position.set(0, 0, 3.6);
       this.mageRig.root.rotation.y = Math.PI;
@@ -388,6 +408,15 @@ export class GameViewportEngine {
       this.mageRig.root.visible = true;
 
       const area = AREA_MAP[areaId ?? 'origin_plains'] ?? AREA_MAP['origin_plains'];
+
+      if (isDungeon) {
+        if (this.arenaGroup) this.arenaGroup.visible = false;
+        if (this.bossRig) this.bossRig.root.visible = false;
+        this.currentDungeonKey = '';
+        this.applyBiomeAtmosphere(area.id);
+        return;
+      }
+
       const boss = BOSSES[bossId ?? area.bossId] ?? BOSSES['boss_aetherion'];
 
       if (this.currentArenaAreaId !== area.id) {
@@ -444,6 +473,31 @@ export class GameViewportEngine {
       this.scene.remove(mesh);
     }
     this.coreMeshes.clear();
+  }
+
+  private clearDungeonRuntimeMeshes() {
+    for (const rig of this.dungeonEnemyRigs.values()) {
+      this.scene.remove(rig.root);
+    }
+    this.dungeonEnemyRigs.clear();
+    for (const drop of this.lootDropRigs.values()) {
+      this.scene.remove(drop.root);
+    }
+    this.lootDropRigs.clear();
+    this.targetReticle.visible = false;
+  }
+
+  private applyBiomeAtmosphere(areaId: string) {
+    const area = AREA_MAP[areaId] ?? AREA_MAP['origin_plains'];
+    const dungeonVoid = new THREE.Color('#0c1220').lerp(new THREE.Color(area.skyFogHex), 0.18);
+    const dungeonVoidHex = `#${dungeonVoid.getHexString()}`;
+    const zenith = new THREE.Color('#060912').getStyle();
+    const glow = dungeonVoid.clone().lerp(new THREE.Color(area.accentColorHex), 0.22).getStyle();
+    this.scene.background = dungeonVoid;
+    this.scene.fog = new THREE.FogExp2(dungeonVoidHex, 0.0145);
+    this.skyMat.map = this.getSkyTexture(`dungeon_${area.id}`, zenith, dungeonVoidHex, glow);
+    this.skyMat.needsUpdate = true;
+    this.accentLight.color.set(area.accentColorHex);
   }
 
   private handleContextLost = (e: Event) => {
@@ -728,29 +782,188 @@ export class GameViewportEngine {
       } else if (ev.type === 'player_dodge') {
         this.mageSquashY = 0.84;
         this.mageRig.animator?.playOnce('Dodge', 'Idle', 0.08);
+      } else if (ev.type === 'perfect_dodge') {
+        this.trauma = Math.min(1, this.trauma + 0.24);
+        this.mageSquashY = 1.18;
+        this.emitProjectedCallout(
+          ev.toX ?? 0,
+          2.6,
+          ev.toZ ?? 0,
+          ev.label ?? 'NÉ HOÀN HẢO!',
+          ev.colorHex ?? '#34d399',
+          true,
+        );
       } else if (ev.type === 'phase_shift' || ev.type === 'core_break') {
         this.trauma = Math.min(1, this.trauma + 0.55);
         this.bossRig?.animator?.playOnce(ev.type === 'phase_shift' ? 'Attack' : 'Hit', 'Idle', 0.12);
         if (ev.label) {
           this.emitProjectedCallout(ev.toX ?? 0, 4.3, ev.toZ ?? -4.2, ev.label, ev.colorHex ?? '#fde047', true);
         }
+      } else if (ev.type === 'level_up') {
+        this.trauma = Math.min(1, this.trauma + 0.5);
+        this.emitProjectedCallout(
+          ev.toX ?? 0,
+          3.4,
+          ev.toZ ?? 0,
+          ev.label ?? 'LÊN CẤP!',
+          '#fde047',
+          true,
+        );
+      } else if (ev.type === 'loot_pickup' && ev.label) {
+        this.emitProjectedCallout(
+          ev.toX ?? 0,
+          2.6,
+          ev.toZ ?? 0,
+          ev.label,
+          ev.colorHex ?? '#38bdf8',
+          false,
+        );
       }
     }
 
-    // 3. Update Mage & Boss transforms from live Combat Snapshot
+    // 3. Update Mage & Boss / Wide Dungeon Enemies from live Combat Snapshot
     if (this.sceneMode === 'combat' && snapshot) {
-      const desiredKey = `${snapshot.bossId}_${snapshot.bossElement}`;
-      if (this.currentBossKey !== desiredKey) {
-        if (this.bossRig) this.scene.remove(this.bossRig.root);
-        this.bossRig = buildBossMesh(
-          snapshot.bossArchetype,
-          snapshot.bossElement,
-          this.maxAnisotropy,
-          this.isSoftwareGl,
-        );
-        this.scene.add(this.bossRig.root);
-        void upgradeBossFromGlb(this.bossRig, snapshot.bossId, snapshot.bossArchetype, snapshot.bossElement);
-        this.currentBossKey = desiredKey;
+      const isDungeon = Boolean(snapshot.dungeon);
+
+      if (isDungeon && snapshot.dungeon) {
+        if (this.arenaGroup) this.arenaGroup.visible = false;
+        if (this.bossRig) this.bossRig.root.visible = false;
+
+        const dSnap = snapshot.dungeon;
+        const floorKey = `f${dSnap.floor}_${dSnap.areaId}`;
+        if (this.currentDungeonKey !== floorKey) {
+          if (this.dungeonWorldRig) {
+            this.scene.remove(this.dungeonWorldRig.root);
+          }
+          this.clearDungeonRuntimeMeshes();
+          const area = AREA_MAP[dSnap.areaId] ?? AREA_MAP['origin_plains'];
+          this.dungeonWorldRig = buildDungeonFloorWorld(
+            dSnap.layout,
+            area,
+            this.maxAnisotropy,
+            this.isSoftwareGl,
+          );
+          this.scene.add(this.dungeonWorldRig.root);
+          this.applyBiomeAtmosphere(dSnap.areaId);
+          this.currentDungeonKey = floorKey;
+          // Snap isometric follow camera immediately on floor entry / transition
+          this.followCamLookAt.set(snapshot.playerX, 1.35, snapshot.playerZ - 2.2);
+          this.camera.position.set(snapshot.playerX, 13.2, snapshot.playerZ + 13.4);
+          this.camera.lookAt(this.followCamLookAt);
+        }
+
+        if (this.dungeonWorldRig) {
+          this.dungeonWorldRig.root.visible = true;
+          this.dungeonWorldRig.setPortalUnlocked(dSnap.portal.unlocked);
+          this.dungeonWorldRig.portalVortex.rotation.z -= dt * (dSnap.portal.unlocked ? 2.1 : 0.4);
+          this.dungeonWorldRig.portalKeystone.rotation.y += dt * 1.4;
+          for (let i = 0; i < this.dungeonWorldRig.brazierFlames.length; i++) {
+            const f = this.dungeonWorldRig.brazierFlames[i];
+            f.rotation.y += dt * 2.2;
+            const pulse = 0.9 + Math.sin(this.elapsed * 5.2 + i) * 0.14;
+            f.scale.set(0.85 * pulse, 1.45 * pulse, 0.85 * pulse);
+          }
+        }
+
+        // Sync live enemy rigs (Small Mobs, Big Elites, Floor Boss)
+        const aliveIds = new Set<string>();
+        let targetedEnemy: typeof dSnap.enemies[number] | null = null;
+        for (const e of dSnap.enemies) {
+          if (!e.isAlive) continue;
+          aliveIds.add(e.id);
+          if (e.id === dSnap.targetEnemyId) targetedEnemy = e;
+
+          let rig = this.dungeonEnemyRigs.get(e.id);
+          if (!rig) {
+            rig = buildDungeonEnemyRig(e, this.maxAnisotropy, this.isSoftwareGl);
+            this.scene.add(rig.root);
+            if (rig.bossRig && e.bossId && e.bossArchetype) {
+              void upgradeBossFromGlb(rig.bossRig, e.bossId, e.bossArchetype, e.element);
+            }
+            this.dungeonEnemyRigs.set(e.id, rig);
+          }
+
+          rig.root.position.set(e.x, 0, e.z);
+          rig.root.rotation.y = e.facing;
+          rig.coreMesh.rotation.y += dt * (e.tier === 'boss' ? 2.6 : 2.0);
+          if (rig.auraRing) rig.auraRing.rotation.y -= dt * 0.9;
+          for (let idx = 0; idx < rig.orbitParts.length; idx++) {
+            rig.orbitParts[idx].rotation.y += dt * (idx % 2 === 0 ? 1.5 : -1.2);
+          }
+          if (rig.bossRig?.animator) {
+            rig.bossRig.animator.update(dt);
+          } else {
+            rig.bodyGroup.position.y = Math.sin(this.elapsed * 3.0 + e.x) * (e.tier === 'normal' ? 0.08 : 0.12);
+          }
+
+          // Overhead 3D HP bar facing camera
+          const hpRatio = Math.max(0.001, Math.min(1, e.hp / Math.max(1, e.maxHp)));
+          rig.hpBarFill.scale.x = hpRatio;
+          rig.hpBarGroup.visible = e.hp < e.maxHp || e.id === dSnap.targetEnemyId || e.tier !== 'normal';
+          rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
+        }
+
+        for (const [id, rig] of this.dungeonEnemyRigs.entries()) {
+          if (!aliveIds.has(id)) {
+            this.scene.remove(rig.root);
+            this.dungeonEnemyRigs.delete(id);
+          }
+        }
+
+        // Sync Target Lock Reticle under locked enemy
+        if (targetedEnemy) {
+          this.targetReticle.visible = true;
+          this.targetReticle.position.set(targetedEnemy.x, 0, targetedEnemy.z);
+          const s = Math.max(0.85, targetedEnemy.radius * 1.05) * (1 + Math.sin(this.elapsed * 5.0) * 0.05);
+          this.targetReticle.scale.setScalar(s);
+          this.targetReticle.rotation.y += dt * 1.4;
+        } else {
+          this.targetReticle.visible = false;
+        }
+
+        // Sync glowing 3D World Loot Orbs
+        const activeLootIds = new Set<string>();
+        for (const drop of dSnap.lootDrops) {
+          activeLootIds.add(drop.id);
+          let rig = this.lootDropRigs.get(drop.id);
+          if (!rig) {
+            rig = buildLootDropRig(drop);
+            this.scene.add(rig.root);
+            this.lootDropRigs.set(drop.id, rig);
+          }
+          rig.root.position.set(drop.x, 0, drop.z);
+          rig.gemMesh.rotation.y += dt * 2.8;
+          rig.gemMesh.position.y = (drop.kind === 'equipment' ? 0.85 : 0.6) + Math.sin(this.elapsed * 4.2 + drop.x) * 0.14;
+          rig.ringMesh.rotation.z += dt * 1.2;
+        }
+        for (const [id, rig] of this.lootDropRigs.entries()) {
+          if (!activeLootIds.has(id)) {
+            this.scene.remove(rig.root);
+            this.lootDropRigs.delete(id);
+          }
+        }
+
+        // Move dynamic accent light with the Mage across the wide dungeon
+        this.accentLight.position.set(snapshot.playerX, 6.2, snapshot.playerZ - 1.5);
+      } else {
+        if (this.dungeonWorldRig) this.dungeonWorldRig.root.visible = false;
+        this.targetReticle.visible = false;
+        if (this.arenaGroup) this.arenaGroup.visible = true;
+        if (this.bossRig) this.bossRig.root.visible = true;
+
+        const desiredKey = `${snapshot.bossId}_${snapshot.bossElement}`;
+        if (this.currentBossKey !== desiredKey) {
+          if (this.bossRig) this.scene.remove(this.bossRig.root);
+          this.bossRig = buildBossMesh(
+            snapshot.bossArchetype,
+            snapshot.bossElement,
+            this.maxAnisotropy,
+            this.isSoftwareGl,
+          );
+          this.scene.add(this.bossRig.root);
+          void upgradeBossFromGlb(this.bossRig, snapshot.bossId, snapshot.bossArchetype, snapshot.bossElement);
+          this.currentBossKey = desiredKey;
+        }
       }
 
       const moveDist = Math.hypot(snapshot.playerX - this.prevMageX, snapshot.playerZ - this.prevMageZ);
@@ -784,7 +997,7 @@ export class GameViewportEngine {
         this.mageRig.floatingTome.rotation.y += dt * 1.4;
       }
 
-      if (this.bossRig) {
+      if (this.bossRig && !isDungeon) {
         this.bossRig.root.position.set(snapshot.bossX, 0, snapshot.bossZ);
         if (this.bossRig.animator) {
           if (snapshot.outcome === 'victory' && this.lastOutcome !== 'victory') {
@@ -877,6 +1090,35 @@ export class GameViewportEngine {
         Math.cos(this.orbitAzimuth) * sinPhi * dist,
       );
       _camTarget.set(0, this.orbitTargetY, this.sceneMode === 'sanctum' ? -0.4 : 0);
+    } else if (snapshot?.dungeon) {
+      // Smooth Isometric ARPG Follow Camera across the wide Dungeon/Tower floor
+      const px = snapshot.playerX;
+      const pz = snapshot.playerZ;
+      const portraitPull = isPortrait ? 1.24 : 1.0;
+      const targetEnemy = snapshot.dungeon.enemies.find(
+        (e) => e.isAlive && e.id === snapshot.dungeon?.targetEnemyId,
+      );
+      let leadX = 0;
+      let leadZ = -2.2;
+      if (targetEnemy) {
+        const dx = targetEnemy.x - px;
+        const dz = targetEnemy.z - pz;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.1 && d < 16) {
+          leadX = THREE.MathUtils.clamp(dx * 0.22, -2.8, 2.8);
+          leadZ = THREE.MathUtils.clamp(dz * 0.22, -3.5, 2.2);
+        }
+      }
+      _camDesired.set(
+        px + leadX * 0.45,
+        13.2 * portraitPull,
+        pz + 13.4 * portraitPull + leadZ * 0.3,
+      );
+      this.followCamLookAt.lerp(
+        _camTarget.set(px + leadX * 0.6, 1.35, pz + leadZ * 0.6),
+        1 - Math.exp(-7.5 * dt),
+      );
+      _camTarget.copy(this.followCamLookAt);
     } else {
       const px = snapshot?.playerX ?? 0;
       const pz = snapshot?.playerZ ?? 4.8;

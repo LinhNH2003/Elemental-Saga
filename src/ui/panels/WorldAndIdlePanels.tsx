@@ -9,6 +9,7 @@ import {
   IdleActivityType,
   SaveGame,
 } from '../../core/types';
+import { ENEMY_DROP_RATES, getTowerFloorTheme } from '../../sim/dungeonMap';
 import { ElementSvgIcon } from '../shared/ElementIcons';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
@@ -20,13 +21,17 @@ interface WorldPanelProps {
     areaId: string;
     bossId: string;
     dungeonDifficulty?: DungeonDifficulty;
+    towerFloor?: number;
   }) => void;
 }
 
 export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStartCombat }) => {
+  const highestFloor = Math.max(1, save.progression.highestTowerFloor ?? 1);
+  const [selectedFloor, setSelectedFloor] = useState(highestFloor);
   const [selectedAreaId, setSelectedAreaId] = useState(save.progression.unlockedAreas[0] ?? 'origin_plains');
   const [dungeonDiff, setDungeonDiff] = useState<DungeonDifficulty>('normal');
 
+  const floorTheme = getTowerFloorTheme(selectedFloor);
   const selectedArea = AREAS.find((a) => a.id === selectedAreaId) ?? AREAS[0];
   const boss = BOSSES[selectedArea.bossId];
   const isUnlocked = save.progression.unlockedAreas.includes(selectedArea.id);
@@ -55,9 +60,81 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 compact-h:p-2.5 phone:p-2.5">
+          {/* Featured RPG Dungeon Tower Card — Wide Multi-Chamber Map, Zero-Reset Progression */}
+          <div className="bg-[#141f38] border-2 border-[#e6b85c]/75 rounded-xl p-3 sm:p-3.5 shadow-[0_6px_22px_rgba(0,0,0,0.5)]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-[0.16em] px-2 py-0.5 rounded bg-[#e6b85c] text-[#101522]">
+                    Tháp Hầm Ngục RPG · Không Reset
+                  </span>
+                  <span className="text-[11px] font-bold text-[#67e8f9] tabular-nums">
+                    Kỷ lục: Tầng {highestFloor} · Đã diệt {(save.progression.totalMonstersSlain ?? 0).toLocaleString()} quái
+                  </span>
+                </div>
+                <h3 className="font-display text-base sm:text-lg font-extrabold text-[#f8f2e2] mt-1">
+                  Tầng {selectedFloor}: {floorTheme.area.name} — Trùm {floorTheme.boss.name}
+                </h3>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#cbd8ed] tabular-nums">
+                  <span className="px-2 py-0.5 rounded bg-[#0e1526] border border-[#2c3c60]">
+                    Quái Nhỏ: <strong className="text-[#93c5fd]">{Math.round(ENEMY_DROP_RATES.normal.gearChance * 100)}%</strong> đồ
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#1b1530] border border-[#a855f7]/50">
+                    Quái To Tinh Anh: <strong className="text-[#d8b4fe]">{Math.round(ENEMY_DROP_RATES.elite.gearChance * 100)}%</strong> đồ hiếm
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#2d1812] border border-[#f59e0b]/60">
+                    Trùm Tầng: <strong className="text-[#fde047]">{Math.round(ENEMY_DROP_RATES.boss.gearChance * 100)}%</strong> đồ + Mở Cổng
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 bg-[#0c1120] border border-[#34466e] rounded-lg p-1 tabular-nums">
+                  <button
+                    type="button"
+                    disabled={selectedFloor <= 1}
+                    onClick={() => setSelectedFloor((f) => Math.max(1, f - 1))}
+                    className="w-8 h-8 rounded bg-[#18233d] hover:bg-[#233256] disabled:opacity-40 text-sm font-bold text-[#f4efe4] cursor-pointer"
+                    aria-label="Giảm tầng Tháp"
+                  >
+                    −
+                  </button>
+                  <span className="px-2 text-xs font-extrabold text-[#fde047] whitespace-nowrap">
+                    Tầng {selectedFloor}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={selectedFloor >= highestFloor}
+                    onClick={() => setSelectedFloor((f) => Math.min(highestFloor, f + 1))}
+                    className="w-8 h-8 rounded bg-[#18233d] hover:bg-[#233256] disabled:opacity-40 text-sm font-bold text-[#f4efe4] cursor-pointer"
+                    aria-label="Tăng tầng Tháp"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onStartCombat({
+                      mode: 'tower',
+                      areaId: floorTheme.area.id,
+                      bossId: floorTheme.boss.id,
+                      towerFloor: selectedFloor,
+                    })
+                  }
+                  className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap shadow-[0_4px_16px_rgba(230,184,92,0.35)]"
+                >
+                  Vào Tháp Tầng {selectedFloor}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4">
           {/* Left 11 Realms List */}
-          <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 space-y-1.5">
+          <div className="sm:col-span-5 max-h-[360px] overflow-y-auto space-y-1.5 pr-1">
             {AREAS.map((area) => {
               const unlocked = save.progression.unlockedAreas.includes(area.id);
               const selected = area.id === selectedArea.id;
@@ -113,7 +190,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
           </div>
 
           {/* Right Area & Boss Detail + Launch Modes */}
-          <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 flex flex-col justify-between bg-[#121a2e] border border-[#2a3759] rounded-xl p-4">
+          <div className="sm:col-span-7 compact-h:col-span-7 compact-h:overflow-y-auto compact-h:min-h-0 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 flex flex-col justify-between bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 sm:p-4">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -229,6 +306,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
                 </>
               )}
             </div>
+          </div>
           </div>
         </div>
       </div>

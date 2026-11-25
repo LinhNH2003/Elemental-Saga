@@ -28,6 +28,12 @@ export function createInitialSave(nowMs = Date.now()): SaveGame {
       essence: 1250,
       holyDust: 18,
       astralShards: 2,
+      attributes: {
+        int: 2,
+        vit: 2,
+        wis: 1,
+        agi: 1,
+      },
       talents: {
         t_mage_power: 1,
         t_mage_react: 1,
@@ -71,6 +77,8 @@ export function createInitialSave(nowMs = Date.now()): SaveGame {
       defeatedBosses: {},
       clearedDungeons: {},
       bestSurvivalWave: 0,
+      highestTowerFloor: 1,
+      totalMonstersSlain: 0,
       completedQuests: [],
       claimedQuests: [],
       claimedAchievements: [],
@@ -216,12 +224,20 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
     player: {
       ...base.player,
       ...raw.player,
+      attributes: {
+        int: raw.player?.attributes?.int ?? base.player.attributes.int,
+        vit: raw.player?.attributes?.vit ?? base.player.attributes.vit,
+        wis: raw.player?.attributes?.wis ?? base.player.attributes.wis,
+        agi: raw.player?.attributes?.agi ?? base.player.attributes.agi,
+      },
       savedBuilds: mergedBuilds,
     },
     progression: {
       ...base.progression,
       ...raw.progression,
       unlockedAreas: Array.from(new Set(migratedAreas)),
+      highestTowerFloor: Math.max(1, raw.progression?.highestTowerFloor ?? 1),
+      totalMonstersSlain: Math.max(0, raw.progression?.totalMonstersSlain ?? 0),
       claimedAchievements: raw.progression?.claimedAchievements ?? [],
       totalDismantles: raw.progression?.totalDismantles ?? 0,
     },

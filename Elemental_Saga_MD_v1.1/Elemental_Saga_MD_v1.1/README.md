@@ -1,11 +1,19 @@
-# ELEMENTAL SAGA — Expanded Requirements v1.1
+# ELEMENTAL SAGA — Expanded Requirements v1.2 (Synced with Implementation)
 
-**Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng và yêu cầu phát triển.**
+**Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển và đối chiếu với bản triển khai thực tế.**
 
-- Phiên bản: 1.1 — Bản mở rộng
-- Ngày: 25/11/2026
+- Phiên bản: 1.2 — Cập nhật đồng bộ tính năng đã triển khai (Mobile Landscape ARPG, Tháp Hầm Ngục, Chỉ số RPG vĩnh viễn & VFX Né Hoàn Hảo)
+- Ngày cập nhật: 25/11/2026
 - Định dạng: Markdown (`.md`)
 - Ngôn ngữ: Tiếng Việt
+
+## Các tính năng đã triển khai & đồng bộ tài liệu
+
+- **Giao diện Mobile Landscape chuẩn Game ARPG** ([Mục 12](13-12-ui-ux-v-h-nh-nh.md)): Virtual Joystick góc trái, cụm 8 nút kỹ năng hình quạt (`≥ 44px`) góc phải, thanh HUD viền trên 3 vùng không chồng lấn và lớp nhắc xoay ngang (`RotateDeviceOverlay`).
+- **Tháp Hầm Ngục Thám Hiểm & Bảng rơi đồ theo bậc quái** ([Mục 9](10-9-n-i-dung-pve-v-ho-t-ng.md)): Bản đồ 3D rộng nhiều phòng/hành lang có Minimap, phân cấp Quái Nhỏ (`22%` gear) / Tinh Anh (`62%` gear) / Trùm Tầng (`100%` gear), nhặt đồ trực tiếp trên sân và mở cổng sang tầng kế tiếp không reset sức mạnh.
+- **Tiến trình Nhập Vai vĩnh viễn theo Cấp độ & Thuộc tính** ([Mục 7](08-7-nh-n-v-t-v-ti-n-tr-nh-ph-t-tri-n.md)): Hệ thống 4 chỉ số `INT / VIT / WIS / AGI` (`3 điểm / cấp`), mở bảng `Túi / Chỉ Số` nâng điểm & mặc đồ trực tiếp ngay giữa hầm ngục.
+- **Kỹ năng Né Đúng Thời Điểm & VFX viền màn hình trên `CombatHud`** ([Mục 6](07-6-h-th-ng-chi-n-u.md), [Mục 12](13-12-ui-ux-v-h-nh-nh.md)): Phát hiện Né trong vùng cảnh báo hoặc khung i-frame né đòn, thưởng `+10 Nộ`, nhấp nháy viền lục lam + khung 4 góc + rung nhẹ viền màn hình (tôn trọng cài đặt `screenShake` & `prefers-reduced-motion`) và nhãn **Né Hoàn Hảo**.
+
 
 ## Cách sử dụng
 

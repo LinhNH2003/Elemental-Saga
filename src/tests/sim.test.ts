@@ -8,10 +8,22 @@ import { ASPECTS } from '../content/aspects';
 import { ACHIEVEMENTS } from '../content/talents';
 import { SeededRandom } from '../core/random';
 import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
-import { computePlayerStats, computeItemEffectivePower } from '../sim/characterStats';
+import {
+  computePlayerStats,
+  computeItemEffectivePower,
+  spentAttributePoints,
+  totalAttributePointsForLevel,
+} from '../sim/characterStats';
 import { resolveDamage } from '../sim/damageResolver';
 import { applyElementalAura } from '../sim/reactionEngine';
-import { CombatSimulation, runHeadlessBattle } from '../sim/combatSim';
+import { CombatSimulation, isTimedDodgeInTelegraph, runHeadlessBattle } from '../sim/combatSim';
+import {
+  ENEMY_DROP_RATES,
+  generateDungeonFloor,
+  isPointInDungeon,
+  resolveDungeonCollision,
+  rollEnemyLootDrop,
+} from '../sim/dungeonMap';
 import {
   ARCANE_CHEST_COST,
   MAX_INVENTORY_CAPACITY,
@@ -23,7 +35,11 @@ import {
   transferEnhancement,
 } from '../sim/crafting';
 import { calculateOfflineRewards, MAX_OFFLINE_SECONDS } from '../sim/offlineCalculator';
-import { computeJoystickVector } from '../sim/touchInput';
+import {
+  computeCooldownRatio,
+  computeJoystickVector,
+  computeMobileSkillClusterLayout,
+} from '../sim/touchInput';
 
 test('content scope matches GDD 2.0: 9 elements, 27 spells, 27 aspects, 53 reactions, 11 areas & 11 bosses', () => {
   assert.equal(ELEMENT_LIST.length, 9);
@@ -295,3 +311,268 @@ test('touch virtual joystick enforces deadzone, circular clamp, and smooth direc
   assert.equal(up.x, 0);
   assert.ok(Math.abs(up.z + 1) < 1e-6);
 });
+
+test('mobile landscape radial skill cluster keeps all 8 buttons >= 44px, in bounds, and non-overlapping', () => {
+  for (const compact of [false, true]) {
+    const layout = computeMobileSkillClusterLayout(compact);
+    const allButtons = [
+      layout.primary,
+      ...layout.arcSkills,
+      layout.dodge,
+      layout.channel,
+      layout.ultimate,
+    ];
+    assert.equal(allButtons.length, 8);
+
+    for (const btn of allButtons) {
+      const r = btn.size / 2;
+      assert.ok(btn.size >= 44, `${btn.id} (compact=${compact}) should be >= 44px, got ${btn.size}`);
+      assert.ok(btn.cx - r >= 0 && btn.cx + r <= layout.width, `${btn.id} X out of bounds`);
+      assert.ok(btn.cy - r >= 0 && btn.cy + r <= layout.height, `${btn.id} Y out of bounds`);
+    }
+
+    for (let i = 0; i < allButtons.length; i++) {
+      for (let j = i + 1; j < allButtons.length; j++) {
+        const a = allButtons[i];
+        const b = allButtons[j];
+        const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+        const minClear = a.size / 2 + b.size / 2 + 4;
+        assert.ok(
+          dist >= minClear,
+          `Overlap between ${a.id} and ${b.id} (compact=${compact}): dist=${dist.toFixed(1)} < ${minClear.toFixed(1)}`,
+        );
+      }
+    }
+  }
+});
+
+test('cooldown ratio clamps cleanly into [0, 1]', () => {
+  assert.equal(computeCooldownRatio(0, 5), 0);
+  assert.equal(computeCooldownRatio(-1, 5), 0);
+  assert.equal(computeCooldownRatio(2.5, 5), 0.5);
+  assert.equal(computeCooldownRatio(9, 5), 1);
+  assert.equal(computeCooldownRatio(2, 0), 0);
+});
+
+test('dungeon floor generator creates wide multi-room map with small mobs, big elites, and floor boss', () => {
+  const gen = generateDungeonFloor(1, undefined, 42);
+  assert.ok(gen.layout.rooms.length >= 7, 'Should have connected halls, corridors, wings, and boss sanctum');
+  assert.ok(gen.layout.maxX - gen.layout.minX >= 40, 'Map width should be wide (>=40m)');
+  assert.ok(gen.layout.maxZ - gen.layout.minZ >= 45, 'Map depth should be wide (>=45m)');
+
+  const smalls = gen.spawns.filter((s) => s.tier === 'normal');
+  const elites = gen.spawns.filter((s) => s.tier === 'elite');
+  const bosses = gen.spawns.filter((s) => s.tier === 'boss');
+
+  assert.ok(smalls.length >= 8, `Expected >=8 small mobs, got ${smalls.length}`);
+  assert.ok(elites.length >= 2, `Expected >=2 big elites, got ${elites.length}`);
+  assert.equal(bosses.length, 1, 'Expected exactly 1 floor boss');
+  assert.ok(elites[0].hp > smalls[0].hp * 2, 'Elites should have much higher HP than small mobs');
+  assert.ok(bosses[0].hp > elites[0].hp * 1.5, 'Boss should have higher HP than elites');
+
+  // Spawn and portal points must be walkable
+  assert.equal(isPointInDungeon(gen.layout.spawnX, gen.layout.spawnZ, 0.5, gen.layout), true);
+  assert.equal(isPointInDungeon(gen.layout.portalX, gen.layout.portalZ, 0.5, gen.layout), true);
+});
+
+test('dungeon wall collision keeps player inside walkable chambers and allows corridor traversal', () => {
+  const { layout } = generateDungeonFloor(1, undefined, 7);
+  // Attempting to walk through solid outer wall stays inside bounds
+  const blocked = resolveDungeonCollision(100, 100, layout.spawnX, layout.spawnZ, 0.55, layout);
+  assert.equal(isPointInDungeon(blocked.x, blocked.z, 0.55, layout), true);
+
+  // Walking straight north from spawn along central axis reaches central atrium
+  let x = layout.spawnX;
+  let z = layout.spawnZ;
+  for (let i = 0; i < 60; i++) {
+    const next = resolveDungeonCollision(x, z - 0.5, x, z, 0.55, layout);
+    x = next.x;
+    z = next.z;
+  }
+  assert.ok(z < 5, `Player should traverse north corridor into atrium, ended at z=${z}`);
+});
+
+test('per-tier enemy drop tables produce distinct gear drop rates (Boss 100% > Elite ~62% > Normal ~22%)', () => {
+  assert.equal(ENEMY_DROP_RATES.boss.gearChance, 1);
+  assert.ok(ENEMY_DROP_RATES.elite.gearChance > ENEMY_DROP_RATES.normal.gearChance);
+
+  const rng = new SeededRandom(2026);
+  let normalGear = 0;
+  let eliteGear = 0;
+  let bossGear = 0;
+  const trials = 300;
+
+  for (let i = 0; i < trials; i++) {
+    const n = rollEnemyLootDrop({ rng, tier: 'normal', floor: 3, playerLevel: 8, element: 'fire' });
+    const e = rollEnemyLootDrop({ rng, tier: 'elite', floor: 3, playerLevel: 8, element: 'fire' });
+    const b = rollEnemyLootDrop({ rng, tier: 'boss', floor: 3, playerLevel: 8, element: 'fire' });
+    if (n.item) normalGear++;
+    if (e.item) eliteGear++;
+    if (b.item) bossGear++;
+    assert.ok(b.exp > e.exp && e.exp > n.exp);
+    assert.ok(b.essence > e.essence && e.essence > n.essence);
+  }
+
+  assert.equal(bossGear, trials, 'Floor Boss must drop equipment 100% of the time');
+  assert.ok(eliteGear > normalGear + 70, `Elite drops (${eliteGear}) must significantly exceed normal drops (${normalGear})`);
+  assert.ok(normalGear > 35 && normalGear < 110, `Normal gear drops (${normalGear}/${trials}) should be near 22%`);
+});
+
+test('RPG attributes (INT, VIT, WIS, AGI) scale character power and movement speed persistently', () => {
+  const base = createInitialSave(1_700_000_000_000);
+  base.player.level = 10;
+  base.player.attributes = { int: 0, vit: 0, wis: 0, agi: 0 };
+  const s0 = computePlayerStats(base);
+
+  const invested = createInitialSave(1_700_000_000_000);
+  invested.player.level = 10;
+  invested.player.attributes = { int: 10, vit: 8, wis: 6, agi: 6 };
+  const s1 = computePlayerStats(invested);
+
+  assert.equal(totalAttributePointsForLevel(10), 30);
+  assert.equal(spentAttributePoints(invested.player.attributes), 30);
+  assert.ok(s1.spellPower > s0.spellPower);
+  assert.ok(s1.maxHp > s0.maxHp);
+  assert.ok(s1.maxMana > s0.maxMana);
+  assert.ok(s1.manaRegen > s0.manaRegen);
+  assert.ok(s1.critRate > s0.critRate);
+  assert.ok(s1.castSpeed > s0.castSpeed);
+  assert.ok(s1.moveSpeedBonus > s0.moveSpeedBonus);
+});
+
+test('tower dungeon supports live mid-floor stat upgrades, loot drops, boss portal unlock, and zero-reset Floor 1 -> 2 transition', () => {
+  const save = createInitialSave(1_700_000_000_000);
+  save.player.level = 18;
+  save.player.attributes = { int: 28, vit: 12, wis: 8, agi: 6 };
+  const stats = computePlayerStats(save);
+
+  const sim = new CombatSimulation({
+    mode: 'tower',
+    areaId: 'origin_plains',
+    bossId: 'boss_aetherion',
+    towerFloor: 1,
+    playerLevel: save.player.level,
+    seed: 12345,
+    playerStats: stats,
+    equippedSpellIds: ['fire_basic', 'water_basic', 'ice_basic', 'lightning_basic', 'earth_basic'],
+    spellMastery: save.magic.spellMastery,
+    autoEnabled: true,
+    strategy: 'reaction_first',
+  });
+
+  const snap0 = sim.getSnapshot();
+  assert.ok(snap0.dungeon);
+  assert.equal(snap0.dungeon.floor, 1);
+  assert.equal(snap0.dungeon.portal.unlocked, false);
+
+  // Mid-floor live stat hot-update (e.g. spending attribute points) must NOT reset floor or position
+  const posBeforeX = snap0.playerX;
+  const posBeforeZ = snap0.playerZ;
+  const boostedStats = { ...stats, spellPower: stats.spellPower + 120, maxHp: stats.maxHp + 300 };
+  sim.hotUpdatePlayerStats(boostedStats, 19, true);
+  assert.equal(sim.playerMaxHp, boostedStats.maxHp);
+  assert.equal(sim.playerX, posBeforeX);
+  assert.equal(sim.playerZ, posBeforeZ);
+
+  // Run autonomous dungeon clearing until Floor Boss falls and portal unlocks
+  let totalRewardEvents = 0;
+  let portalUnlocked = false;
+  for (let i = 0; i < 1600; i++) {
+    sim.step(0.05);
+    const evs = sim.drainRewardEvents();
+    totalRewardEvents += evs.length;
+    const s = sim.getSnapshot();
+    if (s.dungeon?.portal.unlocked) {
+      portalUnlocked = true;
+      break;
+    }
+  }
+
+  assert.ok(totalRewardEvents >= 3, `Expected live kill/loot reward events, got ${totalRewardEvents}`);
+  assert.equal(portalUnlocked, true, 'Defeating Floor Boss must unlock the Next-Floor Portal');
+
+  const killsBeforeAdvance = sim.getSnapshot().dungeon!.sessionKills;
+  const ultBeforeAdvance = sim.playerUltimate;
+  const advanced = sim.advanceToNextFloor();
+  assert.equal(advanced, true);
+
+  const snapFloor2 = sim.getSnapshot();
+  assert.equal(snapFloor2.dungeon?.floor, 2, 'Should seamlessly transition to Floor 2');
+  assert.equal(sim.playerMaxHp, boostedStats.maxHp, 'Boosted stats must persist with ZERO reset on Floor 2');
+  assert.equal(sim.playerUltimate, ultBeforeAdvance, 'Ultimate charge must persist across floors');
+  assert.equal(snapFloor2.dungeon?.sessionKills, killsBeforeAdvance, 'Session kills must carry across floors');
+});
+
+test('timed dodge triggers perfectDodgeCount, emits perfect_dodge VFX, and avoids double-counting', () => {
+  // 1. Pure predicate checks
+  assert.equal(isTimedDodgeInTelegraph(0, 0, null), false);
+  const expiredTg = {
+    id: 'tg_1',
+    type: 'circle' as const,
+    x: 0,
+    z: 4.8,
+    radius: 3.0,
+    elapsed: 1.0,
+    duration: 1.0,
+    damage: 100,
+    element: 'fire' as const,
+    label: 'Test',
+    interruptible: false,
+  };
+  assert.equal(isTimedDodgeInTelegraph(0, 4.8, expiredTg), false, 'Expired telegraph must not count as timed dodge');
+  const activeTg = { ...expiredTg, elapsed: 0.15 };
+  assert.equal(isTimedDodgeInTelegraph(0, 4.8, activeTg), true, 'Fast reflex dodge inside active danger zone must count');
+  assert.equal(isTimedDodgeInTelegraph(12, 4.8, activeTg), false, 'Far outside telegraph must not count');
+
+  // 2. Simulation integration: dodging without threat stays 0; dodging inside imminent telegraph increments once
+  const save = createInitialSave(1_700_000_000_000);
+  const stats = computePlayerStats(save);
+  const sim = new CombatSimulation({
+    mode: 'boss',
+    areaId: 'origin_plains',
+    bossId: 'boss_aetherion',
+    seed: 99,
+    playerStats: stats,
+    equippedSpellIds: ['fire_basic', 'water_basic', 'ice_basic', 'lightning_basic', 'earth_basic'],
+    spellMastery: save.magic.spellMastery,
+    autoEnabled: false,
+    strategy: 'reaction_first',
+  });
+
+  // Dodge with no active telegraph -> normal dash only, perfectDodgeCount remains 0
+  sim.step(0.05, { moveX: 1, moveZ: 0, dodgeJustPressed: true });
+  assert.equal(sim.getSnapshot().perfectDodgeCount, 0);
+  sim.drainVfxEvents();
+
+  // Wait for dodge cooldown to expire and inject an imminent telegraph directly on the player
+  sim.playerDodgeCooldown = 0;
+  sim.bossTelegraph = {
+    id: 'tg_test_perfect',
+    type: 'circle',
+    x: sim.playerX,
+    z: sim.playerZ,
+    radius: 4.0,
+    elapsed: 0.9,
+    duration: 1.0,
+    damage: 180,
+    element: 'fire',
+    label: 'Hỏa Bạo',
+    interruptible: false,
+  };
+  const ultBefore = sim.playerUltimate;
+  sim.step(0.05, { moveX: 0, moveZ: 0, dodgeJustPressed: true });
+  const vfxAfterDodge = sim.drainVfxEvents();
+  assert.equal(sim.getSnapshot().perfectDodgeCount, 1, 'Timed dodge inside imminent telegraph must increment perfectDodgeCount');
+  assert.equal(sim.playerUltimate, Math.min(100, ultBefore + 10), 'Timed dodge must award +10 Ultimate');
+  assert.ok(
+    vfxAfterDodge.some((ev) => ev.type === 'perfect_dodge'),
+    'Timed dodge must emit a perfect_dodge VFX event',
+  );
+
+  // Step through telegraph impact during the same invuln window -> must NOT double-count!
+  sim.step(0.08, { moveX: 0, moveZ: 0 });
+  sim.step(0.08, { moveX: 0, moveZ: 0 });
+  assert.equal(sim.getSnapshot().perfectDodgeCount, 1, 'Same dodge dash must never double-count on impact');
+});
+
+
