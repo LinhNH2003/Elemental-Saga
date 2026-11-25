@@ -1,0 +1,17 @@
+{
+  "enabledPlugins": {
+    "ecc@ecc": false,
+    "engineering-skills@claude-code-skills": false,
+    "engineering-advanced-skills@claude-code-skills": false,
+    "product-skills@claude-code-skills": false,
+    "self-improving-agent@claude-code-skills": false,
+    "animation-components@claude-design-skillstack": false,
+    "ui-ux-pro-max@ui-ux-pro-max-skill": false,
+    "claude-code-setup@claude-plugins-official": false,
+    "router@awesome-gamedev-agent-skills": true,
+    "web-engines@awesome-gamedev-agent-skills": true,
+    "disciplines@awesome-gamedev-agent-skills": true,
+    "genres@awesome-gamedev-agent-skills": true,
+    "workflows@awesome-gamedev-agent-skills": true
+  }
+}
