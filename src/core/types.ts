@@ -1,0 +1,568 @@
+export type ElementId =
+  | 'fire'
+  | 'water'
+  | 'ice'
+  | 'lightning'
+  | 'wind'
+  | 'earth'
+  | 'nature'
+  | 'light'
+  | 'dark';
+
+export type SpellTier = 'basic' | 'intermediate' | 'supreme';
+
+export type TargetingType = 'projectile' | 'aoe' | 'beam' | 'nova' | 'shield' | 'homing';
+
+export type ReactionCategory =
+  | 'Amplification'
+  | 'Control'
+  | 'DamageOverTime'
+  | 'Defense'
+  | 'Energy'
+  | 'Break'
+  | 'Chain'
+  | 'Execution';
+
+export type AutoBattleStrategy =
+  | 'max_dps'
+  | 'reaction_first'
+  | 'mana_efficient'
+  | 'survival'
+  | 'boss_break';
+
+export type AnimationQuality = 'cinematic' | 'balanced' | 'performance';
+
+export type BossArchetype = 'golem' | 'serpent' | 'prism' | 'archon' | 'monolith';
+
+export type EquipmentSlot = 'staff' | 'robe' | 'ring' | 'core';
+
+export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
+
+export type EquipmentSetId = 'elemental' | 'reaction' | 'critical' | 'mana' | 'hybrid';
+
+export type CombatMode = 'boss' | 'dungeon' | 'survival';
+
+export type DungeonDifficulty = 'normal' | 'hard' | 'nightmare';
+
+export type IdleActivityType = 'boss_farm' | 'expedition' | 'offline_dungeon';
+
+export type GameShellState = 'title' | 'playing' | 'paused' | 'gameover';
+
+export type ActiveSceneMode = 'sanctum' | 'combat' | 'lab';
+
+export type HubPanelId =
+  | 'none'
+  | 'world'
+  | 'magic'
+  | 'research'
+  | 'forge'
+  | 'inventory'
+  | 'quests'
+  | 'idle'
+  | 'settings';
+
+export interface ElementDef {
+  id: ElementId;
+  name: string;
+  enName: string;
+  identity: string;
+  colorHex: string;
+  colorInt: number;
+  emissiveHex: string;
+  auraName: string;
+  auraDuration: number; // seconds
+  materialName: string;
+  strongAgainst: ElementId[];
+  weakAgainst: ElementId[];
+}
+
+export interface SpellDef {
+  id: string;
+  name: string;
+  element: ElementId;
+  tier: SpellTier;
+  description: string;
+  manaCost: number;
+  cooldown: number; // seconds
+  castTime: number; // seconds
+  baseDamage: number;
+  projectileCount: number;
+  elementalApplication: number; // stacks applied
+  targeting: TargetingType;
+  aiPriority: number;
+  shieldAmount?: number;
+  healAmount?: number;
+  breakPower: number;
+  unlockLevel: number;
+  masteryBonusPerLevel: number; // e.g. 0.06 = +6% damage per mastery level
+}
+
+export interface ElementalAspectDef {
+  id: string;
+  element: ElementId;
+  name: string;
+  playstyle: string;
+  description: string;
+  statType:
+    | 'elementDamage'
+    | 'reactionDamage'
+    | 'critRate'
+    | 'critDamage'
+    | 'manaRegen'
+    | 'manaCostReduction'
+    | 'castSpeed'
+    | 'cdr'
+    | 'shieldPower'
+    | 'triReactionBonus'
+    | 'manaOnReaction'
+    | 'shieldOnCast';
+  value: number;
+  secondaryStatType?:
+    | 'elementDamage'
+    | 'reactionDamage'
+    | 'critRate'
+    | 'critDamage'
+    | 'manaRegen'
+    | 'castSpeed'
+    | 'cdr'
+    | 'shieldPower';
+  secondaryValue?: number;
+}
+
+export interface ReactionDef {
+  id: string;
+  name: string;
+  elements: ElementId[]; // 2 for Dual, 3 for Tri-Elemental
+  isTri: boolean;
+  categories: ReactionCategory[];
+  multiplier: number;
+  bonusFlatDamage: number;
+  dotDamageRatio?: number;
+  dotDuration?: number;
+  stunDuration?: number;
+  slowRatio?: number;
+  shieldRatio?: number;
+  manaRestore?: number;
+  ultimateGain?: number;
+  armorShredRatio?: number;
+  armorShredDuration?: number;
+  executeThreshold?: number;
+  consumesAllAuras: boolean;
+  description: string;
+  colorHex: string;
+}
+
+export interface BossPhaseDef {
+  name: string;
+  hpThreshold: number; // 1.0 -> 0.65 -> 0.30
+  damageMult: number;
+  defMult: number;
+  attackInterval: number;
+  specialMechanic?: 'lava_zones' | 'thermal_cores' | 'overload_tri' | 'poison_spores' | 'tidal_surge' | 'frost_armor' | 'chain_pylons' | 'gale_push' | 'eclipse_curse' | 'chaos_shift';
+  description: string;
+}
+
+export interface BossDef {
+  id: string;
+  name: string;
+  title: string;
+  areaId: string;
+  tier: 'guardian' | 'elite' | 'legendary';
+  archetype: BossArchetype;
+  element: ElementId;
+  recommendedLevel: number;
+  maxHp: number;
+  attack: number;
+  def: number;
+  resistances: Partial<Record<ElementId, number>>; // -0.35 weakness to +0.45 resistance
+  enrageTime: number; // seconds
+  weakReactionHint: string;
+  phases: BossPhaseDef[];
+  lore: string;
+  rewardEssence: number;
+  rewardExp: number;
+  dropMaterial: ElementId;
+}
+
+export interface AreaDef {
+  id: string;
+  index: number;
+  name: string;
+  element: ElementId | 'mixed' | 'chaos';
+  mechanic: string;
+  recommendedLevel: number;
+  bossId: string;
+  skyTopHex: string;
+  skyFogHex: string;
+  groundColorHex: string;
+  accentColorHex: string;
+  ambientElementEffect: string;
+}
+
+export interface AffixStat {
+  id: string;
+  stat:
+    | 'spellPower'
+    | 'critRate'
+    | 'critDamage'
+    | 'elementDamage'
+    | 'reactionDamage'
+    | 'maxMana'
+    | 'manaRegen'
+    | 'castSpeed'
+    | 'cdr'
+    | 'shieldPower'
+    | 'maxHp';
+  label: string;
+  value: number;
+  isPercent: boolean;
+  locked?: boolean;
+}
+
+export interface EquipmentItem {
+  uid: string;
+  name: string;
+  slot: EquipmentSlot;
+  rarity: ItemRarity;
+  itemLevel: number;
+  enhanceLevel: number;
+  setId: EquipmentSetId;
+  elementBias?: ElementId;
+  basePower: number;
+  affixes: AffixStat[];
+  engraving?: {
+    element: ElementId;
+    bonusPercent: number;
+  };
+  legendaryPassive?: string;
+}
+
+export interface RelicDef {
+  id: string;
+  name: string;
+  rarity: ItemRarity;
+  description: string;
+  bonusType:
+    | 'reaction_damage'
+    | 'mana_on_reaction'
+    | 'crit_damage'
+    | 'shield_on_cast'
+    | 'tri_element_boost'
+    | 'spell_power'
+    | 'cast_speed'
+    | 'offline_bonus';
+  baseValue: number;
+  perLevelValue: number;
+  colorHex: string;
+}
+
+export interface TalentNodeDef {
+  id: string;
+  branch: 'mage' | ElementId;
+  subBranch: string;
+  name: string;
+  description: string;
+  maxRank: number;
+  stat:
+    | 'spellPowerPct'
+    | 'critRate'
+    | 'critDamage'
+    | 'elementDamage'
+    | 'reactionDamage'
+    | 'maxMana'
+    | 'manaRegen'
+    | 'castSpeed'
+    | 'cdr'
+    | 'shieldPower';
+  valuePerRank: number;
+  elementTarget?: ElementId;
+}
+
+export interface QuestDef {
+  id: string;
+  type: 'main' | 'side' | 'daily';
+  title: string;
+  description: string;
+  targetType:
+    | 'defeat_boss'
+    | 'discover_reactions'
+    | 'enhance_item'
+    | 'trigger_reaction'
+    | 'reach_level'
+    | 'clear_dungeon'
+    | 'survival_wave'
+    | 'dismantle_item'
+    | 'equip_aspects';
+  targetId?: string;
+  targetCount: number;
+  rewardEssence: number;
+  rewardExp: number;
+  rewardShards: number;
+  rewardRelicId?: string;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  category: 'combat' | 'collection' | 'progression';
+  targetType:
+    | 'boss_kills_total'
+    | 'unique_bosses'
+    | 'discover_reactions'
+    | 'total_reactions'
+    | 'reach_level'
+    | 'survival_wave'
+    | 'relic_count'
+    | 'enhance_total';
+  targetCount: number;
+  rewardEssence: number;
+  rewardShards: number;
+}
+
+export interface SurvivalUpgradeDef {
+  id: string;
+  name: string;
+  description: string;
+  effectType: 'fire_dmg' | 'reaction_mana' | 'lightning_echo' | 'kill_shield' | 'crit_surge' | 'all_dmg' | 'cdr_boost';
+  value: number;
+  colorHex: string;
+}
+
+export interface SavedLabExperiment {
+  id: string;
+  elements: ElementId[];
+  reactionId: string | null;
+  reactionName: string;
+  createdAt: number;
+}
+
+export interface ComputedPlayerStats {
+  maxHp: number;
+  spellPower: number;
+  critRate: number; // 0.05..0.95
+  critDamage: number; // 1.5..4.0
+  elementDamage: Record<ElementId, number>; // multiplier bonus e.g. 0.25
+  reactionDamage: number; // multiplier bonus
+  triReactionBonus: number;
+  maxMana: number;
+  manaRegen: number; // per second
+  manaCostReduction: number; // 0..0.45
+  castSpeed: number; // multiplier >= 1.0
+  cdr: number; // 0..0.5
+  shieldPower: number; // multiplier >= 1.0
+  manaOnReaction: number;
+  shieldOnCast: number;
+  offlineBonus: number;
+  activeSets: { setId: EquipmentSetId; count: number; bonusText: string }[];
+}
+
+export interface SaveGame {
+  metadata: {
+    saveVersion: number;
+    createdAt: number;
+    updatedAt: number;
+    playTimeSeconds: number;
+  };
+  player: {
+    name: string;
+    level: number;
+    exp: number;
+    essence: number; // Tinh Hoa
+    holyDust: number; // Bụi Thánh Quang
+    astralShards: number; // Mảnh Tinh Thể
+    talents: Record<string, number>;
+    activeBuildIndex: number;
+    savedBuilds: {
+      name: string;
+      equippedSpells: string[];
+      strategy: AutoBattleStrategy;
+      equippedAspects?: Partial<Record<ElementId, string>>;
+    }[];
+  };
+  progression: {
+    unlockedAreas: string[];
+    defeatedBosses: Record<string, number>; // bossId -> kill count
+    clearedDungeons: Record<string, DungeonDifficulty[]>;
+    bestSurvivalWave: number;
+    completedQuests: string[];
+    claimedQuests: string[];
+    claimedAchievements: string[];
+    questProgress: Record<string, number>;
+    totalReactionsTriggered: number;
+    totalEnhances: number;
+    totalDismantles: number;
+  };
+  magic: {
+    learnedSpells: string[];
+    equippedSpells: string[]; // 5 slots
+    spellMastery: Record<string, { level: number; exp: number }>;
+    equippedAspects: Partial<Record<ElementId, string>>;
+    discoveredReactions: string[];
+    savedExperiments: SavedLabExperiment[];
+  };
+  inventory: {
+    equipped: Record<EquipmentSlot, string | null>;
+    items: EquipmentItem[];
+    relics: Record<string, number>; // relicId -> level (0 or missing = locked)
+    materials: Record<ElementId, number>;
+  };
+  idle: {
+    activity: IdleActivityType;
+    targetAreaId: string;
+    targetBossId: string;
+    lastLogoutAt: number;
+  };
+  settings: {
+    animationQuality: AnimationQuality;
+    muted: boolean;
+    sfxVolume: number; // 0..1
+    screenShake: boolean;
+    autoStrategy: AutoBattleStrategy;
+    autoBattleEnabled: boolean;
+  };
+}
+
+export interface OfflineReport {
+  elapsedSeconds: number;
+  cappedSeconds: number;
+  activity: IdleActivityType;
+  targetName: string;
+  cyclesCompleted: number;
+  essence: number;
+  exp: number;
+  holyDust: number;
+  materials: Partial<Record<ElementId, number>>;
+  droppedItems: EquipmentItem[];
+}
+
+export interface CombatLogEntry {
+  id: number;
+  time: number;
+  text: string;
+  color: string;
+  isImportant?: boolean;
+}
+
+export interface ActiveAura {
+  element: ElementId;
+  stacks: number;
+  remaining: number;
+  maxDuration: number;
+}
+
+export interface ThermalCoreEntity {
+  id: string;
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  element: ElementId;
+}
+
+export interface HazardZone {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  remaining: number;
+  maxDuration: number;
+  element: ElementId;
+  dps: number;
+  isPlayerOwned: boolean;
+}
+
+export interface BossTelegraph {
+  id: string;
+  type: 'circle' | 'ring' | 'line' | 'arena_pulse';
+  x: number;
+  z: number;
+  radius: number;
+  elapsed: number;
+  duration: number;
+  damage: number;
+  element: ElementId;
+  label: string;
+  interruptible: boolean;
+}
+
+export interface CombatVfxEvent {
+  id: number;
+  type:
+    | 'spell_cast'
+    | 'spell_hit'
+    | 'reaction'
+    | 'tri_reaction'
+    | 'boss_hit'
+    | 'player_hurt'
+    | 'player_dodge'
+    | 'channel_mana'
+    | 'phase_shift'
+    | 'core_break'
+    | 'ultimate';
+  element: ElementId;
+  elements?: ElementId[];
+  fromX?: number;
+  fromZ?: number;
+  toX?: number;
+  toZ?: number;
+  damage?: number;
+  isCrit?: boolean;
+  label?: string;
+  colorHex?: string;
+  tier?: SpellTier;
+  targeting?: TargetingType;
+}
+
+export interface CombatSnapshot {
+  mode: CombatMode;
+  areaId: string;
+  bossId: string;
+  bossName: string;
+  bossTitle: string;
+  bossElement: ElementId;
+  bossArchetype: BossArchetype;
+  bossHp: number;
+  bossMaxHp: number;
+  bossDef: number;
+  bossArmorShred: number;
+  bossPhaseIndex: number;
+  bossPhaseName: string;
+  bossPhaseCount: number;
+  bossStunned: number;
+  bossEnraged: boolean;
+  bossAuras: ActiveAura[];
+  bossTelegraph: BossTelegraph | null;
+  bossX: number;
+  bossZ: number;
+  thermalCores: ThermalCoreEntity[];
+  hazards: HazardZone[];
+  playerHp: number;
+  playerMaxHp: number;
+  playerShield: number;
+  playerMana: number;
+  playerMaxMana: number;
+  playerUltimate: number; // 0..100
+  playerX: number;
+  playerZ: number;
+  playerFacing: number;
+  playerCasting: { spellId: string; element: ElementId; progress: number; duration: number } | null;
+  playerChanneling: boolean;
+  playerDodgeCooldown: number;
+  playerInvuln: number;
+  spellCooldowns: Record<string, number>;
+  elapsedTime: number;
+  enrageRemaining: number;
+  totalDamageDealt: number;
+  damageTaken: number;
+  reactionsTriggered: number;
+  triReactionsTriggered: number;
+  autoEnabled: boolean;
+  strategy: AutoBattleStrategy;
+  wave: number;
+  dungeonDifficulty?: DungeonDifficulty;
+  pendingSurvivalUpgrades: SurvivalUpgradeDef[] | null;
+  activeSurvivalUpgrades: string[];
+  outcome: 'ongoing' | 'victory' | 'defeat';
+  combatLog: CombatLogEntry[];
+}

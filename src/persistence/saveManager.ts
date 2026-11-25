@@ -1,0 +1,320 @@
+import { STARTER_EQUIPPED_ASPECTS } from '../content/aspects';
+import { STARTER_EQUIPMENT } from '../content/equipment';
+import { STARTER_EQUIPPED_SPELLS, STARTER_LEARNED_SPELLS } from '../content/spells';
+import { SaveGame } from '../core/types';
+
+export const CURRENT_SAVE_VERSION = 3;
+const IDB_NAME = 'elemental_saga_db';
+const IDB_STORE = 'saves';
+const IDB_KEY = 'primary_save';
+const IDB_BACKUP_KEY = 'migration_backup';
+const LS_FALLBACK_KEY = 'elemental_saga_save_v2';
+
+export function createInitialSave(nowMs = Date.now()): SaveGame {
+  return {
+    metadata: {
+      saveVersion: CURRENT_SAVE_VERSION,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      playTimeSeconds: 0,
+    },
+    player: {
+      name: 'Pháp Sư Khởi Nguyên',
+      level: 5,
+      exp: 0,
+      essence: 1250,
+      holyDust: 18,
+      astralShards: 2,
+      talents: {
+        t_mage_power: 1,
+        t_mage_react: 1,
+      },
+      activeBuildIndex: 0,
+      savedBuilds: [
+        {
+          name: 'Cộng Hưởng Thủy Hỏa',
+          equippedSpells: [...STARTER_EQUIPPED_SPELLS],
+          strategy: 'reaction_first',
+          equippedAspects: { ...STARTER_EQUIPPED_ASPECTS },
+        },
+        {
+          name: 'Bùng Nổ Lôi Hỏa',
+          equippedSpells: ['fire_basic', 'fire_mid', 'lightning_basic', 'wind_basic', 'earth_basic'],
+          strategy: 'max_dps',
+          equippedAspects: { fire: 'asp_fire_detonate', lightning: 'asp_lightning_arc', wind: 'asp_wind_swirl' },
+        },
+        {
+          name: 'Phòng Ngự Băng Thổ',
+          equippedSpells: ['water_basic', 'water_mid', 'ice_basic', 'earth_basic', 'light_basic'],
+          strategy: 'survival',
+          equippedAspects: { water: 'asp_water_aegis', ice: 'asp_ice_permafrost', earth: 'asp_earth_bastion' },
+        },
+        {
+          name: 'Tiết Kiệm Linh Lực',
+          equippedSpells: ['water_basic', 'wind_basic', 'nature_basic', 'fire_basic', 'light_basic'],
+          strategy: 'mana_efficient',
+          equippedAspects: { water: 'asp_water_tide', wind: 'asp_wind_zephyr', nature: 'asp_nature_sustain' },
+        },
+        {
+          name: 'Phá Giáp Vệ Thần',
+          equippedSpells: ['earth_basic', 'ice_basic', 'lightning_basic', 'fire_mid', 'dark_basic'],
+          strategy: 'boss_break',
+          equippedAspects: { earth: 'asp_earth_shatter', ice: 'asp_ice_brittle', dark: 'asp_dark_eclipse' },
+        },
+      ],
+    },
+    progression: {
+      unlockedAreas: ['origin_plains', 'life_forest', 'inferno_abyss'],
+      defeatedBosses: {},
+      clearedDungeons: {},
+      bestSurvivalWave: 0,
+      completedQuests: [],
+      claimedQuests: [],
+      claimedAchievements: [],
+      questProgress: {},
+      totalReactionsTriggered: 0,
+      totalEnhances: 0,
+      totalDismantles: 0,
+    },
+    magic: {
+      learnedSpells: [...STARTER_LEARNED_SPELLS],
+      equippedSpells: [...STARTER_EQUIPPED_SPELLS],
+      spellMastery: Object.fromEntries(
+        STARTER_LEARNED_SPELLS.map((id) => [id, { level: 1, exp: 0 }]),
+      ),
+      equippedAspects: { ...STARTER_EQUIPPED_ASPECTS },
+      discoveredReactions: ['r_fire_water'],
+      savedExperiments: [],
+    },
+    inventory: {
+      equipped: {
+        staff: 'eq_starter_staff',
+        robe: 'eq_starter_robe',
+        ring: 'eq_starter_ring',
+        core: 'eq_starter_core',
+      },
+      items: STARTER_EQUIPMENT.map((item) => ({
+        ...item,
+        affixes: item.affixes.map((a) => ({ ...a })),
+      })),
+      relics: {
+        relic_prism_heart: 1,
+      },
+      materials: {
+        fire: 14,
+        water: 12,
+        ice: 8,
+        lightning: 10,
+        wind: 8,
+        earth: 10,
+        nature: 9,
+        light: 4,
+        dark: 4,
+      },
+    },
+    idle: {
+      activity: 'expedition',
+      targetAreaId: 'origin_plains',
+      targetBossId: 'boss_aetherion',
+      lastLogoutAt: nowMs,
+    },
+    settings: {
+      animationQuality: 'balanced',
+      muted: false,
+      sfxVolume: 0.85,
+      screenShake: true,
+      autoStrategy: 'reaction_first',
+      autoBattleEnabled: false,
+    },
+  };
+}
+
+export function validateSaveGame(data: unknown): data is SaveGame {
+  if (!data || typeof data !== 'object') return false;
+  const s = data as Partial<SaveGame>;
+  return Boolean(
+    s.metadata &&
+      typeof s.metadata.saveVersion === 'number' &&
+      s.player &&
+      typeof s.player.level === 'number' &&
+      s.magic &&
+      Array.isArray(s.magic.equippedSpells) &&
+      s.inventory &&
+      Array.isArray(s.inventory.items) &&
+      s.progression &&
+      Array.isArray(s.progression.unlockedAreas),
+  );
+}
+
+export function migrateSaveGame(raw: SaveGame): SaveGame {
+  const base = createInitialSave(raw.metadata?.createdAt ?? Date.now());
+  const existingBuilds = raw.player?.savedBuilds ?? [];
+  const mergedBuilds =
+    existingBuilds.length >= 5
+      ? existingBuilds
+      : [...existingBuilds, ...base.player.savedBuilds.slice(existingBuilds.length)];
+
+  // Migrate legacy combined eclipse_sanctum unlock to split light_sanctuary + dark_realm
+  const migratedAreas = (raw.progression?.unlockedAreas ?? base.progression.unlockedAreas).flatMap(
+    (id) => (id === 'eclipse_sanctum' ? ['light_sanctuary', 'dark_realm'] : [id]),
+  );
+
+  return {
+    ...base,
+    ...raw,
+    metadata: {
+      ...base.metadata,
+      ...raw.metadata,
+      saveVersion: CURRENT_SAVE_VERSION,
+      updatedAt: Date.now(),
+    },
+    player: {
+      ...base.player,
+      ...raw.player,
+      savedBuilds: mergedBuilds,
+    },
+    progression: {
+      ...base.progression,
+      ...raw.progression,
+      unlockedAreas: Array.from(new Set(migratedAreas)),
+      claimedAchievements: raw.progression?.claimedAchievements ?? [],
+      totalDismantles: raw.progression?.totalDismantles ?? 0,
+    },
+    magic: {
+      ...base.magic,
+      ...raw.magic,
+      equippedAspects: raw.magic?.equippedAspects ?? base.magic.equippedAspects,
+      savedExperiments: raw.magic?.savedExperiments ?? [],
+    },
+    inventory: {
+      ...base.inventory,
+      ...raw.inventory,
+      materials: { ...base.inventory.materials, ...(raw.inventory?.materials ?? {}) },
+    },
+    idle: { ...base.idle, ...raw.idle },
+    settings: {
+      ...base.settings,
+      ...raw.settings,
+      sfxVolume: raw.settings?.sfxVolume ?? 0.85,
+      screenShake: raw.settings?.screenShake ?? true,
+    },
+  };
+}
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGet<T>(key: string): Promise<T | null> {
+  const db = await openDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSet(key: string, value: unknown): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function loadSaveGame(): Promise<{ save: SaveGame; isExisting: boolean }> {
+  let raw: unknown = await idbGet<SaveGame>(IDB_KEY);
+  if (!raw && typeof localStorage !== 'undefined') {
+    try {
+      const str = localStorage.getItem(LS_FALLBACK_KEY);
+      if (str) raw = JSON.parse(str);
+    } catch {
+      raw = null;
+    }
+  }
+
+  if (validateSaveGame(raw)) {
+    if (raw.metadata.saveVersion < CURRENT_SAVE_VERSION) {
+      await idbSet(IDB_BACKUP_KEY, raw);
+      const migrated = migrateSaveGame(raw);
+      await persistSaveGame(migrated);
+      return { save: migrated, isExisting: true };
+    }
+    return { save: migrateSaveGame(raw), isExisting: true };
+  }
+
+  const fresh = createInitialSave();
+  return { save: fresh, isExisting: false };
+}
+
+export async function persistSaveGame(save: SaveGame): Promise<void> {
+  const stamped: SaveGame = {
+    ...save,
+    metadata: {
+      ...save.metadata,
+      updatedAt: Date.now(),
+    },
+    idle: {
+      ...save.idle,
+      lastLogoutAt: Date.now(),
+    },
+  };
+  await idbSet(IDB_KEY, stamped);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(stamped));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+}
+
+export function exportSaveToJson(save: SaveGame): string {
+  return JSON.stringify(save, null, 2);
+}
+
+export function parseImportedSave(jsonText: string): { save: SaveGame | null; error?: string } {
+  try {
+    const parsed = JSON.parse(jsonText);
+    if (!validateSaveGame(parsed)) {
+      return { save: null, error: 'Tệp lưu không đúng cấu trúc Elemental Saga.' };
+    }
+    return { save: migrateSaveGame(parsed) };
+  } catch {
+    return { save: null, error: 'Định dạng JSON không hợp lệ.' };
+  }
+}
+
+export async function resetSaveGame(): Promise<SaveGame> {
+  const fresh = createInitialSave();
+  await persistSaveGame(fresh);
+  return fresh;
+}

@@ -1,0 +1,1325 @@
+# **GAME DESIGN DOCUMENT 2.0**
+
+ELEMENTAL SAGA · Hybrid Idle Action RPG · Offline Single-player
+
+Định hướng thiết kế đã chốt
+
+Dựa trên các lựa chọn của bạn, mình sẽ định hình game theo hướng:
+
+**Một game RPG phép thuật 3D phong cách Stylized Fantasy, có Thánh Điện làm trung tâm, chín khu vực nguyên tố để khám phá, chiến đấu kết hợp Auto và Manual, hệ thống phát triển nhân vật sâu, cùng tiến trình Idle dành cho người chơi thích tối ưu và thu thập.**
+
+Có một quyết định thiết kế quan trọng mình muốn chốt ngay:
+
+Game sẽ không cố gắng trở thành một Open World thu nhỏ. Thay vào đó, chúng ta xây dựng một Hub World có tính tương tác cao, kết hợp các khu vực chiến đấu độc lập. Cách này giúp tập trung nguồn lực vào chất lượng Boss, hoạt ảnh phép thuật và chiều sâu gameplay.
+
+[Reset Rumble - Instant game by Jabali AI](https://images.openai.com/static-rsc-4/rkIGVLGTCSlW3UjuLQmtZotfncCEzGLifAIy1fBrQaqYSB_ObqUTt-7mP0KL64SmueAcWHqgoOqiCAA6PS_vspxxKaTEc3Lo5gBgB9qvBkgIuRb-EDBCEONZQG5UamF8bErmKkfK5pssKwBIUCBjrsyBW1zctFrYxn7kj9fsLJM?purpose=inline)
+
+[Nine Parchments on Steam](https://images.openai.com/static-rsc-4/3fw5XkxL88HIXnOTNeIoavWxD2GNTokY-2c-oqfYzhv22RxnRUMQL-l33XvX1PsTgnGXD30TX0A-M7Ebyyx9m4OpHbgSVNZsMWrQ0PsivliKHGYRe5iIrzqlrXIyALRQsRBRPFa7MIG5J6so3kFUiACxuqZYR3bKJoy6THLt7cA?purpose=inline)
+
+[Sky Stitchers - Idle RPG by Jabali AI](https://images.openai.com/static-rsc-4/8Pri0wbzeXwMT7gE6dqY3GxsNL6p_fGAzbwZBoiRovvF8JinF9sOYG9YCf1OzIqrDwirjZqA8OTAMAEOp2ZgCuuQXE76The_UzwzCGNR9LvH2EXCEVkHXiqXppmut_xMViVPuGRuoKg2g1arq-__W86BMdAOjldWUlqvoBFaN2c?purpose=inline)
+
+18
+
+# **ELEMENTAL SAGA**
+
+Explore · Experiment · Evolve
+
+# **1. GAME OVERVIEW**
+
+## **1.1. Thông tin tổng quan**
+
+| Thuộc tính       | Thiết kế                    |
+| ---------------- | --------------------------- |
+| Thể loại         | Hybrid Idle Action RPG      |
+| Góc nhìn         | 3D Third-person / Isometric |
+| Đồ họa           | Stylized 3D Fantasy         |
+| Chế độ           | Single-player               |
+| Nền tảng         | Web Browser                 |
+| Lưu trữ          | Offline, Local Save         |
+| Thế giới         | Hub-based World             |
+| Chiến đấu        | Auto + Manual               |
+| Thời lượng chính | 20–50 giờ                   |
+| Endgame          | Endless Progression         |
+
+## **1.2. Đối tượng người chơi**
+
+Game hướng đến ba nhóm:
+
+- Người thích Idle RPG: Muốn thu thập tài nguyên, tối ưu tiến trình và phát triển nhân vật.
+- Người thích Action RPG: Muốn chủ động thi triển phép, kết hợp nguyên tố và đánh Boss.
+- Người thích Collection RPG: Muốn hoàn thành bộ sưu tập phép, trang bị, phản ứng và cổ vật.
+
+## **1.3. Những nguyên tắc thiết kế**
+
+1. Không có hệ thống nào chỉ tồn tại để tăng độ phức tạp.
+2. Mỗi nguyên tố phải có bản sắc chiến đấu.
+3. Mỗi Boss phải có ít nhất một cơ chế riêng.
+4. Người chơi phải có nhiều cách xây dựng nhân vật.
+5. Auto phải hữu ích, Manual phải có giá trị.
+6. Nội dung cũ vẫn phải có giá trị khi người chơi tiến đến Endgame.
+7. Có thể chơi ngắn mỗi ngày nhưng vẫn có mục tiêu dài hạn.
+8. Toàn bộ tiến trình chính phải chơi được offline.
+
+# **2. WORLD DESIGN – THIẾT KẾ THẾ GIỚI**
+
+## **2.1. Thánh Điện Khởi Nguyên – Central Hub**
+
+[Aniimo Crossplay and Account Linking Guide · AniimoVerse](https://images.openai.com/static-rsc-4/vUwMGne70gGEA25JPzdmkFr0mnSr-9xhVa9tDrmEzZrOs-tzKtSdqKtsOvMCHsDVpt1xI5_iHBOGtXGewEWyTL7JCg7GGl70UU5jfMsiuvG3A38DbYKKIKC-LoKoUPaPXU2bW13JSZWs2vx1rvq5CdQfFspKjOsnP0lvsxrzycQ?purpose=inline)
+
+[aniimoverse.com](https://www.aniimoverse.com/guides/accounts-servers-crossplay?utm_source=chatgpt.com)
+
+Đây là nơi người chơi dành phần lớn thời gian ngoài chiến đấu.
+
+Thánh Điện không đơn thuần là một menu 3D. Các công trình trong Hub phải đại diện cho những hệ thống gameplay.
+
+## **2.2. Các công trình trong Hub**
+
+[The Best 25 Stable Diffusion Prompts for 3D](https://images.openai.com/static-rsc-4/4fNgtNz57nZ2u7uiOh7L5B7jjHc6TCHmQyQ4gbpE7608dMKqwC_ASpaAIR8_yjYkO_oDBR_5sS0XJMzGXmciB07TxdoKYCD9bWBfJ3UET7uTuGQlozeE2JUFMbH0rUshJ7yfwzhfyaOpfS8MUzPW3Hs3-BnxOaDE-URwfJoklPU?purpose=inline)
+
+**1. Thư Viện Pháp Thuật**
+
+Quản lý 27 phép, thông thạo phép thuật, thiên phú và các biến thể phép.
+
+[Wizard Labs - World Class AI Consulting](https://images.openai.com/static-rsc-4/vnZA-VTpfz0-wOanPpkWo-4lZZuOzGs8iWfVUhKMTs9Dq5xGwRrNolXG5i5SDF-22nwjT1A3HFpaSz0QOOrr-gljucT05KQAhJxX2xLhk7O5_oFguDAC_SUFcL03hE9cJ8FjwZ6OY27EmbSdbZpkQf-74OolLS4kX4GvzsXihHA?purpose=inline)
+
+**2. Viện Nghiên Cứu Nguyên Tố**
+
+Sổ phản ứng, thử nghiệm nguyên tố, khám phá bản chất và Song Pháp Va Chạm.
+
+[The Forge (Roblox): полный гайд по рудам и локациям - где добывать и как ковать топовую экипировку | Гайды и прохождения | Infernal Duck](https://images.openai.com/static-rsc-4/SPm6X7o3vTi-dPNX38qp1hNlZ8lJmgHF6LwzYbors5N8HhiYO_xcbYvBy5bLdhNHThq0JK_Ra8QFIW9eyCY7EwfFk7X9NRC0X45pqDEJuLVwLMkAwYyK5q2Ygp2hqkbcZab6GaW3TXW9wN-zB9hxEwKrNQWp7FO-YgM27JFad5c?purpose=inline)
+
+**3. Lò Rèn Huyền Thuật**
+
+Cường hóa, tẩy luyện, khắc ấn, thăng phẩm chất và chế tạo trang bị.
+
+[Magical forging ingots by WisestProjectStudio on DeviantArt](https://images.openai.com/static-rsc-4/FE9tpRXXTnwM2IAhqmhCaijWlnjLFfaAR48TIaTLoG0JHtqkzFe_jhd7S4yXO4gXN6nEOxGIwUKLS_YUeCEGlEII37I6YkwSo5QgESCU2vdKRMJZ397UhoXCVEofMWTVp5TeSE9KKJCuFrxrLeEtoJdgmoHJMrfkc8chuh7NAwA?purpose=inline)
+
+**4. Điện Thờ Cổ Vật**
+
+Quản lý Cổ Vật, nâng cấp và kích hoạt các nội tại đặc biệt.
+
+[Guild Master Tycoon — Build Your Legend](https://images.openai.com/static-rsc-4/NApb-Mh7aMmsBpUQd54nSGc-ikYKFhGgeiJ93GzxkJDzSMOGKC57bMKdawoZAhAQinruRw-EfgbA96dWsWaJNhSL0yIWz-HW7X7Ca5JtOtzl_dzIzjaZJTCfdzfwyEj7PkllDMXPz0mYOujnOC60OcTKd0-ifrarYCw6ffOaXLg?purpose=inline)
+
+**5. Bảng Nhiệm Vụ**
+
+Nhiệm vụ chính, phụ, ngày và thành tựu.
+
+[3840x2160 Hytale Reborn Cursebreaker 4K ,HD 4k Wallpapers,Images,Backgrounds,Photos and Pictures](https://images.openai.com/static-rsc-4/LpWDs2AhfM9WZt3lXClnGvgXDpEVni26GsN8IUXI005n9IJ6uxW4irDdESfdVGuAvEpANiGSVT8bdRtGc7cq4vQ2lIE93RNmAsO3h3Syz-AsxWktrk3uZqNnLLejMA4mIGzWnrHayOBqTmF9hydHp9BEsFC_3-qWmqtv0RAc8so?purpose=inline)
+
+**6. Cổng Thám Hiểm**
+
+Chọn khu vực, Dungeon, Boss, chế độ sinh tồn và nhiệm vụ Idle.
+
+Ngoài ra, Hub có:
+
+- Khu vực nghỉ ngơi.
+- Bục trưng bày Boss đã đánh bại.
+- Tủ trưng bày trang bị hiếm.
+- NPC hướng dẫn và nhân vật phụ.
+- Khu vực thay đổi ngoại hình nhân vật.
+
+**Lưu ý:** Không nhất thiết mọi chức năng đều phải có một công trình riêng biệt ngay từ đầu. Có thể mở khóa dần và kết hợp các công trình để tránh Hub quá rộng.
+
+## **2.3. World Map – Bản đồ thế giới**
+
+[The M-Quest - an RPG-gamified educational experience  | Devpost](https://images.openai.com/static-rsc-4/YbvFvN1hyCzo08sSQrrfqdPQLfuHdEp4QTRz49AwtYDtOPFucAQmAEflRGUIN6CJ8v_xaVC4jVLmcTIHioRbVaIdKek9iAohGALi_Bq0N4se6NBjWHSmDwfT7fHgPzyCwzxtePIBjpwcVnVTmdk28YFrR7WQdu8FW7PMKoKAS-w?purpose=inline)
+
+[devpost.com](https://devpost.com/software/the-m-quest-an-rpg-gamified-educational-experience?utm_source=chatgpt.com)
+
+Người chơi đi đến các khu vực thông qua cổng dịch chuyển.
+
+Mỗi khu vực là một bản đồ chiến đấu độc lập, có thể bao gồm:
+
+- Một hoặc nhiều đấu trường.
+- Điểm xuất hiện quái vật.
+- Boss Arena.
+- Vật thể môi trường có thể tương tác.
+- Các địa điểm bí mật.
+
+Định hướng ban đầu là 8 chương, nhưng mình muốn điều chỉnh thành 9 khu vực nguyên tố tương ứng 9 hệ, với một khu vực Hỗn Nguyên mở khóa sau khi hoàn thành cốt truyện chính.
+
+| Khu vực               | Nguyên tố chủ đạo | Cơ chế môi trường        |
+| --------------------- | ----------------- | ------------------------ |
+| Đồng Bằng Khởi Nguyên | Hỗn hợp           | Hướng dẫn phản ứng       |
+| Rừng Sinh Mệnh        | Thảo              | Độc và hồi phục          |
+| Hỏa Ngục              | Hỏa               | Nhiệt lượng, dung nham   |
+| Thủy Cung             | Thủy              | Dòng chảy, vùng hồi phục |
+| Băng Vực              | Băng              | Đóng băng, phá giáp      |
+| Lôi Đình              | Lôi               | Tích điện, tốc độ        |
+| Phong Thiên Đảo       | Phong             | Luồng gió, đẩy lùi       |
+| Thánh Điện Quang Ám   | Quang, Ám         | Thanh tẩy và nguyền rủa  |
+| Vực Thẳm Hỗn Nguyên   | Cả 9              | Biến đổi nguyên tố       |
+
+Mỗi khu vực cần có màu sắc, âm thanh và hình dạng kiến trúc riêng.
+
+# **3. CORE GAMEPLAY – GAME FLOW**
+
+## **3.1. Game Flow tổng thể**
+
+**Central Hub**
+
+Quản lý nhân vật và chuẩn bị
+
+**World Map / Quest**
+
+Chọn nhiệm vụ và khu vực
+
+**Combat / Dungeon / Boss**
+
+Chiến đấu và khám phá
+
+**Rewards & Loot**
+
+Nhận EXP, tài nguyên và trang bị
+
+**Character Development**
+
+Nâng cấp, học phép và xây dựng Build
+
+**Unlock New Content**
+
+Mở khu vực, Boss và thử thách mới
+
+## **3.2. Một phiên chơi thông thường**
+
+Một phiên chơi khoảng 10–20 phút có thể gồm:
+
+1. Nhận phần thưởng Idle.
+2. Kiểm tra trang bị và thay đổi Build.
+3. Hoàn thành một nhiệm vụ.
+4. Chiến đấu với một nhóm quái hoặc Boss.
+5. Nhận thưởng.
+6. Nghiên cứu phép thuật hoặc chế tạo.
+7. Thiết lập hoạt động thám hiểm trước khi thoát game.
+
+Người chơi cũng có thể vào game chỉ để thử nghiệm phép thuật trong vài phút mà không cần thực hiện nhiệm vụ.
+
+# **4. COMBAT SYSTEM – HỆ THỐNG CHIẾN ĐẤU**
+
+Đây sẽ là hệ thống quan trọng nhất của game, đồng thời là nơi tận dụng nhiều nhất những gì bạn đã xây dựng trong phiên bản đầu tiên.
+
+## **4.1. Cấu trúc đấu trường**
+
+[Indie Game Lover: Bound By Blades](https://images.openai.com/static-rsc-4/BRKV4bMMyh0RGkU0_1ge4qduwv04d2oONJSvnaZawSHOkXb3LPmAtc5YuQFSV7UBlQ-y9TlkgtiIG-pt1RFUUYSMF-9ZEaoSa2EET4tKYGXzAKEXCyPuFu2Ldwk9G0r_PLjkszJ_PbR_ZhNdX-phDXZdTH5TsDNMz8r2fSYpAdA?purpose=inline)
+
+[indiegamelover.com](https://www.indiegamelover.com/indie-game-action-rpg-adventure-bound-by-blades?utm_source=chatgpt.com)
+
+Mỗi đấu trường có:
+
+- Nhân vật Pháp Sư.
+- Một Boss chính hoặc nhiều quái vật.
+- Thanh HP và trạng thái Boss.
+- Thanh Mana.
+- Thanh Ultimate Energy.
+- 5 ô phép.
+- Thanh phản ứng nguyên tố.
+- Các hiệu ứng môi trường.
+- Khu vực dư chấn sau khi phép va chạm.
+
+Camera mặc định ở góc nhìn thứ ba hơi chếch, cho phép quan sát cả nhân vật, Boss và hiệu ứng chiến đấu.
+
+## **4.2. Hai chế độ chiến đấu**
+
+**Manual Combat**
+
+Chiến đấu chủ động
+
+- Người chơi tự chọn phép.
+- Có thể né tránh và ngắt kỹ năng Boss.
+- Tự quyết định thứ tự kết hợp nguyên tố.
+- Có thể sử dụng kỹ năng tối thượng.
+- Được thưởng thêm khi xử lý cơ chế chính xác.
+
+  **Auto Combat**
+
+  Chiến đấu tự động
+- AI lựa chọn phép dựa trên cấu hình.
+- Tự động sử dụng phép khi đủ Mana.
+- Ưu tiên kích hoạt phản ứng.
+- Tự động sử dụng Ultimate khi đạt điều kiện.
+- Có thể lựa chọn chiến thuật ưu tiên.
+
+### **Auto Battle Strategy**
+
+Thay vì để AI sử dụng phép theo một thứ tự cố định, hãy cho người chơi cấu hình chiến thuật.
+
+Ví dụ:
+
+| Chiến thuật    | Hành vi                        |
+| -------------- | ------------------------------ |
+| Max DPS        | Ưu tiên phép có DPS cao        |
+| Reaction First | Ưu tiên tạo phản ứng           |
+| Mana Efficient | Ưu tiên tiết kiệm Mana         |
+| Survival       | Ưu tiên phòng thủ và hồi phục  |
+| Boss Break     | Ưu tiên phá giáp và ngắt chiêu |
+
+Đây là một điểm quan trọng vì người chơi có thể tối ưu Auto Build mà không phải liên tục thao tác.
+
+## **4.3. Thiết kế lại Boss AI**
+
+Boss không chỉ có HP, mà phải có một bộ máy hành vi.
+
+Mỗi Boss nên được cấu thành từ:
+
+- Archetype: Loại hình Boss.
+- Phase: Giai đoạn chiến đấu.
+- Skill Pattern: Chuỗi hành động.
+- Elemental Affinity: Kháng và điểm yếu.
+- Status System: Các trạng thái có thể bị tác động.
+- Enrage: Trạng thái cuồng nộ.
+
+Ví dụ thiết kế Boss:
+
+["Volcanic Titan" - Download free 3D models generated with Meshy AI by @visualbruno](https://images.openai.com/static-rsc-4/68iUABb8pITme4JED7OE0quwYjZjot6C5YwbDvQAyXsCDyzD4cWv2lZXBFkJ3fhJsSacTXGYAPMO_aIZE82IuE_ZDBWjFjKC95uow3uhPWP_GHkF0wSItBoSjHj8Bj3kkxSXso7mov3VtH0W-2L_tGq8I5UGG3E9MZVLVOF8A9g?purpose=inline)
+
+**IGNIS – Hỏa Ngục Thủ Hộ**
+
+Boss chương III
+
+Boss thiên về sát thương diện rộng và tích nhiệt.
+
+**Phase 1 – Awakening**
+
+- Đánh thường bằng nắm đấm dung nham.
+- Tích tụ nhiệt lượng.
+- Tạo vùng lửa trên mặt sân.
+
+**Phase 2 – Eruption**
+
+- Phun dung nham diện rộng.
+- Tạo ba lõi nhiệt trên sân.
+- Người chơi có thể phá lõi bằng phản ứng phù hợp.
+
+**Phase 3 – Overload**
+
+- Boss tự mất phòng thủ.
+- Sát thương tăng cao.
+- Có cơ hội kết thúc Boss bằng phản ứng Tam Nguyên Tố.
+
+Thông số và điều kiện chuyển Phase sẽ được thiết kế riêng cho từng Boss.
+
+### **Quy tắc thiết kế Boss**
+
+Mỗi Boss cần có:
+
+1. Một đòn đánh cơ bản.
+2. Một kỹ năng đặc biệt.
+3. Một kỹ năng diện rộng.
+4. Một cơ chế có thể phá giải.
+5. Ít nhất hai giai đoạn chiến đấu.
+6. Một trạng thái đặc biệt khi bị kích hoạt phản ứng đúng.
+
+Không nhất thiết Boss nào cũng phải có năm kỹ năng riêng biệt. Có thể tái sử dụng các hành vi nền nhưng phải tạo ra cách đối phó khác nhau.
+
+## **4.4. Damage System – Công thức sát thương**
+
+Cần thiết kế một công thức thống nhất để không xảy ra tình trạng chỉ số tăng mất kiểm soát.
+
+Một công thức khái niệm:
+
+\\[ D = B \times M_s \times M_e \times M_r \times M_c \\]
+
+Trong đó:
+
+- \\(B\\): Sát thương cơ bản.
+- \\(M_s\\): Hệ số sức mạnh phép.
+- \\(M_e\\): Hệ số tương tác nguyên tố.
+- \\(M_r\\): Hệ số phản ứng.
+- \\(M_c\\): Hệ số chí mạng và các modifier.
+
+Sau đó áp dụng phòng thủ và kháng của Boss:
+
+\\[ D\_{\text{final}} = D \times \frac{100}{100 + DEF} \times (1-RES) \\]
+
+Đây là công thức khởi điểm để cân bằng, không phải công thức cuối cùng. Các loại sát thương đặc biệt như DoT, phản đòn và sát thương chuẩn cần có quy tắc riêng.
+
+Quan trọng là mọi hệ thống đều phải đi qua một Damage Resolver chung, tránh việc mỗi phép tự tính sát thương theo một cách khác nhau.
+
+# **5. ELEMENTAL SYSTEM – HỆ THỐNG NGUYÊN TỐ**
+
+## **5.1. Chín nguyên tố**
+
+**Hỏa**
+
+Đỏ
+
+Thiêu đốt
+
+**Thủy**
+
+Xanh dương
+
+Hồi phục
+
+**Băng**
+
+Xanh băng
+
+Khống chế
+
+**Lôi**
+
+Tím
+
+Liên kích
+
+**Phong**
+
+Lục nhạt
+
+Cơ động
+
+**Thổ**
+
+Nâu vàng
+
+Phòng thủ
+
+**Thảo**
+
+Xanh lá
+
+Độc và ký sinh
+
+**Quang**
+
+Vàng
+
+Thanh tẩy
+
+**Ám**
+
+Tím đen
+
+Nguyền rủa
+
+## **5.2. Thiết kế phản ứng**
+
+Mình đề xuất hệ thống phản ứng được chia theo chức năng:
+
+| Nhóm             | Kết quả                      |
+| ---------------- | ---------------------------- |
+| Amplification    | Khuếch đại sát thương        |
+| Control          | Đóng băng, làm chậm, đẩy lùi |
+| Damage Over Time | Thiêu đốt, độc, ăn mòn       |
+| Defense          | Hộ thuẫn, giảm sát thương    |
+| Energy           | Hồi Mana, tạo Ultimate       |
+| Break            | Phá giáp, phá trạng thái     |
+| Chain            | Lan truyền hiệu ứng          |
+| Execution        | Kết liễu khi Boss yếu        |
+
+Một phản ứng có thể thuộc nhiều nhóm.
+
+### **Cơ chế tích ấn**
+
+Mình muốn sửa một điểm trong thiết kế cũ: Không nên để mọi phản ứng đều phụ thuộc vào một hàng đợi hai ấn giống nhau.
+
+Thay vào đó, dùng hệ thống Elemental Status:
+
+- Mỗi lần phép trúng Boss có thể tạo hoặc cộng dồn một ấn.
+- Một số nguyên tố tạo trạng thái kéo dài.
+- Một số nguyên tố chỉ tạo ấn trong thời gian ngắn.
+- Khi đủ điều kiện, phản ứng được kích hoạt.
+- Một số phản ứng tiêu thụ toàn bộ ấn, một số chỉ tiêu thụ một phần.
+
+Đối với Tam Nguyên Tố, có thể sử dụng cơ chế ba thành phần:
+
+\\[ E_A + E_B + E_C \rightarrow R\_{ABC} \\]
+
+Để tránh người chơi chỉ spam phép, cần có giới hạn về thời gian kích hoạt và tài nguyên tiêu thụ.
+
+### **Phản ứng Tam Nguyên Tố**
+
+Đây nên là một trong những điểm nhấn của game.
+
+Khi kích hoạt, sân đấu có thể xuất hiện:
+
+- Pháp trận ba màu.
+- Ba luồng năng lượng hội tụ.
+- Hiệu ứng biến đổi môi trường.
+- Một đợt nổ lớn.
+- Dư chấn nguyên tố đặc biệt.
+
+Phần thưởng nên mạnh nhưng không đến mức phản ứng đôi trở nên vô dụng.
+
+## **5.3. Elemental Laboratory**
+
+[Metaphysical Powers in Ascended | Arcane Magic, Psionics, and Divine Aspects — Ascended - the BBERPG, "Fantasy Roleplaying Game Features"](https://images.openai.com/static-rsc-4/8JwX-9q47wWMaOQmMEftSpqTdKN81KuaZLitkeXd3Ms6L_2hMFMlJci1bMZG78_u6VJVWm_pTzgH8CpL232w-s7dK1uGPYceMYkqGc0EJfP9bLbNuXx8GO2-IiJSZDgVHIDGjLSbsai1ebkd5U5id0bBpYwyiHeOYvGunlhEmW8?purpose=inline)
+
+[ascended-entertainment.com](https://www.ascended-entertainment.com/metaphysical?utm_source=chatgpt.com)
+
+Giữ lại chế độ Song Pháp Va Chạm và phát triển thành phòng thí nghiệm.
+
+Người chơi có thể:
+
+1. Chọn nguyên tố thứ nhất.
+2. Chọn nguyên tố thứ hai.
+3. Điều chỉnh cấp độ phép.
+4. Chọn vị trí va chạm.
+5. Quan sát phản ứng.
+6. Đọc giải thích cơ chế.
+7. Lưu lại thí nghiệm yêu thích.
+
+Đặc biệt, nên có chế độ xem lại phản ứng để người chơi có thể quan sát hoạt ảnh 3D ở tốc độ chậm.
+
+# **6. CHARACTER PROGRESSION – PHÁT TRIỂN NHÂN VẬT**
+
+## **6.1. Các chỉ số nhân vật**
+
+Mình đề xuất chia thành bốn nhóm.
+
+| Nhóm      | Chỉ số                                 |
+| --------- | -------------------------------------- |
+| Offense   | Pháp Lực, Crit Rate, Crit Damage       |
+| Elemental | Element Damage, Reaction Damage        |
+| Resource  | Max Mana, Mana Regeneration, Mana Cost |
+| Utility   | Cast Speed, Cooldown Reduction, Shield |
+
+Không nên tạo quá nhiều chỉ số trùng chức năng.
+
+## **6.2. Level và EXP**
+
+Đề xuất Level nhân vật tối đa 100 trong giai đoạn đầu.
+
+| Mốc    | Mở khóa                  |
+| ------ | ------------------------ |
+| 1–10   | Cơ chế cơ bản            |
+| 11–20  | Thiên phú và Dungeon     |
+| 21–40  | Spell Mastery            |
+| 41–60  | Cổ vật và Build nâng cao |
+| 61–80  | Nội dung cấp cao         |
+| 81–100 | Endgame                  |
+
+Cần phân biệt:
+
+- Character Level: Mức độ phát triển tổng thể.
+- Spell Mastery: Độ thông thạo từng phép.
+- Equipment Level: Sức mạnh cơ bản của trang bị.
+- Research Progress: Mức độ khám phá nguyên tố.
+
+Không nên cho phép một trong các hệ thống này thay thế hoàn toàn những hệ thống còn lại.
+
+## **6.3. Hệ thống Talent**
+
+Cây thiên phú gồm:
+
+- 9 cây nguyên tố.
+- Một cây thiên phú tổng thể của Pháp Sư.
+- Một số nút thiên phú đặc biệt mở khóa thông qua Boss và nhiệm vụ.
+
+Ví dụ cây Hỏa:
+
+[Echoes Of Spellcraft on Steam](https://images.openai.com/static-rsc-4/PWRhmu33mL3RpU-oe2sqkv0eWDet3avnJdXuJJR7xiE3_iqwvHU882Z1xVfn98BzThSmYW7cZ9lRxPReLG1tz-m6RWcNjp9pDeHRvosw97Ht9FVP8aJnrb_58jNqWgaEjyGRkwpz1XzQiJp1aosBGwE0bbQEKmAbVuFmjoWaOLk?purpose=inline)
+
+[store.steampowered.com](https://store.steampowered.com/app/3152290/Echoes_Of_Spellcraft/?utm_source=chatgpt.com)
+
+Các nhánh:
+
+1. Burning: Thiêu đốt.
+2. Destruction: Bùng nổ.
+3. Mastery: Tối ưu Mana và tốc độ thi triển.
+
+Đề xuất giới hạn điểm thiên phú để người chơi phải lựa chọn, thay vì mở tất cả cùng lúc.
+
+# **7. SPELL SYSTEM – HỆ THỐNG PHÉP THUẬT**
+
+## **7.1. Cấu trúc 27 phép**
+
+Mỗi nguyên tố có ba phép chính:
+
+| Cấp        | Vai trò                                   |
+| ---------- | ----------------------------------------- |
+| Sơ Cấp     | Phép cơ bản, dễ sử dụng                   |
+| Trung Cấp  | Cơ chế chiến đấu nâng cao                 |
+| Thượng Cấp | Phép mạnh, Ultimate hoặc kỹ năng đặc biệt |
+
+Mỗi phép cần định nghĩa:
+
+- ID.
+- Element.
+- Tier.
+- Mana Cost.
+- Cooldown.
+- Cast Time.
+- Damage.
+- Projectile Count.
+- Elemental Application.
+- Targeting Type.
+- VFX Profile.
+- Mastery Upgrade.
+- AI Priority.
+
+## **7.2. Bốn giai đoạn hoạt ảnh**
+
+Giữ lại hoàn toàn bốn giai đoạn của bạn:
+
+[Wizard - 3D model by Jack M (@Jack_Miles) \[9bdfd4a\] - Sketchfab](https://images.openai.com/static-rsc-4/cm0K1c5nZ3s28SRQZv0LCzi8GrHzfD2hD3vuxcdgksGHiS7sTtETouhUivSnr-f0Tw5bDllIIC6h1XyJC-GArOOejZvESjbb8kd-wzDmMO_Ze9JLlfP6Twoo-nTLpOnzVIMOXALAjKXP4P4lFuTi56m-jfKDPgCa9r7pbTCO2Q4?purpose=inline)
+
+**1. Vẽ vòng phép**
+
+[The Art of Counterspelling: Dispel Magic 5e  – Mystery Dice Goblin | The UK's DND Dice & Accessories Specialist](https://images.openai.com/static-rsc-4/O39ufcIlGHil7jeY2fl3yc5-w0nwK6Q_LpHfIsLZtOAbKWUxSOB-MFNHinktAEbA8uBJ-FkRk2g5RUdhcN2GS626KYFron2jLi-apFeDFa2d4-VrUCmDPhE3amnoAA6BY05GMB7QwlAAdlRVlBZXkJcXxxIiZ--UD0IDn1TMpNA?purpose=inline)
+
+**2. Hội tụ hạt**
+
+[’Spellbreak’ review: A flame-throwing, air-bending battle royale for ‘Avatar’ fans - The Washington Post](https://images.openai.com/static-rsc-4/zuE3jCFnEshGJvd1PxRy64QWmoDzZlEhb0k7jqFlMvf9aMj7ex7FVXQG0wdm1Onf-7yEkgFKNlZCGQJuOPiZcV-AOKgjzfiCXtVXz7zrc--ygOx87wBTiXZ5aDrY_9nR8000INkUpd_-hkHIsj80k9LtuTXLDJdJG54zpNCDHoo?purpose=inline)
+
+**3. Phóng phép**
+
+[Stylized Ground Impact Texture Pack by RVFX](https://images.openai.com/static-rsc-4/CYjDXtY2AUM7khzeh0Hyw1OflVH-_pY888-kjfoIWcY-KL6Lg145dD8BaI7yBkVuk6af9Kov48uOZ5U01WKKbAk8XlnFgp7pwbCn0B0GGti2soM7bod5vbstmv1nkA9xYhWuF1JEBpxZq2kWLmz3NaR2lehC-pX1yPPCTMuhoxI?purpose=inline)
+
+**4. Dư chấn**
+
+Bổ sung một tính năng mới: **Animation Quality Scaling**.
+
+Người chơi có thể chọn:
+
+- Cinematic: Hiệu ứng đầy đủ.
+- Balanced: Rút ngắn hiệu ứng lặp.
+- Performance: Giảm hạt, shader và thời gian hiệu ứng.
+
+Điều này rất quan trọng vì game có thể xuất hiện nhiều hiệu ứng cùng lúc khi Auto Battle.
+
+# **8. EQUIPMENT & ECONOMY**
+
+## **8.1. Bốn ô trang bị**
+
+Giữ nguyên bốn ô:
+
+- Pháp Trượng.
+- Pháp Bào.
+- Nhẫn Ấn.
+- Linh Hạch.
+
+Mỗi ô có bộ Affix phù hợp.
+
+Đặc biệt, Linh Hạch nên có khả năng thay đổi tương tác nguyên tố, trong khi Pháp Trượng tập trung vào phép thuật.
+
+## **8.2. Thêm hệ thống Equipment Set**
+
+Một trang bị có thể thuộc nhiều nhóm:
+
+- Elemental Set.
+- Reaction Set.
+- Critical Set.
+- Mana Set.
+- Hybrid Set.
+
+Set Bonus nên có 2 món và 4 món, giúp người chơi có thể kết hợp nhiều bộ.
+
+## **8.3. Rèn đồ**
+
+Giữ bốn cơ chế cũ:
+
+1. Cường hóa.
+2. Tẩy luyện.
+3. Khắc ấn.
+4. Thăng phẩm chất.
+
+Nhưng cần bổ sung hai chức năng:
+
+- Khóa Affix: Giữ lại dòng thuộc tính mong muốn khi tẩy luyện, đổi lại chi phí cao hơn.
+- Chuyển giao cường hóa: Chuyển một phần cấp cường hóa từ trang bị cũ sang trang bị mới.
+
+Điều này giúp giảm cảm giác mất mát khi tìm được món đồ tốt hơn.
+
+## **8.4. Item Affix và Item Level**
+
+Một điểm cần thay đổi: phẩm chất không được quyết định toàn bộ sức mạnh.
+
+Ví dụ:
+
+Một món Lam cấp 50 có thể có chỉ số cơ bản cao hơn một món Huyền Thoại cấp 10, nhưng Huyền Thoại có nội tại độc quyền.
+
+Như vậy, người chơi có lý do cân nhắc thay vì luôn chọn màu trang bị cao nhất.
+
+# **9. CONTENT SYSTEM – NỘI DUNG GAME**
+
+Đây là phần quyết định game có đủ nội dung cho 20–50 giờ hay không.
+
+## **9.1. Main Quest**
+
+Cốt truyện nhẹ, không cần quá nhiều hội thoại.
+
+Mạch truyện:
+
+- Pháp Sư thức tỉnh tại Thánh Điện.
+- Chín nguồn nguyên tố đang mất cân bằng.
+- Người chơi khám phá các khu vực.
+- Đánh bại những Người Bảo Hộ nguyên tố.
+- Thu thập các mảnh tinh thể.
+- Mở khóa Vực Thẳm Hỗn Nguyên.
+- Đối đầu với thực thể đang thao túng chín nguồn sức mạnh.
+
+Cốt truyện chủ yếu được kể qua:
+
+- Đoạn hội thoại ngắn.
+- Mô tả Boss.
+- Môi trường.
+- Nhật ký khám phá.
+- Các đoạn hoạt ảnh ngắn.
+
+Không cần xây dựng hệ thống cinematic quá tốn kém.
+
+## **9.2. Side Quest**
+
+Ví dụ:
+
+- Thu thập 10 Hỏa Tinh.
+- Đánh bại Boss bằng phản ứng Hỏa + Thủy.
+- Khám phá một phản ứng chưa biết.
+- Hoàn thành Dungeon không sử dụng Hộ Thuẫn.
+- Nâng cấp một phép lên Mastery cấp 10.
+
+Nhiệm vụ phải khuyến khích người chơi khám phá nhiều hệ thống khác nhau.
+
+## **9.3. Dungeon**
+
+[PC Game Guides | DungeonPath — Free Game Guides & Walkthroughs](https://images.openai.com/static-rsc-4/fK0hPUi9T-DclK-CJ0NTO24Y40cfkahfpxoITLXgqp-sQ4U92k7xXz6aSNK2aulidPDInu-c2W-0-0MwMgLAV6KF8F9C1wRsLPqQl94kdXtrfbAN2M9wlmFGJ-cwyyRpZRpic0ZZ2Iau2Xn-w4kvkVO_b9dBwzTGwFw8ihQ08xw?purpose=inline)
+
+[dungeonpath.com](https://dungeonpath.com/categories/pc-games/?utm_source=chatgpt.com)
+
+Mỗi khu vực có ít nhất một Dungeon đặc trưng.
+
+Dungeon được chia thành:
+
+- Normal.
+- Hard.
+- Nightmare.
+
+Mỗi độ khó có thay đổi cơ chế chứ không chỉ tăng HP.
+
+## **9.4. Survival Arena**
+
+[Wizard of Legend 2 on Steam](https://images.openai.com/static-rsc-4/rbw8cH07ktxWQB9aU8Bkb_TT6_ODLH8LwLajG31pRKX_IFVPUZ8K1egVsS8rhV_5Lzo4Pc43I6BbAdQRLifcV0Fytn_tPHn7_gmrh7UDBPOaH-hE8gyDANXU88dLIdFROQf4CoBgMFcw2otXtpJZfW6jRoslgZ0h3hFPivYyWTU?purpose=inline)
+
+[store.steampowered.com](https://store.steampowered.com/app/2193540/Wizard_of_Legend_2/?utm_source=chatgpt.com)
+
+Đây là chế độ chơi có thể tạo nhiều biến thể Build.
+
+Sau mỗi đợt quái, người chơi chọn một trong ba nâng cấp ngẫu nhiên.
+
+Ví dụ:
+
+- +30% sát thương Hỏa.
+- Mỗi lần kích hoạt phản ứng hồi Mana.
+- Phép Lôi có cơ hội đánh thêm một lần.
+- Tạo hộ thuẫn sau khi tiêu diệt Boss nhỏ.
+
+Những nâng cấp này chỉ có hiệu lực trong lượt Survival hiện tại.
+
+# **10. IDLE SYSTEM – TIẾN TRÌNH NGOẠI TUYẾN**
+
+Vì game của bạn là Hybrid và Offline, mình muốn thiết kế Idle như một hệ thống độc lập.
+
+## **10.1. Ba hoạt động Idle**
+
+[Wizard of Legend 2 (簡體中文, 韓文, 英文, 繁體中文, 日文)](https://images.openai.com/static-rsc-4/VR2RDH_0IRZVa5-Ol8c2pPWRsJXbsEl7OI4mTBJUmxBc0qo7JAoIX6-lJODgV3W_P-30TN1G3YkhtWW9b2sk5NpDkWzBWvEqrJjC1dWDskzvmyDySlshyXy5AhwZVWUSb9oBMQJ6bboQ0rQigd_Mo7j6zEzha0pW5E-QpVYja1E?purpose=inline)
+
+**Offline Boss Farming**
+
+Người chơi chọn Boss đã đánh bại, thiết lập bộ phép và tự động farm.
+
+[Friday Fights Round 15: Secondary Professions | MMORPG.com](https://images.openai.com/static-rsc-4/VBV3Z0QVjnBfhvItzgJOSN1KNSa6KdCb1SH9dz7xiew-LF2XFzqYLjnxUgngt-RVuoPkxfoNll4CdJmQbAZ-qqw0hbnRG8AwDLLTEuvRKlke1x8KZ2yUAX4mKtAjtgkPge4VY-YfaVVgibxxL8n9tyWePFQMtchNfzl-ZFT7A68?purpose=inline)
+
+**Expedition**
+
+Gửi đội thám hiểm đến khu vực đã mở khóa để thu thập tài nguyên.
+
+[Frostspire Glow Quest - Dungeon Crawler RPG by Jabali AI](https://images.openai.com/static-rsc-4/556tka4aaatQiwd_MpCV04Bk2hHvKlOuSEY0vZTa69G4Urul-mWW9UPH4SOj5GRrJ8aesEX07wa6R70CaYW7aHef07Y1-hqfyW7hLAqPT5kHpMoYSkNPyMG-EVcxJ9EVSXnfm5VdEHcV0qrOirunh0ypdREjpN9RTgVhwt1t6n4?purpose=inline)
+
+**Offline Dungeon**
+
+Tự động hoàn thành Dungeon đã vượt qua, nhận phần thưởng giới hạn.
+
+## **10.2. Quy tắc Offline Reward**
+
+Mình đề xuất:
+
+| Thông số                  | Giá trị khởi điểm |
+| ------------------------- | ----------------- |
+| Thời gian tích lũy tối đa | 8 giờ             |
+| Hệ số thưởng cơ bản       | 100%              |
+| Phần thưởng trang bị      | Có giới hạn       |
+| EXP                       | Có                |
+| Nguyên liệu               | Có                |
+| Boss chưa mở khóa         | Không             |
+| Dungeon chưa vượt qua     | Không             |
+
+Các thông số này cần được điều chỉnh sau khi kiểm thử.
+
+### **Tính toán Offline**
+
+Không nên chạy toàn bộ mô phỏng từng frame khi người chơi offline.
+
+Thay vào đó:
+
+1. Ghi lại thời điểm thoát game.
+2. Ghi lại hoạt động Idle đang thực hiện.
+3. Khi mở game, tính thời gian đã trôi qua.
+4. Giới hạn thời gian hợp lệ.
+5. Tính số lượt chiến đấu hoặc nhiệm vụ hoàn thành.
+6. Tính phần thưởng.
+7. Hiển thị báo cáo.
+
+Ví dụ:
+
+## **Báo cáo thám hiểm ngoại tuyến**
+
+Thời gian tích lũy: 6 giờ 24 phút
+
+Tinh Hoa\
+**+12.500**
+
+EXP\
+**+8.200**
+
+Hỏa Tinh\
+**+32**
+
+Bụi Thánh Quang\
+**+15**
+
+Trang bị\
+**3 món**
+
+Thám hiểm hoàn thành
+
+Đây là giao diện minh họa, số lượng phần thưởng thực tế phải được tính từ hoạt động và tốc độ farm đã thiết lập.
+
+# **11. SAVE SYSTEM – LƯU TRỮ OFFLINE**
+
+Đây là yêu cầu bắt buộc vì bạn không muốn sử dụng server.
+
+Mình đề xuất sử dụng IndexedDB làm nơi lưu dữ liệu chính.
+
+## **11.1. Cấu trúc dữ liệu**
+
+```
+SaveGame
+├── metadata
+│   ├── saveVersion
+│   ├── createdAt
+│   ├── updatedAt
+│   └── playTime
+│
+├── player
+│   ├── level
+│   ├── exp
+│   ├── resources
+│   ├── stats
+│   └── talents
+│
+├── progression
+│   ├── unlockedAreas
+│   ├── completedQuests
+│   ├── unlockedBosses
+│   └── achievements
+│
+├── magic
+│   ├── learnedSpells
+│   ├── equippedSpells
+│   ├── spellMastery
+│   ├── elementalAspects
+│   └── discoveredReactions
+│
+├── inventory
+│   ├── equipment
+│   ├── relics
+│   └── materials
+│
+├── idle
+│   ├── activeExpedition
+│   ├── offlineActivity
+│   └── lastLogoutAt
+│
+└── settings
+    ├── graphics
+    ├── audio
+    └── gameplay
+```
+
+## **11.2. Những chức năng phải có**
+
+- Tự động lưu sau các hành động quan trọng.
+- Autosave định kỳ.
+- Xuất Save Game thành file JSON.
+- Nhập Save Game từ file.
+- Backup bản lưu trước khi migration.
+- Phát hiện Save bị lỗi.
+- Hỗ trợ nâng cấp phiên bản dữ liệu.
+- Có nút xóa tiến trình và bắt đầu lại.
+
+**Một lưu ý:** Offline game không thể chống hoàn toàn việc chỉnh sửa file lưu hoặc thay đổi đồng hồ hệ thống. Vì vậy, không nên xây dựng nền kinh tế phụ thuộc vào tính toàn vẹn tuyệt đối của thời gian offline.
+
+# **12. UI/UX DESIGN – GIAO DIỆN**
+
+## **12.1. Phong cách đồ họa**
+
+[Игра Wizard.io - Играть Онлайн!](https://images.openai.com/static-rsc-4/0BivCY0yPB6jzu9efoLz-hkOv2DGLanyX4i_wCwsJXibTAhMtz-HiQWPIKRzuEso65b3_4khjepGmw0QpIbG0FkT4bsQ07s701p99aJdJgF2CkwBc8k37vnWeYSl5uk82elgzy6ovur86h4W_fYyR2ZnZSC8ZvT5gDE4VHZf1xs?purpose=inline)
+
+[Fantasy Golems Bundle](https://images.openai.com/static-rsc-4/ElbDZO4Jk7RTZqrQQpa9nNV8Oj1HFlOLaJJJ8bmTpOEGRdn4bjpJZzZvq6xdGKFcDXW2ll7YirL2PsOHd-8TfakqIqVjov2xyUSQIi_1__PlJylk4SpR1aAqHc7TxPcF5eFnAxsTUzL96Xcx8L4zBcvhWrtcKXvKC_M3DhK08MY?purpose=inline)
+
+[Arcane Stylized VFX Starter Kit by Piloto Studio](https://images.openai.com/static-rsc-4/ySltevJPbMpIAec-dPYnOQL6kS-x57mvVJxNBTv3SG705RFFbP1oJJf0mBORQu34Gy5m_StgRtGy9arYcAVXJ9pacNVqbhIquA5AYgTc5eDdu7GBRL1DAV60ZVFZcrMOGh7vmhpJRifoy6nG6Jx0-2gDKARhIaws4TpMQ2QFrpo?purpose=inline)
+
+12
+
+Mình đề xuất phong cách:
+
+- Nhân vật có tỷ lệ hơi chibi nhưng không quá trẻ con.
+- Môi trường nhiều màu sắc, dễ nhận diện nguyên tố.
+- Boss có hình dáng lớn và silhouette rõ ràng.
+- Vòng phép hình học sắc nét.
+- Hạt năng lượng phát sáng.
+- Hiệu ứng phép có độ tương phản cao.
+- Giao diện tối giản, tông màu fantasy.
+
+Điểm quan trọng: Không sử dụng quá nhiều ánh sáng và particle đến mức người chơi không nhìn thấy Boss hoặc cơ chế chiến đấu.
+
+## **12.2. Điều hướng chính**
+
+**Thanh điều hướng**
+
+Home
+
+World
+
+Magic
+
+Inventory
+
+**Các chức năng bổ sung**
+
+Research
+
+Forge
+
+Battle
+
+Explore
+
+Quest
+
+Codex
+
+Trên desktop, có thể sử dụng thanh điều hướng bên trái và HUD ở góc phải. Trên màn hình nhỏ, chuyển thành thanh điều hướng phía dưới.
+
+## **12.3. Cấu trúc màn hình chiến đấu**
+
+[⚔️FANTASY RPG UI ASSET PACK \[EVERDUSK\] | GameDev Market](https://images.openai.com/static-rsc-4/951j6fPw16UZ1qfIncx3ZjBJhPMBL8S3fvFAhwuKSmty5It_9nmn4FKjjG6UWuomijmg7DAd_BoZxGc6-WOBIngUwXny1G-6HFl9aHMIZmlP2p9yaDqXT3jyro-JSGraoPmwIHhLSWG8atygv2saURm3jAqqViSiyCGJ0WsScck?purpose=inline)
+
+[gamedevmarket.net](https://www.gamedevmarket.net/asset/fantasy-rpg-ui-asset-pack-everdusk-2?utm_source=chatgpt.com)
+
+Các thành phần:
+
+1. Boss HP và Phase.
+2. Boss Elemental Status.
+3. Player HP, Mana, Shield.
+4. Ultimate Energy.
+5. 5 ô phép.
+6. Nút Auto / Manual.
+7. Nút Tụ Linh.
+8. Combat Log.
+9. Nút tạm dừng.
+
+Các giao diện như Grimoire, Inventory và Forge có thể mở dạng panel mà không làm người chơi mất hoàn toàn bối cảnh 3D.
+
+# **13. CONTENT SCOPE – QUY MÔ NỘI DUNG**
+
+Để game có thể đạt 20–50 giờ, chúng ta cần một ngân sách nội dung cụ thể.
+
+Đây là quy mô mục tiêu đề xuất cho phiên bản hoàn chỉnh đầu tiên.
+
+| Nội dung         | Số lượng mục tiêu |
+| ---------------- | ----------------- |
+| Nguyên tố        | 9                 |
+| Phép thuật       | 27                |
+| Bản chất         | 27                |
+| Phản ứng         | 53                |
+| Khu vực          | 9                 |
+| Boss chính       | 18–24             |
+| Boss phụ         | 15–20             |
+| Loại quái thường | 25–35             |
+| Dungeon          | 12–15             |
+| Main Quest       | 35–45             |
+| Side Quest       | 50–70             |
+| Cổ vật           | 30–40             |
+| Bộ trang bị      | 12–18             |
+| Thành tựu        | 60–80             |
+| Chế độ chơi      | 6–7               |
+
+Đây là quy mô mục tiêu, không nên xem tất cả là điều kiện để ra mắt bản đầu tiên.
+
+## **13.1. Cấu trúc Boss**
+
+Mình đề xuất có ba cấp Boss:
+
+| Loại           | Số lượng | Đặc điểm                      |
+| -------------- | -------- | ----------------------------- |
+| Guardian Boss  | 9        | Boss đại diện cho 9 nguyên tố |
+| Elite Boss     | 9–15     | Cơ chế kết hợp và biến thể    |
+| Legendary Boss | 3–6      | Boss cấp cao, nhiều giai đoạn |
+
+Các Boss này có thể sử dụng chung 5 hình mẫu Golem, Serpent, Prism, Archon, Monolith nhưng cần có hoạt ảnh, kỹ năng và bộ cơ chế khác nhau.
+
+## **13.2. Cách kéo dài nội dung mà không phải tạo quá nhiều tài sản mới**
+
+Đây là điểm rất quan trọng đối với game 3D.
+
+Bạn có thể tái sử dụng một số tài sản:
+
+- Cùng một Boss nhưng có biến thể nguyên tố.
+- Cùng một Dungeon nhưng có modifier khác.
+- Cùng một bản đồ nhưng thay đổi môi trường.
+- Cùng một quái vật nhưng có biến thể Elite.
+- Cùng một phép nhưng có biến thể Mastery.
+
+Ví dụ, một Golem có thể có các biến thể Hỏa, Băng, Lôi và Ám. Tuy nhiên, chúng phải có cơ chế khác nhau chứ không chỉ đổi màu.
+
+Cách này giúp giảm chi phí phát triển mà vẫn tạo ra nhiều nội dung.
+
+# **14. TECHNICAL ARCHITECTURE – KIẾN TRÚC KỸ THUẬT GDD 2.0**
+
+Mình đề xuất tổ chức code như sau:
+
+```
+src/
+├── app/
+│   ├── App.tsx
+│   ├── GameProvider.tsx
+│   └── GameRouter.tsx
+│
+├── core/
+│   ├── eventBus.ts
+│   ├── commandBus.ts
+│   ├── gameClock.ts
+│   ├── gameConfig.ts
+│   └── random.ts
+│
+├── sim/
+│   ├── combat/
+│   ├── boss/
+│   ├── spells/
+│   ├── elements/
+│   ├── reactions/
+│   ├── aspects/
+│   ├── character/
+│   ├── progression/
+│   ├── equipment/
+│   ├── crafting/
+│   ├── relics/
+│   ├── dungeon/
+│   ├── quests/
+│   ├── expedition/
+│   ├── idle/
+│   └── economy/
+│
+├── content/
+│   ├── elements/
+│   ├── spells/
+│   ├── bosses/
+│   ├── reactions/
+│   ├── areas/
+│   ├── dungeons/
+│   ├── quests/
+│   ├── equipment/
+│   └── relics/
+│
+├── scene/
+│   ├── engine/
+│   ├── characters/
+│   ├── bosses/
+│   ├── environments/
+│   ├── sanctum/
+│   ├── spell-vfx/
+│   ├── reaction-vfx/
+│   └── shaders/
+│
+├── audio/
+│
+├── persistence/
+│   ├── indexedDb.ts
+│   ├── saveManager.ts
+│   ├── saveMigration.ts
+│   ├── saveValidation.ts
+│   └── offlineCalculator.ts
+│
+├── ui/
+│   ├── sanctuary/
+│   ├── world/
+│   ├── combat/
+│   ├── character/
+│   ├── inventory/
+│   ├── research/
+│   ├── quest/
+│   ├── dungeon/
+│   ├── settings/
+│   └── shared/
+│
+└── tests/
+    ├── combat/
+    ├── reactions/
+    ├── economy/
+    ├── progression/
+    └── balance/
+```
+
+## **14.1. Quy tắc kiến trúc**
+
+**Rule 1:** `sim/` không được phụ thuộc React hoặc Three.js.
+
+**Rule 2:** `scene/` không được tự quyết định kết quả sát thương.
+
+**Rule 3:** `content/` chứa dữ liệu khai báo, không chứa logic chiến đấu.
+
+**Rule 4:** `persistence/` chịu trách nhiệm lưu và khôi phục trạng thái.
+
+**Rule 5:** UI gửi Command, nhận State và Event; không trực tiếp sửa dữ liệu mô phỏng.
+
+**Rule 6:** Tất cả công thức chiến đấu phải được kiểm thử tự động.
+
+**Rule 7:** Simulation cần hỗ trợ chạy nhanh hơn thời gian thực để phục vụ Offline và Balance Testing.
+
+## **14.2. Deterministic Simulation**
+
+Đây là một cải tiến kỹ thuật mình rất khuyến khích.
+
+Thay vì phụ thuộc vào `Math.random()` ở mọi nơi, hãy sử dụng seeded random.
+
+Nhờ vậy:
+
+- Có thể tái hiện một trận Boss.
+- Có thể kiểm thử xác suất rơi đồ.
+- Có thể chạy hàng nghìn mô phỏng.
+- Có thể kiểm tra lỗi phản ứng.
+- Có thể tính Offline Battle nhanh hơn.
+
+Ví dụ:
+
+```
+interface SimulationConfig {
+  seed: number;
+  deltaTime: number;
+  maxDuration: number;
+}
+
+interface SimulationResult {
+  victory: boolean;
+  duration: number;
+  totalDamage: number;
+  reactionsTriggered: number;
+  rewards: Reward[];
+}
+```
+
+Điều này cũng giúp bạn tạo một công cụ Balance Simulator riêng mà không cần mở giao diện game.
+
+# **15. BALANCING – CÂN BẰNG GAME**
+
+Mình đề xuất có một hệ thống đo lường thay vì cân bằng dựa hoàn toàn vào cảm giác.
+
+## **15.1. Đường cong tiến trình**
+
+Thời lượng mục tiêu:
+
+| Giai đoạn                      | Thời lượng cộng dồn |
+| ------------------------------ | ------------------- |
+| Làm quen game                  | 0–2 giờ             |
+| Hoàn thành chương đầu          | 2–5 giờ             |
+| Khám phá các nguyên tố         | 5–12 giờ            |
+| Hoàn thiện Build cơ bản        | 12–20 giờ           |
+| Chinh phục Dungeon cao cấp     | 20–30 giờ           |
+| Hoàn thành cốt truyện          | 30–40 giờ           |
+| Hoàn thiện phần lớn bộ sưu tập | 40–50 giờ           |
+
+Người chơi không cần hoàn thành mọi bộ trang bị hoặc mọi thành tựu mới được xem là hoàn thành cốt truyện.
+
+## **15.2. Các điều kiện kiểm thử**
+
+Mình muốn có các bài kiểm thử sau:
+
+| Test              | Điều kiện đạt                                                     |
+| ----------------- | ----------------------------------------------------------------- |
+| Early Game        | Không thể bỏ qua cơ chế hướng dẫn bằng cách tăng chỉ số quá nhanh |
+| Element Balance   | Không có một nguyên tố duy nhất vượt trội trong mọi tình huống    |
+| Boss Balance      | Mỗi Boss có ít nhất một chiến thuật hiệu quả                      |
+| Reaction Balance  | Phản ứng đôi và tam nguyên tố đều có vai trò                      |
+| Equipment Balance | Trang bị cũ có thể còn giá trị trong một số Build                 |
+| Idle Balance      | Offline không phá vỡ tiến trình kinh tế                           |
+| Performance       | Nhiều phép và hiệu ứng cùng lúc vẫn duy trì trải nghiệm mượt      |
+
+Mục tiêu hiệu năng ban đầu:
+
+- 60 FPS trên thiết bị desktop mục tiêu.
+- Có chế độ giảm hiệu ứng.
+- Không tạo quá nhiều particle và vật thể không được giải phóng.
+- Pool các projectile và VFX thường xuyên sử dụng.
+
+# **16. DEVELOPMENT ROADMAP – KẾ HOẠCH TRIỂN KHAI**
+
+Mình đề xuất không phát triển toàn bộ 9 khu vực ngay lập tức.
+
+Hãy làm một Vertical Slice trước: một phần nhỏ nhưng có đầy đủ trải nghiệm của game hoàn chỉnh.
+
+## **Giai đoạn 0 – Audit & Design**
+
+Bắt buộc trước khi code
+
+- Kiểm tra source code hiện tại.
+- Kiểm tra toàn bộ công thức.
+- Đánh giá hiệu năng 3D.
+- Kiểm tra Save Game.
+- Hoàn thiện GDD và Game Data Schema.\
+  ## **Giai đoạn 1 – Vertical Slice**
+  Xây dựng một phần game hoàn chỉnh để kiểm chứng thiết kế.
+- Thánh Điện Hub.
+- Một khu vực chiến đấu.
+- Một Guardian Boss có 3 Phase.
+- 9 nguyên tố cơ bản.
+- Một bộ phép hoàn chỉnh.
+- Phản ứng đôi và tam nguyên tố.
+- Auto và Manual.
+- Trang bị và rèn đồ.
+- Save và Offline Reward.\
+  ## **Giai đoạn 2 – Core Game**
+- Hoàn thiện 9 nguyên tố.
+- Hoàn thiện 27 phép.
+- Hoàn thiện 53 phản ứng.
+- Spell Mastery.
+- Elemental Talent.
+- Các hệ thống kinh tế.\
+  ## **Giai đoạn 3 – World Content**
+- 9 khu vực.
+- Main Quest.
+- Dungeon.
+- Boss và Elite.
+- Side Quest.
+- Cổ vật và bộ trang bị.\
+  ## **Giai đoạn 4 – Idle & Endgame**
+- Expedition.
+- Offline Dungeon.
+- Endless Tower.
+- Survival Arena.
+- Legendary Boss.
+- Thành tựu và Collection.\
+  ## **Giai đoạn 5 – Polish & Release**
+- Hoàn thiện hoạt ảnh.
+- Âm thanh.
+- UI/UX.
+- Kiểm thử nhiều cấu hình máy.
+- Kiểm thử Save/Load.
+- Cân bằng toàn bộ game.
+
+# **17. NHỮNG ĐIỂM CẦN CHỐT TRONG GDD**
+
+Trước khi xem GDD 2.0 là tài liệu đặc tả chính thức để triển khai, mình muốn xác định một số quy tắc quan trọng.
+
+Mình đã đưa ra phương án mặc định ở từng mục để tránh việc phải quyết định mọi chi tiết ngay lập tức.
+
+## **Design Decisions**
+
+**1. Di chuyển trong đấu trường**
+
+Cách điều khiển nhân vật khi chiến đấu
+
+Đứng tại vị trí cố định, tập trung thi triển phép
+
+Di chuyển tự do, né tránh và chọn vị trí
+
+Di chuyển giới hạn, chủ yếu né kỹ năng Boss
+
+**2. Khi nhân vật bị đánh bại**
+
+Quy tắc thất bại trong chiến đấu
+
+Thử lại ngay, không mất tài nguyên
+
+Mất một phần phần thưởng trận đấu
+
+Trang bị mất độ bền, cần sửa chữa
+
+**3. Số lượng Build có thể lưu**
+
+Quản lý nhiều phong cách chiến đấu
+
+3 bộ Build
+
+5 bộ Build
+
+Không giới hạn, có chi phí mở khóa
+
+**4. Cơ chế rèn trang bị**
+
+Mức độ ngẫu nhiên của Loot và Crafting
+
+Ngẫu nhiên cao, săn đồ là chính
+
+Kết hợp săn đồ và chế tạo có kiểm soát
+
+Chế tạo có mục tiêu, giảm phụ thuộc may mắn
+
+**5. Nhân vật người chơi**
+
+Thiết kế hình ảnh và tùy biến
+
+Một Pháp Sư cố định
+
+Tùy chỉnh giới tính, tóc, trang phục và ngoại hình
+
+Nhiều lớp Pháp Sư với khả năng riêng
+
+**6. Định hướng thương mại**
+
+Ảnh hưởng đến kinh tế và phần thưởng
+
+Game miễn phí, không thương mại hóa
+
+Game trả phí một lần
+
+Có thể thương mại hóa ngoại hình, không bán sức mạnh
+
+Xác nhận các quyết định thiết kế
+
+# **18. KẾT LUẬN VÀ ĐỊNH HƯỚNG PHÁT TRIỂN**
+
+Sau khi tổng hợp, mình muốn giữ lại ba yếu tố làm nên bản sắc của game:
+
+[Teamfight Tactics - Polska (@TFT_Polska) on X](https://images.openai.com/static-rsc-4/BtjEiuw8CyUn11GXHoSCGwLJ3MISEyE3GmjH4tCYLCI6pQXUndQ1nTp5MhFu3BGG9rWM0bxtoiZp-7VLz8tYjdls8qs9m1UTr3QdK1hmS4N_eRE8SU0KFLtKSx1Hd3IzKR7o18v_IchVXj_4Xfhc8rRnykyFSeisJTgMrJf1Uvc?purpose=inline)
+
+**Magic is the identity**
+
+Hệ thống phép thuật, phản ứng và hoạt ảnh 3D là điểm nhận diện quan trọng nhất.
+
+[【ドット勇者】メインアカウントの育成状況 | ゲーム考察](https://images.openai.com/static-rsc-4/kIvkO-1wXditZN_WsemkdDZ0RdLqJC5evX76yI8gBfsbMl8-NXjBfxUkVlNokjT-sV-AN-r71U4ECe3dIfcuGEhwIKkHBdVIXVw3-SGGweUUbcm36mYhne8B9dAc1lRB7bNFVYBZ6YBUDRRB_wrGZCHjFYmYq3cQokGIf108kSc?purpose=inline)
+
+**Build is the depth**
+
+Người chơi phải có nhiều hướng phát triển, nhiều cách kết hợp phép và trang bị.
+
+[Luminara Wilds - 3D Open World by Jabali AI](https://images.openai.com/static-rsc-4/w2Q-2yHNy_c_AQHsvDEPjJlUcuWrvHCvu6q8ARzazqj39M5ihg4_zxzzN_-Bi4M9jJCCW99ej44GinP15-KPBGpaWzwI4tzRi8muEj7WgY7_wbEw5NVl3IUvdaIO06yqS2UhCbNjdGQ9CMzUYSIZWY3mqIwSmCWsqbHy2widerA?purpose=inline)
+
+**Exploration is the journey**
+
+Thế giới, Boss, Dungeon và nhiệm vụ tạo ra lý do để người chơi tiếp tục khám phá.
+
+## **Việc quan trọng tiếp theo: Chuyển GDD thành tài liệu có thể triển khai**
+
+Mình khuyên chia GDD thành các tài liệu nhỏ thay vì để mọi thứ nằm trong một file khổng lồ:
+
+| Tài liệu                       | Nội dung                              |
+| ------------------------------ | ------------------------------------- |
+| `GDD_Master.md`                | Tổng quan và nguyên tắc thiết kế      |
+| `01_World_Design.md`           | Hub, khu vực, bản đồ, chương          |
+| `02_Combat_System.md`          | Chiến đấu, Boss AI, sát thương        |
+| `03_Elemental_System.md`       | Nguyên tố, phản ứng, bản chất         |
+| `04_Character_Progression.md`  | Level, Talent, Mastery                |
+| `05_Equipment_Economy.md`      | Loot, trang bị, rèn, kinh tế          |
+| `06_Content_Design.md`         | Quest, Dungeon, Boss, Endgame         |
+| `07_Idle_Save_System.md`       | Offline, Expedition, lưu trữ          |
+| `08_UI_UX.md`                  | Giao diện và trải nghiệm              |
+| `09_Technical_Architecture.md` | Kiến trúc và data schema              |
+| `10_Balance_Spec.md`           | Công thức và thông số cân bằng        |
+| `11_Development_Roadmap.md`    | Task, dependency, acceptance criteria |
+
+**Mình có một khuyến nghị rất quan trọng:** Đừng giao cho coding agent nhiệm vụ xây dựng toàn bộ GDD này thành game trong một lần. Hãy yêu cầu nó đọc code hiện tại, đối chiếu tài liệu, sau đó triển khai từng hệ thống theo dependency. Mỗi giai đoạn phải có test và tiêu chí nghiệm thu.
+
+Nếu bạn gửi repository hoặc ZIP của game, bước tiếp theo nên là một đợt audit toàn bộ implementation, sau đó tạo bản GDD 2.1 đã đối chiếu với code thực tế. Như vậy, chúng ta sẽ biết chính xác cần giữ, sửa, loại bỏ và xây dựng mới những gì, trước khi bắt đầu một đợt redesign lớn.

@@ -1,0 +1,1710 @@
+0. Quy ước, phạm vi và trạng thái yêu cầu
+
+Tài liệu này là bản mở rộng từ tài liệu tổng hợp chức năng v1.0. Mục tiêu không chỉ liệt kê tính năng mà còn giải thích tính năng được tạo ra để làm gì, người chơi tương tác ra sao và hệ thống cần bảo đảm điều gì.
+
+Nhãn
+
+Cách hiểu và cách xử lý
+
+ĐÃ CHỐT
+
+Định hướng sản phẩm đã thống nhất. Nhóm phát triển cần giữ làm baseline, trừ khi phát hiện xung đột kỹ thuật hoặc vấn đề trải nghiệm và có đề xuất thay đổi được duyệt.
+
+ĐỀ XUẤT
+
+Thiết kế chi tiết được bổ sung để biến ý tưởng thành hệ thống có thể triển khai. R&D cần đánh giá, phản biện và đề xuất phương án tối ưu.
+
+CHỜ XÁC NHẬN
+
+Quyết định cần chủ sản phẩm xác nhận trước khi đóng phạm vi. Không tự động xem là yêu cầu bắt buộc.
+
+MỤC TIÊU THAM KHẢO
+
+Số lượng, tỷ lệ, thời lượng, công thức hoặc ngưỡng hiệu năng ban đầu. Cần prototype, mô phỏng và playtest để hiệu chỉnh.
+
+Phạm vi: game single-player, định hướng web/browser, chơi offline và lưu cục bộ. Không bao gồm multiplayer, PvP, server authoritative, giao dịch trực tuyến hoặc live-service bắt buộc, trừ khi được bổ sung ở phiên bản sau.
+
+Nguyên tắc thẩm định: R&D cần chỉ rõ phần nào tái sử dụng từ code hiện tại, phần nào cần refactor, phần nào cần làm mới; đồng thời nêu phụ thuộc, rủi ro, ước lượng và phương án giảm phạm vi.
+
+0.1. Đầu ra mong đợi từ nhóm R&D
+
+Báo cáo audit hiện trạng source code và đối chiếu từng hệ thống với tài liệu.
+
+Đề xuất kiến trúc đích, data schema, luồng sự kiện và ranh giới module.
+
+Đề xuất phạm vi MVP/vertical slice cùng tiêu chí hoàn thành.
+
+Ước lượng nhân lực, thời gian, độ khó và rủi ro cho từng nhóm tính năng.
+
+Danh sách câu hỏi còn thiếu, điểm xung đột và quyết định cần chủ sản phẩm xác nhận.
+
+1. Tổng quan sản phẩm
+
+1.1. Mô tả sản phẩm
+
+ELEMENTAL SAGA là game nhập vai phép thuật nguyên tố theo mô hình Hybrid Idle Action RPG. Người chơi vào vai một pháp sư, phát triển sức mạnh thông qua việc thu thập và kết hợp chín nguyên tố, khám phá phản ứng phép thuật, đánh bại Guardian/Boss, xây dựng bộ kỹ năng và trang bị, đồng thời mở rộng hành trình qua các vùng thế giới.
+
+Trải nghiệm được tổ chức quanh một Hub trung tâm. Hub đóng vai trò nơi chuẩn bị và quản lý; các hoạt động chiến đấu diễn ra tại những khu vực riêng được truy cập thông qua cổng. Thiết kế này giúp game có cảm giác về một thế giới thống nhất nhưng vẫn kiểm soát được chi phí xây dựng map, nội dung và hiệu năng.
+
+1.2. Trải nghiệm cốt lõi
+
+Khám phá: người chơi thử các nguyên tố và tìm hiểu cách chúng tương tác.
+
+Chiến đấu: người chơi có thể tự điều khiển hoặc để AI tự chiến đấu.
+
+Phát triển: mỗi trận đấu tạo ra EXP, tài nguyên, trang bị hoặc tiến triển nghiên cứu.
+
+Sưu tầm: mở khóa phép, aspect, reaction, relic, gear set và thành tựu.
+
+Chinh phục: vượt boss, dungeon, thử thách sinh tồn và khu vực endgame.
+
+1.3. Mục tiêu thiết kế
+
+Bản hiện tại có thể bị hoàn thành trong vài phút vì thiếu các lớp tiến trình và mục tiêu dài hạn. Bản mở rộng cần tạo chiều sâu theo chiều ngang (nhiều cách phối hợp nguyên tố/build) và chiều dọc (mở khóa, mastery, độ khó, nâng cấp). Không được kéo dài thời lượng chỉ bằng cách tăng HP hoặc sát thương của kẻ địch.
+
+Thuộc tính
+
+Định hướng
+
+Thể loại
+
+Hybrid Idle Action RPG / Elemental Magic RPG
+
+Thế giới
+
+Hub-based, nhiều khu vực chiến đấu độc lập
+
+Điều khiển
+
+Auto + Manual
+
+Cốt truyện
+
+Nhẹ, làm nền cho khám phá
+
+Đồ họa
+
+Stylized 3D fantasy
+
+Lưu trữ
+
+Offline/local, IndexedDB đề xuất
+
+Thời lượng
+
+Mục tiêu dài hạn 20–50 giờ; phải kiểm chứng qua playtest
+
+2. Nguyên tắc thiết kế cốt lõi
+
+Nguyên tắc
+
+Diễn giải
+
+Gameplay trước số lượng
+
+Chỉ thêm hệ thống khi nó tạo lựa chọn, mục tiêu hoặc cảm giác mới. Một tính năng không được tồn tại chỉ để làm menu phong phú.
+
+Bản sắc nguyên tố
+
+Mỗi nguyên tố phải có vai trò, trạng thái, cách phản ứng và tình huống tỏa sáng riêng. Tránh chín nguyên tố chỉ là chín màu sát thương.
+
+Auto và Manual cùng có giá trị
+
+Auto phải đủ thông minh cho hoạt động farm; Manual phải có lợi thế khi né đòn, canh thời gian, tạo reaction hoặc phá cơ chế boss.
+
+Boss là bài kiểm tra chiến thuật
+
+Boss cần cơ chế và pattern riêng. Người chơi nên học cách đối phó chứ không chỉ farm chỉ số.
+
+Build có đánh đổi
+
+Không có một bộ phép/trang bị tối ưu cho mọi hoạt động. Người chơi phải chọn giữa sát thương, sống sót, mana, reaction hoặc tiện ích.
+
+Nội dung cũ còn giá trị
+
+Vùng và trang bị đã qua không nên hoàn toàn vô dụng; có thể duy trì giá trị qua nguyên liệu, quest, build đặc thù hoặc độ khó cao.
+
+Offline-first thực chất
+
+Các hệ thống cốt lõi phải hoạt động khi không có mạng; không thiết kế phần thưởng khiến người chơi buộc phải đăng nhập liên tục.
+
+Dữ liệu tách khỏi logic
+
+Nội dung như phép, boss, item, quest nên khai báo bằng data để dễ bổ sung và cân bằng.
+
+Tiêu chí đánh giá: mỗi tính năng mới cần trả lời được ba câu hỏi: người chơi làm gì, quyết định nào được tạo ra, và kết quả có thay đổi trải nghiệm hay không.
+
+3. Cấu trúc thế giới và Hub
+
+3.1. Sanctuary – Thánh Điện Khởi Nguyên
+
+Sanctuary là nơi người chơi quay về sau hoạt động. Hub cần tạo cảm giác là căn cứ phát triển của nhân vật, không chỉ là một menu 3D. Người chơi có thể nhìn thấy các công trình, NPC, cổng dịch chuyển và khu trưng bày; những chức năng chưa mở khóa có thể được hiển thị ở trạng thái khóa để tạo mục tiêu.
+
+Công trình
+
+Luồng sử dụng chi tiết
+
+Dữ liệu/đầu ra chính
+
+Thư Viện Phép Thuật
+
+Mở danh sách phép theo nguyên tố; xem mô tả, chỉ số, điều kiện mở khóa; chọn phép để trang bị; nâng mastery nếu đủ điều kiện.
+
+Spell collection, equipped slots, mastery level, upgrade costs.
+
+Viện Nghiên Cứu Nguyên Tố
+
+Tra cứu reaction đã biết; xem điều kiện và hiệu ứng; thử nghiệm kết hợp; quản lý aspect; theo dõi tiến độ khám phá.
+
+Reaction journal, research progress, aspects, experiment history.
+
+Lò Rèn Huyền Thuật
+
+Chọn item; xem chỉ số hiện tại và sau nâng cấp; nâng cấp/reroll/imprint/rarity upgrade; tháo dỡ vật phẩm không cần.
+
+Inventory changes, currency/material consumption, item affixes.
+
+Điện Thờ Cổ Vật
+
+Xem relic đã sở hữu; so sánh hiệu ứng; trang bị hoặc nâng cấp relic theo giới hạn slot được thiết kế.
+
+Relic collection, equipped relics, relic levels.
+
+Bảng Nhiệm Vụ
+
+Nhận nhiệm vụ, theo dõi mục tiêu, xem điều kiện và phần thưởng; nhận thưởng khi hoàn thành.
+
+Quest state, objective progress, reward claims.
+
+Cổng Viễn Chinh
+
+Chọn vùng, dungeon, boss, survival hoặc expedition; xem điều kiện mở khóa và phần thưởng dự kiến.
+
+Unlocked activities, selected activity, difficulty.
+
+Khu trưng bày
+
+Xem boss đã đánh bại, chiến tích, gear hiếm và vật phẩm sưu tầm.
+
+Codex/display state, achievements.
+
+3.2. Nguyên tắc mở khóa Hub
+
+Không nên mở toàn bộ công trình ngay từ đầu. Tutorial giới thiệu từng chức năng đúng thời điểm người chơi cần nó. Ví dụ: mở Thư Viện sau khi nhận phép thứ hai; mở Viện Nghiên Cứu sau khi kích hoạt reaction đầu tiên; mở Lò Rèn sau khi nhận trang bị có thể nâng cấp.
+
+Mỗi công trình có trạng thái Locked, Available hoặc Upgradable/Has New Content.
+
+Thông báo mở khóa cần giải thích lợi ích và dẫn người chơi đến hành động đầu tiên.
+
+Không bắt buộc người chơi đi bộ qua toàn bộ Hub mỗi lần; có thể cung cấp fast travel hoặc menu truy cập nhanh.
+
+Hub cần tối ưu để không tạo thời gian chờ hoặc animation dài giữa các hoạt động.
+
+3.3. Bản đồ và vùng
+
+Mô hình đề xuất gồm một khu khởi đầu, chín vùng nguyên tố và một khu endgame. Mỗi vùng cần có bảng màu, môi trường, loại quái, cơ chế địa hình, boss và vật liệu đặc trưng.
+
+Vùng
+
+Chủ đề
+
+Điểm khác biệt cần có
+
+Origin Plains
+
+Khu khởi đầu
+
+Hướng dẫn cơ chế, quái hỗn hợp, không gây áp lực.
+
+Life Forest
+
+Thực vật
+
+Dây leo, vùng độc, cây hồi phục hoặc sinh vật tăng trưởng.
+
+Fire Hell
+
+Hỏa
+
+Dung nham, vùng nhiệt, bùng nổ theo chu kỳ.
+
+Water Palace
+
+Thủy
+
+Dòng chảy, vùng làm chậm, thủy triều hoặc lớp nước.
+
+Ice Realm
+
+Băng
+
+Mặt đất trơn, đóng băng, vùng lạnh tích tụ.
+
+Lightning Storm
+
+Lôi
+
+Điểm sét đánh, chuỗi điện, vật thể dẫn điện.
+
+Wind Sky Isles
+
+Phong
+
+Nền tảng bay, gió đẩy/kéo, vùng nguy hiểm trên không.
+
+Earth Domain
+
+Thổ
+
+Tường chắn, đá rơi, giáp và địa hình phá hủy.
+
+Light Sanctuary
+
+Quang
+
+Vùng thanh tẩy, ánh sáng theo chu kỳ, lá chắn.
+
+Dark Realm
+
+Ám
+
+Bóng tối, nguyền rủa, vùng suy yếu hoặc hút năng lượng.
+
+Chaos Abyss
+
+Endgame đa nguyên tố
+
+Kết hợp cơ chế của nhiều vùng, biến thể boss và thử thách build.
+
+Lưu ý: vùng Quang và Ám nên tách riêng để bảo đảm đủ không gian cho cả chín nguyên tố. Nếu nguồn lực hạn chế, có thể dùng chung một map nhưng phải chia thành hai khu/biome có cơ chế và boss khác biệt.
+
+4. Vòng lặp gameplay
+
+Vòng lặp chính phải được hiểu và hoàn thành dễ dàng: chuẩn bị build → chọn hoạt động → chiến đấu → nhận thưởng → phát triển → mở khóa mục tiêu mới. Mỗi bước cần có phản hồi rõ ràng và liên kết trực tiếp với bước tiếp theo.
+
+Giai đoạn
+
+Hành vi người chơi
+
+Phản hồi hệ thống
+
+Chuẩn bị
+
+Kiểm tra nhiệm vụ; chọn 5 phép; chọn aspect, trang bị, relic và Auto strategy.
+
+Hiển thị chỉ số tổng hợp, điểm mạnh/yếu và cảnh báo tương thích.
+
+Chọn hoạt động
+
+Chọn vùng, boss, dungeon, survival hoặc expedition.
+
+Hiển thị điều kiện, độ khó, khắc chế, phần thưởng và thời lượng ước tính.
+
+Thực chiến
+
+Dùng phép hoặc quan sát Auto; xử lý reaction và cơ chế boss.
+
+Hiển thị sát thương, status, reaction, telegraph và tiến độ mục tiêu.
+
+Kết thúc
+
+Thắng/thua; xem kết quả trận.
+
+Tổng hợp thời gian, damage, reaction, phần thưởng, nhiệm vụ hoàn thành.
+
+Phát triển
+
+Dùng tài nguyên để nâng cấp phép, nhân vật, trang bị hoặc nghiên cứu.
+
+Hiển thị thay đổi chỉ số và mục tiêu gần nhất.
+
+Mở rộng
+
+Mở vùng/boss/dungeon/độ khó mới.
+
+Tạo mục tiêu tiếp theo và giải thích điều kiện.
+
+4.1. Nhịp độ phiên chơi
+
+Phiên ngắn 5–10 phút: nhận offline rewards, nhận quest, nâng cấp nhanh và đánh một trận ngắn. Phiên tiêu chuẩn 10–20 phút: chọn hoạt động, đánh boss/dungeon, nhận thưởng và điều chỉnh build. Phiên dài: nghiên cứu reaction, thử nghiệm nhiều build, làm dungeon khó hoặc survival.
+
+4.2. Tránh vòng lặp rỗng
+
+Không yêu cầu người chơi lặp một trận hàng chục lần nếu không có mục tiêu tiến triển rõ.
+
+Mỗi loại hoạt động cần có phần thưởng hoặc tiến độ riêng, tránh tất cả chỉ trả cùng một loại currency.
+
+Hiển thị rõ phần thưởng tiếp theo và điều kiện mở khóa.
+
+Cho phép người chơi thay đổi mục tiêu khi đã đủ tài nguyên hoặc không muốn farm tiếp.
+
+5. Hệ thống nguyên tố và phép thuật
+
+5.1. Chín nguyên tố và bản sắc gameplay
+
+Nguyên tố
+
+Bản sắc
+
+Trạng thái/hiệu ứng gợi ý
+
+Vai trò trong đội hình
+
+Hỏa
+
+Bùng nổ, đốt cháy
+
+Burn, Ignite, Explosion
+
+DPS theo thời gian và burst.
+
+Thủy
+
+Linh hoạt, hỗ trợ
+
+Soaked, Flow, Weaken
+
+Hồi phục/hỗ trợ và mở reaction.
+
+Băng
+
+Khống chế
+
+Chill, Freeze, Brittle
+
+Kiểm soát nhịp trận, tạo cửa sổ sát thương.
+
+Lôi
+
+Tốc độ, lan truyền
+
+Shock, Conductive, Chain
+
+Đánh nhiều mục tiêu, kích hoạt nhanh.
+
+Phong
+
+Cơ động, điều hướng
+
+Gust, Lift, Exposed
+
+Gom/đẩy mục tiêu, tăng né tránh hoặc tốc độ.
+
+Thổ
+
+Phòng thủ, phá giáp
+
+Fortify, Cracked, Guard
+
+Khiên, chống chịu và phá phòng thủ.
+
+Thực vật
+
+Độc và tăng trưởng
+
+Poison, Root, Bloom
+
+Sustain, DoT và khống chế.
+
+Quang
+
+Thanh tẩy, bảo hộ
+
+Radiant, Cleanse, Blessing
+
+Gỡ debuff, bảo vệ, hỗ trợ.
+
+Ám
+
+Nguyền rủa, hút sinh lực
+
+Curse, Leech, Dread
+
+Làm suy yếu, hút máu và kiểm soát rủi ro.
+
+Mỗi nguyên tố cần có ít nhất một cơ chế dễ nhận biết trong 10 phút đầu, một phép có vai trò chiến đấu rõ, và ít nhất một reaction thể hiện bản sắc. Các trạng thái không bắt buộc phải dùng đúng tên gợi ý; R&D có thể chuẩn hóa danh mục.
+
+5.2. Hệ thống phép – 27 phép
+
+Mỗi nguyên tố có ba phép theo ba cấp độ/vai trò. Mục tiêu là tạo bộ phép đủ đa dạng để người chơi chọn năm phép mang vào trận. Ba phép không nên chỉ tăng damage tuyến tính; nên phân vai như kỹ năng cơ bản, kỹ năng chiến thuật và kỹ năng mạnh/ultimate hoặc một cấu trúc tương đương.
+
+Trường dữ liệu
+
+Mô tả
+
+id / name / element
+
+Định danh duy nhất, tên hiển thị và nguyên tố.
+
+tier / unlockCondition
+
+Bậc phép và điều kiện mở khóa.
+
+manaCost / cooldown / castTime
+
+Chi phí tài nguyên, thời gian hồi và thời gian thi triển.
+
+baseDamage / multipliers
+
+Sát thương cơ bản, hệ số và quy tắc scaling.
+
+targeting / projectile
+
+Loại mục tiêu, số projectile, đường bay, vùng ảnh hưởng.
+
+statusApplication
+
+Trạng thái nguyên tố được áp dụng, cường độ và thời lượng.
+
+vfxProfile / audioProfile
+
+Cấu hình hiệu ứng và âm thanh.
+
+masteryTrack
+
+Các mốc mastery và thay đổi gameplay.
+
+aiPriority / tags
+
+Metadata giúp Auto AI đánh giá phép theo chiến thuật.
+
+5.3. Năm ô phép
+
+Người chơi có tối đa năm phép được trang bị tại một thời điểm. Mỗi ô có thể được gán một phép hợp lệ. Giao diện cần cho phép xem nhanh mana cost, cooldown, nguyên tố và vai trò. Khi thay đổi phép, hệ thống cần kiểm tra điều kiện mở khóa, trạng thái trận đấu và tương thích với build.
+
+5.4. Spell Mastery
+
+Mastery tăng qua việc sử dụng phép hoặc tiêu thụ tài nguyên nghiên cứu, tùy mô hình được chọn. Mỗi mốc mastery nên mang lại một thay đổi có thể cảm nhận: tăng hiệu quả trạng thái, giảm cost, thêm projectile có điều kiện, thay đổi cách reaction kích hoạt hoặc mở lựa chọn nâng cấp. Tránh chỉ tăng damage nhỏ ở mọi cấp.
+
+5.5. Elemental Aspects – 27 aspect
+
+Aspect là lớp biến đổi phong cách chơi. Mỗi nguyên tố có ba aspect với hướng build khác nhau. Ví dụ một aspect Hỏa có thể tập trung Burn, một aspect tăng burst khi tiêu thụ Burn, một aspect đổi sát thương trực tiếp thành hiệu ứng lan truyền. Đây là ví dụ định hướng, chưa phải nội dung chốt.
+
+Aspect cần mô tả rõ điều kiện kích hoạt, hiệu ứng, giới hạn và tương tác với phép/reaction.
+
+Aspect không nên cộng dồn vô hạn hoặc tạo vòng lặp tự kích hoạt.
+
+UI cần hiển thị những phép hoặc trạng thái được aspect tác động.
+
+R&D cần quyết định aspect gắn vào nguyên tố, phép hay slot build.
+
+5.6. Reaction – 53 phản ứng
+
+Reaction là hệ thống trung tâm tạo chiều sâu cho game. Người chơi áp dụng một hoặc nhiều trạng thái nguyên tố lên mục tiêu; khi điều kiện tương thích được đáp ứng, reaction được kích hoạt. Reaction cần tạo kết quả nhìn thấy được và thay đổi quyết định chiến đấu.
+
+Nhóm reaction
+
+Mục đích
+
+Ví dụ hiệu ứng
+
+Amplification
+
+Tăng damage trong cửa sổ ngắn
+
+Tăng sát thương nhận vào hoặc nhân damage hit kế tiếp.
+
+Control
+
+Làm gián đoạn/giới hạn hành vi
+
+Freeze, Root, Knockback, Silence.
+
+DoT
+
+Duy trì áp lực
+
+Burn, Poison, Corrosion.
+
+Defense
+
+Tạo cơ hội sống sót
+
+Shield, damage reduction, cleanse.
+
+Energy
+
+Điều tiết mana/ultimate
+
+Hoàn mana, tăng tốc nạp năng lượng.
+
+Break
+
+Phá giáp hoặc posture
+
+Giảm DEF, làm boss mất cân bằng.
+
+Chain
+
+Lan phản ứng sang mục tiêu khác
+
+Shock chain, spread poison.
+
+Execution
+
+Thưởng khi mục tiêu ở ngưỡng yếu
+
+Tăng damage có điều kiện hoặc kết liễu.
+
+Thiết kế gốc dự kiến 53 reaction: 45 phản ứng hai nguyên tố (bao gồm cộng hưởng cùng nguyên tố theo định nghĩa hiện tại) và 8 phản ứng ba nguyên tố. R&D cần lập ma trận đầy đủ, kiểm tra tính đối xứng, loại bỏ tổ hợp trùng nghĩa và định nghĩa rõ điều kiện kích hoạt.
+
+5.7. Elemental Status và quy tắc tiêu thụ
+
+Đề xuất chuyển từ giới hạn cứng hai dấu nguyên tố sang mô hình status có metadata. Mỗi status cần: source element, stack count, duration, intensity, refresh rule, consume rule, immunity rule và icon. Một số status có thể tồn tại đồng thời; một số reaction tiêu thụ một status, giảm stack hoặc chuyển đổi status.
+
+Không cho phép một status tự refresh vô hạn nếu không có giới hạn.
+
+Reaction cần có ưu tiên rõ khi nhiều điều kiện cùng đúng.
+
+Boss có thể kháng, giảm thời lượng hoặc chuyển đổi một số status nhưng phải có feedback dễ hiểu.
+
+Status và reaction phải được đồng bộ giữa simulation, UI và VFX.
+
+Reaction triple cần quy tắc thứ tự và cửa sổ thời gian rõ ràng để người chơi có thể chủ động tạo ra.
+
+5.8. Sổ tay reaction và thưởng khám phá
+
+Mỗi reaction lần đầu được phát hiện sẽ được ghi vào Journal, kèm công thức, mô tả, hình minh họa, mục tiêu phù hợp và trạng thái đã khám phá/chưa khám phá. Ý tưởng ban đầu thưởng +3% Spell Power cho mỗi reaction mới; nếu cộng dồn toàn bộ, phần thưởng có thể tăng quá nhanh. R&D cần thử nghiệm cap, diminishing returns hoặc chuyển phần thưởng sang Research Points/mốc hoàn thành.
+
+5.9. Dual Spell Collision và Free Casting
+
+Dual Spell Collision là phòng thí nghiệm cho phép chọn hai phép/nguyên tố, đặt điểm va chạm và quan sát kết quả. Mục tiêu là giúp người chơi hiểu reaction, không phải chỉ là hiệu ứng trình diễn.
+
+Chọn phép A và phép B, tùy chọn vị trí hoặc góc va chạm.
+
+Hiển thị reaction dự kiến nếu đã khám phá; nếu chưa, chỉ hiển thị kết quả để giữ cảm giác khám phá.
+
+Cho phép phát lại, slow motion và xem trạng thái trước/sau.
+
+Free Casting cho phép tung phép tự do, quan sát projectile, vòng phép và dư chấn; không làm thay đổi tiến trình hoặc tiêu hao tài nguyên quan trọng.
+
+Đưa các mode này vào Viện Nghiên Cứu/Thư Viện để gắn với tiến trình game.
+
+6. Hệ thống chiến đấu
+
+6.1. Cấu trúc một trận
+
+Một encounter điển hình gồm khởi tạo trận, lựa chọn/kiểm tra build, spawn đối thủ, chạy simulation theo thời gian, xử lý input hoặc Auto, cập nhật trạng thái, kiểm tra điều kiện thắng/thua, tính thưởng và lưu kết quả. Combat logic phải chạy độc lập với frame rate để có thể test và fast-forward.
+
+6.2. Manual Combat
+
+Manual cho phép người chơi chủ động quyết định phép nào được sử dụng và thời điểm sử dụng. Người chơi cần quan sát cooldown, mana, trạng thái boss và cảnh báo vùng nguy hiểm. Nếu có di chuyển, input cần đơn giản và nhất quán.
+
+Phép được kích hoạt bằng phím/nút tương ứng hoặc thanh kỹ năng.
+
+Hiển thị mana, cooldown, cast time và trạng thái không thể dùng.
+
+Boss telegraph trước đòn nguy hiểm; người chơi có đủ thời gian phản ứng theo độ khó.
+
+Phản ứng đúng có thể tạo lợi thế như tránh damage, phá posture hoặc mở cửa sổ burst.
+
+Ultimate hoặc kỹ năng mạnh cần có điều kiện tài nguyên/cooldown rõ.
+
+6.3. Auto Combat
+
+Auto là hệ thống lựa chọn hành động theo ngữ cảnh. AI không nên chỉ sử dụng phép theo thứ tự cố định. Mỗi phép cần metadata để AI ước lượng hiệu quả: damage kỳ vọng, mana cost, cooldown, cast time, trạng thái mục tiêu, khả năng kích reaction, độ nguy hiểm và mục tiêu ưu tiên.
+
+Chiến thuật Auto
+
+Hành vi mong đợi
+
+Max DPS
+
+Chọn hành động có damage kỳ vọng cao trong cửa sổ thời gian; tránh lãng phí kỹ năng mạnh vào mục tiêu sắp chết.
+
+Reaction First
+
+Ưu tiên tạo status và kích reaction có lợi; tránh tiêu thụ status trước reaction mạnh hơn.
+
+Mana Efficient
+
+Tối ưu damage hoặc utility trên mỗi đơn vị mana; giữ kỹ năng tốn mana cho thời điểm phù hợp.
+
+Survival
+
+Ưu tiên shield, heal, cleanse, control hoặc interrupt khi nguy cơ vượt ngưỡng.
+
+Boss Break
+
+Ưu tiên hành động làm giảm posture/guard, phá cơ chế hoặc ngắt kỹ năng đặc biệt.
+
+Auto cần có fallback khi không có phép khả dụng: đánh thường, hồi mana hoặc chờ cooldown. Cần tránh vòng lặp AI không hành động, dùng phép khi mục tiêu bất tử hoặc tiêu thụ mana dẫn đến không thể phòng thủ.
+
+6.4. Hybrid Mode
+
+Người chơi có thể chuyển giữa Auto và Manual trong trận nếu thiết kế input cho phép. Chuyển chế độ không được reset cooldown, mất trạng thái hoặc làm sai lệch simulation. Có thể hỗ trợ các mức Auto: toàn phần, chỉ tự chọn phép, hoặc tự đánh khi người chơi không input.
+
+6.5. Di chuyển và hình phạt khi thất bại
+
+CHỜ XÁC NHẬN: mức độ di chuyển. Đề xuất là di chuyển giới hạn, chủ yếu để né vùng nguy hiểm hoặc định vị; không yêu cầu điều khiển phức tạp. CHỜ XÁC NHẬN: hình phạt khi chết. Đề xuất giai đoạn đầu là cho retry mà không mất currency/vật phẩm; thất bại có thể không nhận thưởng clear.
+
+6.6. Boss AI và phase
+
+Boss được mô hình hóa bằng state machine. Mỗi phase có thể thay đổi pattern, tốc độ, vùng nguy hiểm, khả năng kháng và điều kiện kích hoạt. Boss cần có trạng thái rõ ràng để AI, UI, VFX và logic trận cùng hiểu.
+
+Intro/Telegraph: giới thiệu hoặc báo hiệu đòn sắp thực hiện.
+
+Basic Pattern: đòn cơ bản tạo nhịp chiến đấu.
+
+Special Attack: kỹ năng có cooldown hoặc điều kiện.
+
+Mechanic Window: thời điểm người chơi có thể phá cơ chế hoặc phản công.
+
+Phase Transition: thay đổi pattern khi đạt ngưỡng HP hoặc điều kiện.
+
+Enrage: tăng áp lực khi trận kéo dài quá lâu.
+
+Ví dụ boss Hỏa IGNIS: Awakening → Eruption → Overload. Trong Overload, ba Heat Cores xuất hiện; phá lõi làm giảm sức mạnh đòn diện rộng. Đây là ví dụ để minh họa cấu trúc boss, chưa phải nội dung bắt buộc.
+
+6.7. Elemental Counter
+
+Boss có affinity/resistance và điểm yếu nguyên tố. Mức +35% damage khi dùng nguyên tố khắc chế là giá trị thử nghiệm từ thiết kế gốc. Cần kiểm tra xem bonus có khiến người chơi bắt buộc dùng một nguyên tố hay không; nên có nhiều cách vượt boss, trong đó counter là lợi thế chứ không phải điều kiện duy nhất.
+
+6.8. Damage Resolver và status resolver
+
+Tất cả sát thương cần đi qua một resolver thống nhất. Resolver nhận attacker, target, skill, element, reaction, modifier, defense/resistance và trạng thái. Kết quả trả về damage cuối, critical, absorbed damage, applied statuses và event để UI/VFX phản hồi.
+
+Công thức tham khảo: Damage = Base × Skill Multiplier × Element Multiplier × Reaction Multiplier × Critical/Other Modifiers. Sau đó áp dụng DEF/RES theo thứ tự thống nhất. Cần đặc tả rõ DoT, shield, true damage, damage cap, immunity, execute và damage-overflow.
+
+6.9. Điều kiện thắng/thua và kết quả trận
+
+Thắng khi boss/đội địch bị hạ hoặc mục tiêu encounter hoàn tất.
+
+Thua khi nhân vật hết HP, hết thời gian hoặc thất bại điều kiện đặc biệt.
+
+Kết quả cần ghi nhận duration, damage dealt/taken, reaction count, skill usage, death count, reward và objective progress.
+
+Thưởng chỉ được claim một lần cho encounter có giới hạn; cần chống double-claim khi autosave hoặc reload.
+
+Retry phải khôi phục state trận mới, không giữ cooldown/status từ trận trước trừ khi mode yêu cầu.
+
+7. Nhân vật và tiến trình phát triển
+
+7.1. Player State
+
+Player State quản lý các giá trị nền và tiến trình: level, EXP, HP, mana, shield, currency, chỉ số, phép đã mở, trang bị, inventory, aspect, reaction đã khám phá và các cờ mở khóa. Các giá trị này phải được validate khi load save.
+
+7.2. Nhóm chỉ số
+
+Nhóm
+
+Chỉ số
+
+Tác động
+
+Offense
+
+Spell Power, Crit Chance, Crit Damage
+
+Tăng hiệu quả gây sát thương.
+
+Elemental
+
+Element Damage, Reaction Damage, Penetration
+
+Tăng hiệu quả theo nguyên tố hoặc reaction.
+
+Resource
+
+Max Mana, Mana Regen, Cost Reduction
+
+Điều chỉnh nhịp sử dụng phép.
+
+Defense
+
+HP, Defense, Resistance, Shield Strength
+
+Tăng khả năng sống sót.
+
+Utility
+
+Cast Speed, Cooldown Reduction, Move/Evasion
+
+Tăng tính linh hoạt.
+
+Cần xác định stat nào là base stat, stat nào cộng từ item, stat nào có diminishing returns và giới hạn tối đa. UI nên cho xem nguồn đóng góp để người chơi hiểu vì sao chỉ số thay đổi.
+
+7.3. Character Level và EXP
+
+Đề xuất level cap 100. EXP cần được phân phối theo hoạt động và vùng; level up có phản hồi rõ, tăng một phần chỉ số nền và/hoặc mở khóa hệ thống. Tránh để level chỉ tăng damage mà không mở lựa chọn mới.
+
+Mốc
+
+Mục tiêu mở khóa tham khảo
+
+1–10
+
+Hướng dẫn, phép cơ bản, Hub và boss đầu.
+
+11–20
+
+Talent cơ bản, dungeon và nghiên cứu reaction.
+
+21–40
+
+Spell mastery, vùng mới, build có định hướng.
+
+41–60
+
+Relic, gear set, dungeon khó.
+
+61–80
+
+Nội dung endgame trung cấp, boss nhiều phase.
+
+81–100
+
+Endgame, thử thách build và phần thưởng sưu tầm.
+
+7.4. Talent Tree
+
+Talent Tree cho phép đầu tư điểm vào nhánh chung và nhánh nguyên tố. Talent cần có prerequisite, cost, rank, effect và respec rule. Mỗi nhánh nên tạo hướng build khác nhau, không có đường nâng tối ưu tuyệt đối.
+
+7.5. Build Presets
+
+Build preset lưu cấu hình chiến đấu hoàn chỉnh: năm phép, aspect, trang bị, relic và chiến thuật Auto. Khi chuyển build, hệ thống cần kiểm tra vật phẩm đang được trang bị ở preset khác, điều kiện mở khóa và nội dung hiện tại. Số preset đề xuất là năm nhưng CHỜ XÁC NHẬN.
+
+7.6. Các lớp tiến trình
+
+Character Level: tiến trình tổng thể, mở khóa vùng và hệ thống.
+
+Spell Mastery: tiến trình riêng của từng phép.
+
+Equipment Upgrade: tiến trình nâng cấp item.
+
+Research Progress: tiến trình khám phá reaction/aspect và nghiên cứu nguyên tố.
+
+Các lớp tiến trình nên có nguồn XP/tài nguyên riêng hoặc quy tắc chuyển đổi rõ, tránh một hoạt động duy nhất tối ưu cho tất cả.
+
+8. Trang bị, chế tạo và kinh tế
+
+8.1. Equipment Slots
+
+Bốn slot: Staff, Robe, Seal Ring và Core. Mỗi slot có nhóm chỉ số chính/phụ và vai trò khác nhau. Staff ưu tiên tấn công/phép; Robe ưu tiên sống sót/utility; Seal Ring ưu tiên crit/element/reaction; Core ưu tiên tài nguyên hoặc hiệu ứng build. Đây là phân vai đề xuất, R&D có thể điều chỉnh.
+
+8.2. Rarity, Item Level và Affix
+
+Thiết kế gốc có chín bậc rarity: White, Green, Blue, Yellow, Orange, Red, Gold, Legendary, Transcendent. Cần chuẩn hóa tên gọi và thứ tự hiển thị để không gây nhầm lẫn. Rarity quyết định số lượng/độ hiếm affix hoặc passive; item level quyết định base stat theo tiến trình.
+
+Không nên để rarity cao luôn mạnh hơn item level thấp. Một item Blue cấp cao có thể có base stat cạnh tranh với Legendary cấp thấp, trong khi Legendary sở hữu passive độc đáo hoặc affix hiếm.
+
+8.3. Affix và Elemental Imprint
+
+Affix có nhóm: offense, defense, elemental, reaction, mana, cooldown, utility và special effect.
+
+Affix cần có tier, min/max roll, weight, slot eligibility và rarity eligibility.
+
+Elemental Imprint gắn định hướng nguyên tố lên item; cần xác định có thay đổi damage, resistance hay mở passive.
+
+Reroll phải hiển thị chi phí và kết quả trước khi xác nhận nếu thao tác có nguy cơ mất affix.
+
+Đề xuất affix lock: khóa một hoặc nhiều affix khi reroll với chi phí tăng.
+
+8.4. Upgrade +0 đến +15
+
+Mỗi cấp nâng cấp tiêu tốn currency/vật liệu tăng dần và cải thiện chỉ số. Mức +12% tất cả chỉ số mỗi cấp là giá trị từ ý tưởng gốc, nhưng nếu nhân lũy tiến sẽ tăng sức mạnh rất nhanh. R&D cần so sánh tăng tuyến tính, cộng theo base stat hay tăng theo từng nhóm chỉ số; phải hiển thị tổng chi phí và xác suất nếu có thất bại.
+
+8.5. Rarity Upgrade, Transfer và Dismantle
+
+Rarity upgrade cho phép chuyển item lên bậc hiếm cao hơn bằng nguyên liệu hiếm. Upgrade transfer cho phép chuyển một phần cấp nâng cấp từ item cũ sang item mới để giảm cảm giác mất công sức. Dismantle đổi item không dùng thành Essence/vật liệu; phần thưởng cần phụ thuộc item level, rarity và trạng thái upgrade.
+
+8.6. Gear Set và Relic
+
+Gear set tạo mục tiêu sưu tầm và khuyến khích build chuyên biệt. Đề xuất có bonus 2 món và 4 món. Các hướng set gồm Elemental, Reaction, Crit, Mana và Hybrid. Relic nên có hiệu ứng đặc thù hơn affix thông thường, ví dụ thay đổi điều kiện reaction hoặc cơ chế hồi mana.
+
+8.7. Economy
+
+Tài nguyên
+
+Vai trò dự kiến
+
+Nguồn tiêu biểu
+
+Essence
+
+Currency phổ thông cho nâng cấp/reroll/chế tạo
+
+Boss, dungeon, dismantle, idle.
+
+Holy Light Dust
+
+Tài nguyên đặc biệt cho nâng cấp/hoạt động cấp cao
+
+Quest, boss đặc biệt, vùng Quang hoặc sự kiện.
+
+Elemental Materials
+
+Vật liệu riêng của 9 nguyên tố
+
+Quái, boss, dungeon và expedition theo vùng.
+
+R&D cần lập economy sink/source chart để tránh lạm phát hoặc thiếu hụt tài nguyên. Mỗi hệ thống tiêu hao phải có nguồn kiếm phù hợp. Rương 60 Essence là chi phí tham khảo, cần cân bằng theo tốc độ kiếm và giá trị loot.
+
+8.8. Loot và định hướng RNG
+
+CHỜ XÁC NHẬN. Đề xuất Hybrid Crafting: loot ngẫu nhiên tạo bất ngờ; chế tạo có mục tiêu bảo đảm người chơi tiến gần món đồ cần. Cần xác định pity, duplicate protection, target farming và cách xử lý item không dùng.
+
+9. Nội dung PvE và hoạt động
+
+9.1. Quái thường và Elite
+
+Quái thường giới thiệu pattern cơ bản và cung cấp nguyên liệu. Elite có thêm modifier, kỹ năng hoặc tương tác nguyên tố để buộc người chơi đổi cách đánh. Biến thể quái nên khác về hành vi, không chỉ tăng máu hoặc đổi màu.
+
+9.2. Boss và Guardian
+
+Boss là điểm mốc tiến trình vùng. Mỗi boss nên có theme, lore, affinity, phase, pattern, mechanic, reward table và điều kiện unlock. Boss đầu vùng có thể dạy cơ chế nguyên tố; boss cuối vùng kiểm tra khả năng kết hợp build.
+
+9.3. Dungeon
+
+Dungeon là encounter nhiều phòng hoặc chuỗi thử thách có mục tiêu rõ. Normal dạy cơ chế; Hard tăng áp lực và thêm modifier; Nightmare kết hợp nhiều cơ chế, giới hạn tài nguyên hoặc yêu cầu chiến thuật. Không tăng độ khó bằng cách chỉ nhân HP.
+
+9.4. Survival Arena
+
+Survival là chế độ vượt wave. Sau mỗi cụm wave, người chơi chọn một trong ba buff ngẫu nhiên. Buff chỉ có hiệu lực trong lượt chạy hiện tại, tạo build tạm thời và khiến mỗi lượt khác nhau. Kết quả có thể dựa trên wave cao nhất, thời gian sống và mục tiêu phụ.
+
+9.5. Quest
+
+Loại nhiệm vụ
+
+Mục tiêu thiết kế
+
+Ví dụ
+
+Main Quest
+
+Dẫn dắt story và mở khóa
+
+Đánh bại Guardian vùng Hỏa.
+
+Side Quest
+
+Khuyến khích thử cơ chế/build
+
+Kích hoạt 3 reaction khác nhau trong một encounter.
+
+Daily/Rotating
+
+Tạo mục tiêu ngắn hạn; không bắt buộc online liên tục
+
+Hoàn thành 2 dungeon đã mở.
+
+Achievement
+
+Ghi nhận cột mốc dài hạn
+
+Khám phá đủ reaction hoặc mastery một phép.
+
+Quest objective cần có progress event rõ ràng. Nhiệm vụ không nên yêu cầu thao tác mơ hồ; cần hiển thị tiến độ, điều kiện hoàn thành và phần thưởng trước khi nhận.
+
+9.6. Quy mô nội dung mục tiêu
+
+Mục tiêu đầy đủ đề xuất: 18–24 main boss, 15–20 sub-boss, 25–35 quái thường, 12–15 dungeon, 35–45 main quest, 50–70 side quest, 60–80 achievement. Đây là quy mô dài hạn, không phải phạm vi MVP.
+
+10. Idle, Expedition và Offline Rewards
+
+10.1. Mục tiêu
+
+Idle giúp người chơi nhận tiến triển khi không trực tiếp điều khiển, nhưng không được thay thế hoàn toàn gameplay chủ động. Offline rewards cần bổ trợ tài nguyên phổ thông và tạo động lực quay lại.
+
+10.2. Ba hoạt động
+
+Hoạt động
+
+Luồng
+
+Giới hạn/điều kiện
+
+Offline Boss Farming
+
+Chọn boss đã mở khóa/đã vượt qua; đặt thời gian; khi quay lại nhận EXP, Essence và vật liệu.
+
+Không farm boss chưa mở khóa; reward theo hiệu suất mô phỏng.
+
+Expedition
+
+Chọn đội/nhân vật hoặc cấu hình; chọn tuyến; chờ thời lượng; nhận loot đặc trưng.
+
+Có thể có nhiều tuyến nhưng giới hạn số expedition đồng thời.
+
+Offline Dungeon
+
+Chọn dungeon đã clear và đủ điều kiện auto-clear; hệ thống tính số lượt hoàn thành.
+
+Chỉ áp dụng dungeon đã được chứng minh năng lực clear.
+
+10.3. Tính toán offline
+
+Không mô phỏng từng frame trong thời gian offline. Khi người chơi quay lại, hệ thống lấy timestamp lần lưu cuối, tính elapsed time, áp dụng cap và tính số lượt/tiến độ có thể hoàn thành. Kết quả cần có deterministic rules hoặc seed để kiểm thử.
+
+Offline cap đề xuất là 8 giờ, reward cơ bản 100% trong cap. Đây là giá trị cần cân bằng. Trang bị hiếm, vật phẩm độc quyền và phần thưởng có tác động lớn đến build nên có giới hạn hoặc hệ số riêng.
+
+10.4. Báo cáo khi đăng nhập
+
+Hiển thị thời gian offline được tính và phần thời gian vượt cap nếu có.
+
+Hiển thị hoạt động đã hoàn thành, số lượt, tài nguyên và vật phẩm nhận được.
+
+Cho phép xem chi tiết loot; không yêu cầu animation kéo dài.
+
+Chỉ cộng thưởng một lần; lưu trạng thái claim an toàn trước khi hiển thị kết quả.
+
+10.5. Rủi ro đồng hồ và save
+
+Game offline không thể chống tuyệt đối việc chỉnh giờ hệ thống hoặc sửa save. Có thể dùng timestamp monotonic trong phiên, lưu mốc gần nhất, giới hạn elapsed time bất thường và kiểm tra tính hợp lệ của reward. Không nên tạo nền kinh tế phụ thuộc hoàn toàn vào độ chính xác của đồng hồ.
+
+11. Cốt truyện và trình bày
+
+Cốt truyện đóng vai trò tạo ngữ cảnh và động lực khám phá. Nhân vật thức tỉnh tại Sanctuary khi các nguồn nguyên tố mất cân bằng. Người chơi lần lượt tìm hiểu các vùng, đánh bại Guardian và thu thập mảnh tinh thể để mở đường đến Chaos Abyss. Thế lực đứng sau sự mất cân bằng được hé lộ qua mô tả, nhật ký và các cuộc đối thoại.
+
+11.1. Phương thức kể chuyện
+
+Hội thoại ngắn trước/sau boss hoặc khi mở vùng.
+
+Boss codex ghi lại nguồn gốc, tính cách và lý do bảo vệ vùng.
+
+Journal ghi chú sự kiện và kiến thức nguyên tố.
+
+Môi trường kể chuyện qua kiến trúc, vật thể, ánh sáng và dấu vết chiến đấu.
+
+Animation ngắn cho các khoảnh khắc mở khóa hoặc boss phase quan trọng.
+
+11.2. Phạm vi narrative
+
+Không yêu cầu cinematic dài, lồng tiếng toàn bộ hoặc hệ thống lựa chọn phân nhánh ở MVP. Cần giữ nhịp nhanh để người chơi sớm quay lại gameplay. Cốt truyện nên có phần mở đầu, mục tiêu từng vùng, bước ngoặt và kết thúc campaign cơ bản.
+
+12. UI/UX và hình ảnh
+
+12.1. Art Direction
+
+Phong cách Stylized 3D fantasy, hình khối rõ, màu sắc giàu tương phản, có thể hơi chibi nhưng không quá trẻ con. Nhân vật, quái và boss cần silhouette dễ phân biệt. Mỗi nguyên tố có ngôn ngữ hình ảnh nhất quán.
+
+12.2. Combat Readability
+
+Telegraph boss phải dễ phân biệt với VFX gây damage.
+
+Status icons có màu/shape riêng, không chỉ dựa vào màu sắc.
+
+Hiệu ứng reaction cần nổi bật nhưng không che mục tiêu hoặc vùng nguy hiểm.
+
+Cho phép giảm particle, bloom, screen shake và hiệu ứng hậu kỳ.
+
+Damage numbers cần có phân cấp: thường, critical, reaction, heal/shield.
+
+12.3. Điều hướng
+
+Desktop có thể dùng điều hướng bên trái và HUD bên phải; mobile có thể dùng bottom navigation nếu được hỗ trợ. Các nhóm màn hình nên được tổ chức theo nhiệm vụ người chơi: Home/Hub, World/Activities, Magic/Research, Inventory/Forge, Quest/Codex.
+
+12.4. UX state
+
+Locked: hiển thị điều kiện mở khóa.
+
+Available: có thể thao tác.
+
+New: có nội dung mới chưa xem.
+
+Insufficient Resource: hiển thị thiếu gì và số lượng cần.
+
+Invalid Action: giải thích vì sao không thể thực hiện.
+
+Confirmation: yêu cầu xác nhận với thao tác tiêu hao lớn hoặc không thể hoàn tác.
+
+12.5. Accessibility và thiết lập
+
+Đề xuất có tùy chọn giảm hiệu ứng, âm lượng riêng cho music/SFX, rung màn hình, kích thước UI và độ tương phản. Cần tránh truyền đạt mechanic chỉ bằng màu; kết hợp icon, shape, text và animation.
+
+13. Lưu trữ dữ liệu và trải nghiệm offline
+
+13.1. Lưu cục bộ
+
+IndexedDB được đề xuất làm kho save chính vì hỗ trợ dữ liệu có cấu trúc và dung lượng lớn hơn LocalStorage. LocalStorage chỉ nên dùng cho tùy chọn nhỏ nếu cần. Persistence layer phải độc lập với UI và simulation.
+
+13.2. Save Schema
+
+Nhóm dữ liệu
+
+Nội dung
+
+metadata
+
+Save version, createdAt, updatedAt, playTime, lastOfflineTimestamp.
+
+player
+
+Level, EXP, base stats, current resources, currencies.
+
+progression
+
+Unlocked zones, bosses, dungeons, quests, achievements.
+
+magic
+
+Unlocked spells, equipped spells, mastery, aspects, reaction journal.
+
+inventory
+
+Items, equipment slots, materials, relics, item IDs.
+
+idle
+
+Active expeditions, selected farming activity, last claim state.
+
+settings
+
+Audio, graphics, control preferences, language.
+
+13.3. Autosave và transaction
+
+Autosave tại các mốc quan trọng: nhận thưởng, nâng cấp, thay trang bị, mở khóa, hoàn thành quest và thay đổi cài đặt. Với thao tác tiêu hao tài nguyên, cập nhật inventory và currency cần được ghi theo transaction để tránh trường hợp trừ tiền nhưng không nhận vật phẩm.
+
+13.4. Export/Import
+
+Export tạo file JSON có version và metadata.
+
+Import phải validate schema, kiểm tra dữ liệu bắt buộc và cảnh báo nếu save không tương thích.
+
+Trước khi import cần tạo backup save hiện tại.
+
+Không chấp nhận object có giá trị âm, ID trùng hoặc item không hợp lệ.
+
+Hiển thị lỗi dễ hiểu và không ghi đè save tốt nếu import thất bại.
+
+13.5. Migration và phục hồi
+
+Mỗi phiên bản save cần có migration function từ version cũ sang version mới. Migration phải có test fixture cho các version quan trọng. Nếu dữ liệu hỏng, hệ thống nên thử backup gần nhất và thông báo rõ; không tự âm thầm reset tiến trình.
+
+13.6. Save Slot
+
+CHỜ XÁC NHẬN số lượng save slot. R&D cần đề xuất cách lưu nhiều profile, cách đặt tên, xóa slot và backup. Việc reset phải có xác nhận hai bước hoặc yêu cầu nhập từ khóa để tránh thao tác nhầm.
+
+14. Kiến trúc kỹ thuật đề xuất
+
+Kiến trúc cần phân tách simulation, rendering, UI, content và persistence. Mục tiêu là dễ mở rộng số lượng reaction/boss/item mà không làm logic gameplay phụ thuộc vào scene hoặc component UI.
+
+Module
+
+Trách nhiệm và ranh giới
+
+src/app
+
+Composition root, route/screen orchestration, bootstrap.
+
+src/core
+
+EventBus, CommandBus, clock, configuration, seeded random, shared types.
+
+src/sim
+
+Pure gameplay rules: combat, boss, spells, elements, reactions, character, progression, equipment, crafting, relic, dungeon, quest, expedition, idle, economy.
+
+src/content
+
+Data-driven definitions cho spell, element, reaction, boss, zone, quest, item, relic và balance tables.
+
+src/scene
+
+Three.js renderer, entities, animation, camera, environment, VFX, shaders.
+
+src/audio
+
+Audio manager, sound definitions, spatial/positional audio nếu cần.
+
+src/persistence
+
+IndexedDB adapter, SaveManager, schema validation, migration, offline calculator.
+
+src/ui
+
+React UI theo feature; phát command và subscribe state/events.
+
+14.1. Quy tắc phụ thuộc
+
+sim không import React, Three.js hoặc browser-specific rendering code.
+
+scene nhận state/event từ simulation và chỉ hiển thị; không quyết định damage/loot.
+
+content không chứa logic thực thi; chỉ chứa dữ liệu cấu hình.
+
+persistence là cổng duy nhất đọc/ghi save.
+
+UI không sửa trực tiếp domain state; thao tác thông qua command/use case.
+
+Core không được trở thành nơi chứa mọi logic; chỉ giữ primitive dùng chung.
+
+14.2. Simulation và fast-forward
+
+Simulation nên có thể chạy theo tick hoặc bước thời gian độc lập với FPS. Với offline, hệ thống có thể chạy mô phỏng rút gọn hoặc công thức thống kê. Cần có interface thống nhất nhận config gồm seed, deltaTime và maxDuration; trả về kết quả gồm victory, duration, totalDamage, reactionsTriggered và rewards.
+
+14.3. Seeded RNG
+
+Các hệ thống loot, crit, random buff và simulation test nên dùng RNG có seed. Điều này cho phép tái lập bug, so sánh balance trước/sau và chạy batch simulation.
+
+14.4. Observability
+
+Dù là game offline, cần log/debug overlay cho combat event, reaction trigger, reward calculation, save migration và performance. Có thể tắt ở production hoặc chỉ bật qua developer mode.
+
+15. Cân bằng, hiệu năng và kiểm thử
+
+15.1. Balance methodology
+
+Không cân bằng chỉ dựa vào cảm giác của người thiết kế. R&D cần tạo công cụ chạy mô phỏng nhiều build, boss và điều kiện để so sánh clear time, win rate, mana efficiency, damage contribution và survivability.
+
+15.2. Chỉ số cần theo dõi
+
+Thời gian trung bình để clear boss theo level/build.
+
+Tỷ lệ thắng theo nguyên tố và chiến thuật Auto.
+
+Damage contribution của direct hit, DoT và reaction.
+
+Mana downtime và số lần không thể cast.
+
+Tỷ lệ sử dụng từng phép/aspect/relic.
+
+Số lần chết và nguyên nhân chính.
+
+Giá trị tài nguyên kiếm/tiêu theo giờ.
+
+Thời gian để mở khóa các mốc tiến trình.
+
+15.3. Mục tiêu thời lượng tham khảo
+
+Mốc tiến trình
+
+Thời lượng tham khảo
+
+Điều kiện đánh giá
+
+Tutorial
+
+0–2 giờ
+
+Người chơi hiểu Hub, phép, reaction và Auto/Manual.
+
+Chapter đầu
+
+2–5 giờ
+
+Mở được một số vùng và boss mới.
+
+Khám phá nguyên tố
+
+5–12 giờ
+
+Người chơi thử nhiều nguyên tố/reaction.
+
+Build cơ bản
+
+12–20 giờ
+
+Có build có chủ đích, mastery và gear.
+
+Dungeon cao
+
+20–30 giờ
+
+Người chơi cần tối ưu build và cơ chế.
+
+Hoàn thành story
+
+30–40 giờ
+
+Campaign và boss chính hoàn tất.
+
+Collection/endgame
+
+40–50 giờ
+
+Mục tiêu sưu tầm và thử thách dài hạn.
+
+Các con số là mục tiêu định hướng, không phải cam kết. Cần kiểm chứng qua playtest; nếu thời lượng tăng nhưng quyết định gameplay không tăng thì đó không phải tiến triển tốt.
+
+15.4. QA và test cases
+
+Test mọi cặp reaction và bộ ba reaction hợp lệ, bao gồm thứ tự áp dụng khác nhau.
+
+Test status stack, refresh, consume, immunity và cleanse.
+
+Test Auto AI khi thiếu mana, cooldown đồng thời, boss phase transition và nhiều mục tiêu.
+
+Test save khi đóng tab đột ngột, reload, import sai, migration và quota IndexedDB.
+
+Test offline elapsed âm, quá cap, timestamp bất thường và claim trùng.
+
+Test hiệu năng với nhiều projectile, particle, shader và boss summon.
+
+Test thao tác nâng cấp/reroll khi tài nguyên vừa đủ, thiếu một đơn vị hoặc click liên tục.
+
+15.5. Performance
+
+Mục tiêu desktop 60 FPS là mục tiêu tham khảo, cần xác định cấu hình máy và trình duyệt chuẩn. Cần pooling projectile/particle, giới hạn VFX đồng thời, cleanup GPU resources, giảm shader cost và có quality presets. Nếu hỗ trợ mobile, cần một ngân sách hiệu năng riêng.
+
+16. Quy mô nội dung mục tiêu
+
+Bảng dưới là quy mô nội dung hướng tới khi game đạt trạng thái đầy đủ. Không phải tất cả nội dung phải được sản xuất trước MVP.
+
+Hạng mục
+
+Quy mô mục tiêu
+
+Phân rã/ghi chú
+
+Nguyên tố
+
+9
+
+Mỗi nguyên tố có vai trò và status riêng.
+
+Phép
+
+27
+
+3 phép/nguyên tố.
+
+Aspect
+
+27
+
+3 aspect/nguyên tố.
+
+Reaction
+
+53
+
+45 binary/same-element + 8 triple theo ý tưởng gốc.
+
+Vùng
+
+9 vùng nguyên tố + 1 khởi đầu + 1 endgame
+
+Cần phân biệt vùng, map và biome.
+
+Main Boss
+
+18–24
+
+Nhiều phase/pattern.
+
+Sub-boss
+
+15–20
+
+Có thể xuất hiện trong dungeon/elite route.
+
+Normal Monsters
+
+25–35
+
+Có biến thể hành vi.
+
+Dungeon
+
+12–15
+
+Nhiều mức độ khó.
+
+Main Quest
+
+35–45
+
+Dẫn campaign.
+
+Side Quest
+
+50–70
+
+Khuyến khích build/reaction.
+
+Relic
+
+30–40
+
+Hiệu ứng build.
+
+Gear Set
+
+12–18
+
+Bonus 2/4 món.
+
+Achievement
+
+60–80
+
+Collection, combat, progression.
+
+Game Modes
+
+6–7
+
+Cần thống nhất cách đếm mode con và hoạt động.
+
+Khuyến nghị sản xuất theo batch. Mỗi batch cần hoàn thiện cả data, VFX/audio, UI, localization nếu có, QA và balance; không nên chỉ đếm số lượng asset.
+
+17. Lộ trình triển khai đề xuất
+
+Giai đoạn
+
+Phạm vi chi tiết
+
+Deliverables / Exit Criteria
+
+Phase 0 – Audit & Design
+
+Audit source hiện tại; map code với yêu cầu; xác định phần tái sử dụng; chốt data model và UX flow.
+
+Audit report; risk register; architecture proposal; backlog đã estimate; các quyết định cần chủ sản phẩm chốt.
+
+Phase 1 – Vertical Slice
+
+Sanctuary cơ bản; một vùng; một Guardian nhiều phase; đại diện 9 nguyên tố; một số phép; reaction 2/3 nguyên tố; Auto/Manual; gear/forge cơ bản; save/offline mẫu.
+
+Một vòng chơi hoàn chỉnh có thể trải nghiệm; save/load ổn định; chứng minh core loop và combat fun.
+
+Phase 2 – Core Systems
+
+Đủ 27 phép, 53 reaction, aspects, mastery, talent, itemization, economy và công cụ balance.
+
+Hệ thống dữ liệu hoàn chỉnh; test tự động; không có reaction/status lỗi nghiêm trọng.
+
+Phase 3 – World & PvE
+
+Mở rộng vùng, boss, quái, dungeon, quest và narrative.
+
+Campaign có tiến trình; các vùng có cơ chế riêng; nội dung được QA.
+
+Phase 4 – Idle & Endgame
+
+Expedition, offline dungeon, survival/endless, boss endgame, relic/achievement collection.
+
+Endgame có mục tiêu; offline rewards cân bằng; hoạt động lặp lại có giá trị.
+
+Phase 5 – Polish & Release
+
+UI polish, VFX/audio, performance, accessibility, save migration, QA và build release.
+
+Release candidate; checklist nghiệm thu đạt; backup/migration và crash recovery được kiểm tra.
+
+Không chuyển phase chỉ vì đã hoàn thành số lượng task. Cần đạt exit criteria về trải nghiệm, độ ổn định và khả năng kiểm thử.
+
+18. Tiêu chí nghiệm thu cấp sản phẩm
+
+Các tiêu chí dưới đây dùng để xác nhận game đã có một trải nghiệm hoàn chỉnh ở cấp hệ thống. R&D cần chuyển chúng thành test cases có bước thực hiện, dữ liệu đầu vào và kết quả mong đợi.
+
+Người chơi có thể tạo/tiếp tục save, hoàn thành tutorial và hiểu được Hub.
+
+Người chơi có thể vào vùng, tham gia encounter, thắng/thua và quay về Hub mà không mất state.
+
+Người chơi có thể trang bị tối đa năm phép và chuyển giữa Auto/Manual theo thiết kế.
+
+Auto AI chọn phép theo chiến thuật, xử lý mana/cooldown và có fallback hợp lệ.
+
+Manual cho phép người chơi chủ động dùng phép và phản ứng với boss telegraph.
+
+Status nguyên tố và reaction được kích hoạt đúng điều kiện, hiển thị đúng và lưu Journal khi khám phá lần đầu.
+
+Boss có phase/mechanic riêng, telegraph rõ và không bị kẹt state.
+
+Phần thưởng được tính và claim đúng một lần.
+
+Người chơi có thể nâng cấp, reroll, imprint hoặc dismantle theo quy tắc; tài nguyên không bị âm hoặc mất bất thường.
+
+Quest progress cập nhật theo gameplay event và không tự hoàn thành sai.
+
+Offline rewards tuân thủ cap, chỉ áp dụng nội dung đủ điều kiện và không claim trùng.
+
+Save tồn tại sau khi đóng/mở trình duyệt; export/import/migration hoạt động.
+
+Không có lỗi nghiêm trọng gây mất save, softlock, crash hoặc tiến trình không thể tiếp tục.
+
+Hiệu năng đạt ngưỡng đã xác định trên cấu hình mục tiêu.
+
+19. Các quyết định còn chờ xác nhận
+
+Quyết định
+
+Phương án
+
+Đề xuất ban đầu
+
+Tác động nếu chưa chốt
+
+Di chuyển combat
+
+Đứng cố định / tự do / giới hạn
+
+Giới hạn, ưu tiên né telegraph
+
+Ảnh hưởng camera, input, boss design, scene và mobile.
+
+Hình phạt khi chết
+
+Retry / mất currency / durability
+
+Retry không mất tài nguyên trong giai đoạn đầu
+
+Ảnh hưởng economy và mức độ khó.
+
+Build preset
+
+3 / 5 / mở rộng
+
+5 slot
+
+Ảnh hưởng UI, save schema và UX.
+
+Nguồn trang bị
+
+RNG cao / hybrid / targeted
+
+Hybrid crafting
+
+Ảnh hưởng loot table và economy.
+
+Nhân vật
+
+Cố định / tùy chỉnh / nhiều class
+
+Một nhân vật có tùy chỉnh ngoại hình
+
+Ảnh hưởng animation, rig, art scope.
+
+Monetization
+
+Không / premium / cosmetic
+
+Không monetization ở định hướng hiện tại
+
+Ảnh hưởng economy, UX và kiến trúc sản phẩm.
+
+Các quyết định bổ sung cần làm rõ: desktop/mobile priority, hỗ trợ tay cầm, số save slot, reset talent, pity system, daily quest offline, ngôn ngữ, accessibility, cloud backup có/không và chính sách dữ liệu người chơi.
+
+20. Câu hỏi yêu cầu nhóm R&D phản hồi
+
+Kiến trúc hiện tại có thể mở rộng theo Hub + vùng độc lập + simulation tách rời không? Cần refactor ở đâu?
+
+Những module hiện tại có thể giữ lại? Những phần nào có rủi ro phải viết lại?
+
+Đề xuất data schema cho spell, status, reaction, boss, item và quest như thế nào?
+
+53 reaction có khả thi trong phạm vi nguồn lực? Nên chia batch thiết kế/triển khai ra sao?
+
+Auto AI nên dùng rule-based, scoring hay utility AI? Phương án nào đủ tốt và dễ cân bằng?
+
+Offline simulation nên tính theo công thức thống kê hay chạy simulation rút gọn?
+
+IndexedDB, migration và export/import cần cấu trúc ra sao để giảm rủi ro mất save?
+
+Mục tiêu thời lượng 20–50 giờ có phù hợp với số lượng nội dung và đội ngũ?
+
+Vertical slice cần những tính năng tối thiểu nào để kiểm chứng combat fun và core loop?
+
+Rủi ro hiệu năng lớn nhất trong Three.js/VFX/particle là gì và cách kiểm soát?
+
+Đề xuất phạm vi MVP, Alpha, Beta và bản nội dung đầy đủ?
+
+Ước lượng nhân lực, thời gian, phụ thuộc và rủi ro cho từng phase?
+
+21. Ưu tiên triển khai và khuyến nghị
+
+Ưu tiên số một là chứng minh game có core loop hấp dẫn trước khi mở rộng số lượng nội dung. Không nên bắt đầu bằng việc sản xuất đủ 27 phép, 53 reaction hoặc hàng chục boss nếu chưa xác minh được một trận chiến có đủ lựa chọn và phản hồi.
+
+Ưu tiên
+
+Nội dung
+
+Lý do
+
+P0
+
+Audit source, core loop, combat resolver, save
+
+Tránh xây trên nền tảng lỗi hoặc phải viết lại.
+
+P1
+
+Vertical slice Hub → encounter → reward → progression
+
+Chứng minh trải nghiệm từ đầu đến cuối.
+
+P2
+
+Auto/Manual và một boss có mechanic
+
+Kiểm chứng bản sắc chiến đấu.
+
+P3
+
+Reaction/status và build cơ bản
+
+Tạo chiều sâu chiến thuật.
+
+P4
+
+Equipment/economy/offline reward
+
+Tạo tiến trình dài hạn và offline loop.
+
+P5
+
+Mở rộng content, endgame, polish
+
+Chỉ mở rộng sau khi nền tảng ổn định.
+
+Câu hỏi quyết định chất lượng: trong 10–20 phút chơi chủ động, người chơi có được đưa ra các quyết định thú vị không? Sau vài giờ, họ có mục tiêu mới và build mới để thử không? Nếu câu trả lời chưa rõ, cần điều chỉnh hệ thống trước khi tăng số lượng nội dung.
+
+Phụ lục A. Các mode từ ý tưởng gốc và cách tích hợp
+
+Mode gốc
+
+Mục tiêu
+
+Cách tích hợp đề xuất
+
+Boss Idle
+
+Trải nghiệm đánh boss có thể tự động hoặc thủ công; dùng 5 phép; Space có thể hỗ trợ hồi mana theo thiết kế gốc.
+
+Trở thành encounter combat chuẩn, có thể bật Auto; thao tác hồi mana cần được đánh giá để tránh tạo input bắt buộc.
+
+Dual Spell Collision
+
+Quan sát hai phép/nguyên tố va chạm và tạo reaction.
+
+Đưa vào Viện Nghiên Cứu; dùng để học, thử nghiệm và lưu reaction.
+
+Free Casting
+
+Tung phép tự do, quan sát animation nhiều giai đoạn và dấu vết trên mặt đất.
+
+Đưa thành sandbox trong khu nghiên cứu; không ảnh hưởng tài nguyên/tiến trình chính.
+
+Các mode cần chia sẻ cùng hệ thống spell/status/reaction để kết quả trong sandbox không khác logic combat thực tế, trừ những giới hạn được công bố.
+
+Phụ lục B. Trạng thái và tài nguyên từ thiết kế gốc
+
+Nhóm
+
+Dữ liệu đã xuất hiện trong ý tưởng
+
+Việc R&D cần làm rõ
+
+Player
+
+Level, EXP, currency, mana, shield, upgrades.
+
+HP/defense, stat source, level curve, reset behavior.
+
+Combat
+
+Spells, cooldowns, boss HP, elemental counter, marks, DoT, debuff, mana drain.
+
+Status schema, boss phase, damage resolver, effect stacking.
+
+Collection
+
+Equipment, inventory 40 slots, aspects, discovered reactions.
+
+Inventory expansion, item identity, duplicate rules, storage schema.
+
+Equipment
+
+4 slots, rarity, 8 affix groups, imprint, +0 to +15, reroll, rarity upgrade, chest, dismantle.
+
+Rarity naming, affix pool, cost curve, failure rules.
+
+Economy
+
+Essence, Holy Light Dust, 9 elemental materials.
+
+Source/sink, caps, loot rates, crafting recipes.
+
+Architecture
+
+src/sim, src/scene, src/audio, React UI/App.
+
+Audit actual source, dependency boundaries, migration plan.
+
+Inventory 40 slot là thông số từ thiết kế gốc. Cần xác nhận đây là giới hạn cứng, giới hạn ban đầu hay có thể mở rộng; khi đầy inventory cần có quy tắc xử lý loot (tự động dismantle, gửi kho, hoặc không nhận).
+
+Phụ lục C. Định nghĩa sơ bộ các đối tượng dữ liệu
+
+Entity
+
+Trường dữ liệu cốt lõi gợi ý
+
+Spell
+
+id, name, elementId, tier, manaCost, cooldown, castTime, targeting, damageProfile, statusEffects, vfxId, audioId, masteryTrack, tags.
+
+ElementStatus
+
+id, elementId, duration, stackLimit, refreshRule, consumeRule, intensity, immunityTags.
+
+Reaction
+
+id, inputStatuses, priority, consumePolicy, effectProfile, damageProfile, duration, discoveryReward, vfxId.
+
+Boss
+
+id, zoneId, affinity, resistances, phases, patterns, mechanics, rewardTable, unlockCondition.
+
+Item
+
+id, slot, itemLevel, rarity, baseStats, affixes, imprint, upgradeLevel, setId.
+
+Quest
+
+id, type, prerequisites, objectives, progressRules, rewards, unlocks.
+
+SaveGame
+
+version, metadata, player, progression, magic, inventory, idle, settings.
+
+Các entity trên chỉ là gợi ý để R&D chuẩn hóa theo codebase. Cần dùng ID ổn định, schema versioning và validation để nội dung cũ không bị hỏng khi cập nhật.
+
+Phụ lục D. Glossary
+
+Thuật ngữ
+
+Định nghĩa
+
+Hub
+
+Khu trung tâm để quản lý nhân vật, nâng cấp và chọn hoạt động.
+
+Guardian
+
+Boss đại diện cho một vùng/nguyên tố.
+
+Spell
+
+Kỹ năng phép thuật người chơi có thể trang bị và sử dụng.
+
+Aspect
+
+Lớp tùy biến thay đổi cách vận hành phép/nguyên tố.
+
+Elemental Status
+
+Trạng thái nguyên tố được áp dụng lên mục tiêu.
+
+Reaction
+
+Hiệu ứng phát sinh khi các status/nguyên tố thỏa điều kiện kết hợp.
+
+Mastery
+
+Tiến trình nâng cao riêng của phép hoặc hệ thống.
+
+Relic
+
+Vật phẩm đặc biệt tạo hiệu ứng build.
+
+Expedition
+
+Hoạt động gửi đi và nhận phần thưởng sau thời gian.
+
+Vertical Slice
+
+Một phần game nhỏ nhưng hoàn chỉnh từ đầu đến cuối, dùng để kiểm chứng nền tảng trải nghiệm.
+

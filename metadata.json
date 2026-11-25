@@ -1,0 +1,6 @@
+{
+  "name": "Elemental Saga",
+  "description": "Game RPG phép thuật 3D Stylized Fantasy kết hợp Idle và Action RPG với Thánh Điện Khởi Nguyên, 9 nguyên tố, 27 phép thuật và 53 phản ứng nguyên tố.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

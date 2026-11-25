@@ -1,0 +1,833 @@
+import React, { useState } from 'react';
+import { ASPECTS } from '../../content/aspects';
+import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
+import { REACTIONS, findReactionByElements } from '../../content/reactions';
+import { SPELLS, SPELL_MAP } from '../../content/spells';
+import { TALENT_NODES } from '../../content/talents';
+import { ElementId, ReactionDef, SaveGame, SpellDef } from '../../core/types';
+import { spentTalentPoints, totalTalentPointsForLevel } from '../../sim/characterStats';
+import { ElementSvgIcon } from '../shared/ElementIcons';
+
+interface MagicPanelProps {
+  save: SaveGame;
+  onEquipSpell: (slotIndex: number, spellId: string) => void;
+  onLearnSpell: (spellId: string) => void;
+  onUpgradeMastery: (spellId: string) => void;
+  onUpgradeTalent: (nodeId: string) => void;
+  onResetTalents: () => void;
+  onSwitchBuild: (buildIdx: number) => void;
+  onClose: () => void;
+}
+
+export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
+  save,
+  onEquipSpell,
+  onLearnSpell,
+  onUpgradeMastery,
+  onUpgradeTalent,
+  onResetTalents,
+  onSwitchBuild,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'spells' | 'talents'>('spells');
+  const [filterEl, setFilterEl] = useState<ElementId | 'all'>('all');
+  const [activeSlot, setActiveSlot] = useState(0);
+
+  const totalPoints = totalTalentPointsForLevel(save.player.level);
+  const usedPoints = spentTalentPoints(save.player.talents);
+  const availPoints = Math.max(0, totalPoints - usedPoints);
+
+  const filteredSpells =
+    filterEl === 'all' ? SPELLS : SPELLS.filter((s) => s.element === filterEl);
+
+  return (
+    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+      <div
+        role="dialog"
+        aria-label="Thư Viện Pháp Thuật"
+        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
+                Thư Viện Pháp Thuật · 27 Phép · 5 Bộ Build
+              </div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
+                {tab === 'spells' ? 'Quản Lý Phép & Thông Thạo' : `Cây Thiên Phú (Còn ${availPoints} điểm)`}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="sm:hidden min-h-[36px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setTab('spells')}
+              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'spells'
+                  ? 'bg-[#e6b85c] text-[#101522]'
+                  : 'bg-[#1a243e] text-[#cbd8ed]'
+              }`}
+            >
+              27 Phép Thuật
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('talents')}
+              className={`min-h-[36px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'talents'
+                  ? 'bg-[#e6b85c] text-[#101522]'
+                  : 'bg-[#1a243e] text-[#cbd8ed]'
+              }`}
+            >
+              Thiên Phú ({availPoints})
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="hidden sm:inline-flex min-h-[36px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+
+        {tab === 'spells' ? (
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* 5 Saved Builds + 5 Equipped Slots */}
+            <div className="bg-[#121a2e] border border-[#293654] rounded-xl p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#e6b85c]">Bộ Phép Đang Trang Bị (Chọn ô rồi bấm Gắn):</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {save.player.savedBuilds.map((b, idx) => (
+                    <button
+                      key={`${idx}-${b.name}`}
+                      type="button"
+                      onClick={() => onSwitchBuild(idx)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                        save.player.activeBuildIndex === idx
+                          ? 'bg-[#38bdf8] text-[#090d18]'
+                          : 'bg-[#1a233b] text-[#9cb0cf] hover:text-[#f4efe4]'
+                      }`}
+                    >
+                      Build {idx + 1}: {b.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2">
+                {save.magic.equippedSpells.slice(0, 5).map((id, idx) => {
+                  const sp = SPELL_MAP[id];
+                  const selected = activeSlot === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setActiveSlot(idx)}
+                      className={`p-2 rounded-lg border-2 text-left cursor-pointer ${
+                        selected
+                          ? 'bg-[#202d4d] border-[#fde047]'
+                          : 'bg-[#151e34] border-[#2c3a5c]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-[#e6b85c]">Ô {idx + 1}</span>
+                        {sp && <ElementSvgIcon element={sp.element} className="w-4 h-4" />}
+                      </div>
+                      <div className="text-xs font-bold text-[#f4efe4] truncate mt-1">
+                        {sp?.name ?? 'Trống'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Element Filter Bar */}
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFilterEl('all')}
+                className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
+                  filterEl === 'all' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#161f36] text-[#9cb0cf]'
+                }`}
+              >
+                Tất Cả (27)
+              </button>
+              {ELEMENT_LIST.map((el) => (
+                <button
+                  key={el.id}
+                  type="button"
+                  onClick={() => setFilterEl(el.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold cursor-pointer border ${
+                    filterEl === el.id
+                      ? 'bg-[#1e2a4a] text-[#f8f2e2]'
+                      : 'bg-[#121a2d] text-[#9cb0cf] border-[#263250]'
+                  }`}
+                  style={{ borderColor: filterEl === el.id ? el.colorHex : undefined }}
+                >
+                  <ElementSvgIcon element={el.id} className="w-3.5 h-3.5" />
+                  {el.name}
+                </button>
+              ))}
+            </div>
+
+            {/* Spell Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {filteredSpells.map((spell) => {
+                const learned = save.magic.learnedSpells.includes(spell.id);
+                const mastery = save.magic.spellMastery[spell.id]?.level ?? 1;
+                const isEquipped = save.magic.equippedSpells.includes(spell.id);
+                const learnCost = spell.tier === 'supreme' ? 850 : spell.tier === 'intermediate' ? 350 : 120;
+                const masteryCost = mastery * 180;
+                const tierLabel =
+                  spell.tier === 'supreme'
+                    ? 'Thượng Cấp'
+                    : spell.tier === 'intermediate'
+                      ? 'Trung Cấp'
+                      : 'Sơ Cấp';
+
+                return (
+                  <div
+                    key={spell.id}
+                    className="rounded-lg bg-[#131b30] border border-[#2a3759] p-3 flex flex-col justify-between gap-2"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <ElementSvgIcon element={spell.element} className="w-5 h-5" />
+                          <span className="font-bold text-sm text-[#f8f2e2]">{spell.name}</span>
+                        </div>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1d2742] text-[#e6b85c]">
+                          {tierLabel}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#9cb0cf] mt-1.5 leading-snug">
+                        {spell.description}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2 text-[10px] tabular-nums text-[#cbd8ed]">
+                        <span>DMG: <strong className="text-[#fde047]">{spell.baseDamage}</strong></span>
+                        <span>MP: <strong className="text-[#7dd3fc]">{spell.manaCost}</strong></span>
+                        <span>CD: <strong>{spell.cooldown}s</strong></span>
+                        {learned && (
+                          <span className="text-[#4ade80] font-bold">Thông Thạo Lv.{mastery}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-1.5 pt-2 border-t border-[#24304d]">
+                      {!learned ? (
+                        <button
+                          type="button"
+                          disabled={save.player.essence < learnCost}
+                          onClick={() => onLearnSpell(spell.id)}
+                          className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
+                            save.player.essence >= learnCost
+                              ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                              : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                          }`}
+                        >
+                          Học Phép ({learnCost} Tinh Hoa)
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onEquipSpell(activeSlot, spell.id)}
+                            className={`flex-1 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                              isEquipped
+                                ? 'bg-[#173629] text-[#4ade80] border border-[#4ade80]/50'
+                                : 'bg-[#213054] hover:bg-[#2a3d6b] text-[#f4efe4]'
+                            }`}
+                          >
+                            {isEquipped ? 'Gắn Lại Ô ' + (activeSlot + 1) : `Gắn Ô ${activeSlot + 1}`}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={save.player.essence < masteryCost}
+                            onClick={() => onUpgradeMastery(spell.id)}
+                            className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                              save.player.essence >= masteryCost
+                                ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                                : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                            }`}
+                          >
+                            +Lv ({masteryCost})
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex items-center justify-between bg-[#121a2e] rounded-lg px-4 py-2.5 border border-[#293654]">
+              <div className="text-xs text-[#cbd8ed] tabular-nums">
+                Điểm Thiên Phú Khả Dụng: <strong className="text-[#fde047] text-sm">{availPoints}</strong> / {totalPoints}
+              </div>
+              <button
+                type="button"
+                onClick={onResetTalents}
+                className="px-3 py-1 rounded bg-[#2d1a24] hover:bg-[#3f2232] text-[#fda4af] text-xs font-bold cursor-pointer"
+              >
+                Tẩy Điểm Miễn Phí
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {TALENT_NODES.map((node) => {
+                const rank = save.player.talents[node.id] ?? 0;
+                const maxed = rank >= node.maxRank;
+                return (
+                  <div
+                    key={node.id}
+                    className="rounded-lg bg-[#131b30] border border-[#2a3759] p-3 flex flex-col justify-between gap-2"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] text-[#e6b85c] font-bold uppercase">
+                        <span>{node.subBranch}</span>
+                        <span className="tabular-nums">
+                          {rank}/{node.maxRank}
+                        </span>
+                      </div>
+                      <div className="font-bold text-sm text-[#f8f2e2] mt-0.5">{node.name}</div>
+                      <p className="text-xs text-[#9cb0cf] mt-1">{node.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={maxed || availPoints <= 0}
+                      onClick={() => onUpgradeTalent(node.id)}
+                      className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
+                        maxed
+                          ? 'bg-[#173629] text-[#4ade80] cursor-default'
+                          : availPoints > 0
+                            ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                            : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                      }`}
+                    >
+                      {maxed ? 'Tối Đa' : 'Nâng Cấp (+1)'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface ElementalLabProps {
+  save: SaveGame;
+  slowMo: boolean;
+  onToggleSlowMo: () => void;
+  onRunCollision: (elements: ElementId[]) => ReactionDef | null;
+  onFreeCast: (spell: SpellDef) => void;
+  onEquipAspect: (element: ElementId, aspectId: string) => void;
+  onSaveExperiment: (elements: ElementId[], reaction: ReactionDef | null) => void;
+  onClose: () => void;
+}
+
+/**
+ * Elemental Research Lab (4 Modes — GDD §5.5, §5.8, §5.9):
+ * - lab: Song Pháp / Tam Pháp Va Chạm 3D (unobstructed center stage)
+ * - freecast: Tự Do Thi Triển 3D (Free Casting any of 27 spells, 0 Mana / 0 CD, 0.35x Slow-Mo)
+ * - aspects: 27 Elemental Aspects (select 1 of 3 playstyles per Element)
+ * - codex: 53-Reaction Codex + Saved Experiments
+ */
+export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
+  save,
+  slowMo,
+  onToggleSlowMo,
+  onRunCollision,
+  onFreeCast,
+  onEquipAspect,
+  onSaveExperiment,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'lab' | 'freecast' | 'aspects' | 'codex'>('lab');
+  const [elA, setElA] = useState<ElementId>('fire');
+  const [elB, setElB] = useState<ElementId>('water');
+  const [elC, setElC] = useState<ElementId | 'none'>('none');
+  const [freeSpellId, setFreeSpellId] = useState<string>('fire_sup');
+  const [freeCastCount, setFreeCastCount] = useState(0);
+  const [aspectFilter, setAspectFilter] = useState<ElementId | 'all'>('all');
+  const [lastResult, setLastResult] = useState<{
+    elements: ElementId[];
+    reaction: ReactionDef | null;
+  } | null>(null);
+
+  const discoveryBonusPct = Math.min(60, save.magic.discoveredReactions.length * 1.2);
+  const selectedFreeSpell = SPELL_MAP[freeSpellId] ?? SPELLS[0];
+  const equippedAspectCount = Object.values(save.magic.equippedAspects ?? {}).filter(Boolean).length;
+
+  const handleCollide = () => {
+    const els: ElementId[] = elC === 'none' ? [elA, elB] : [elA, elB, elC];
+    const reaction = onRunCollision(els);
+    setLastResult({ elements: els, reaction });
+  };
+
+  const handleTriggerFreeCast = () => {
+    onFreeCast(selectedFreeSpell);
+    setFreeCastCount((c) => c + 1);
+  };
+
+  const renderTopModeNav = () => (
+    <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5">
+      <button
+        type="button"
+        onClick={onToggleSlowMo}
+        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+          slowMo
+            ? 'bg-[#38bdf8] text-[#090d18] border-[#bae6fd]'
+            : 'bg-[#0e1424]/92 text-[#cbd8ed] border-[#3a4a6e]'
+        }`}
+      >
+        {slowMo ? '0.35x' : '1.0x'}
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab('lab')}
+        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+          tab === 'lab'
+            ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
+            : 'bg-[#141e36]/95 text-[#cbd8ed] border-[#32436b]'
+        }`}
+      >
+        Va Chạm 3D
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab('freecast')}
+        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+          tab === 'freecast'
+            ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
+            : 'bg-[#141e36]/95 text-[#cbd8ed] border-[#32436b]'
+        }`}
+      >
+        Tự Do Thi Triển
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab('aspects')}
+        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+          tab === 'aspects'
+            ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
+            : 'bg-[#141e36]/95 text-[#cbd8ed] border-[#32436b]'
+        }`}
+      >
+        27 Khía Cạnh ({equippedAspectCount}/9)
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab('codex')}
+        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
+          tab === 'codex'
+            ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
+            : 'bg-[#141e36]/95 text-[#fde047] border-[#c8a258]/60'
+        }`}
+      >
+        53 Phản Ứng
+      </button>
+      <button
+        type="button"
+        onClick={onClose}
+        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0e1424]/92 hover:bg-[#1b243d] border border-[#c8a258]/60 text-xs font-bold text-[#e6b85c] cursor-pointer whitespace-nowrap shrink-0"
+      >
+        Đóng
+      </button>
+    </div>
+  );
+
+  if (tab === 'lab' || tab === 'freecast') {
+    return (
+      <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-2 sm:p-3 pb-24 sm:pb-28 pt-safe">
+        {/* Top Lab Banner leaving center 3D stage 100% unobstructed */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+          <div className="pointer-events-auto flex items-center justify-between gap-2 bg-[#0e1424]/94 border border-[#4ade80]/60 rounded-xl px-3 sm:px-4 py-2 max-w-full sm:max-w-md">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#4ade80] font-bold truncate">
+                {tab === 'lab'
+                  ? 'Viện Nghiên Cứu · Song Pháp Va Chạm 3D'
+                  : 'Phòng Thử Phép Tự Do · 0 Mana · 0 CD'}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#cbd8ed] mt-0.5 tabular-nums">
+                Khám phá <strong className="text-[#fde047]">{save.magic.discoveredReactions.length}/53</strong> (+{discoveryBonusPct.toFixed(1)}% ST PỨ)
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded-lg bg-[#19233c] border border-[#c8a258]/60 text-[11px] font-bold text-[#e6b85c] shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
+
+          {renderTopModeNav()}
+        </div>
+
+        {/* Bottom Compact Stage Dock */}
+        {tab === 'lab' ? (
+          <div className="mx-auto w-full max-w-3xl pointer-events-auto bg-[#0e1424]/95 border-2 border-[#c8a258]/65 rounded-xl p-3 sm:p-4 shadow-2xl space-y-2.5 sm:space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label htmlFor="lab-el-a" className="block text-[11px] font-bold text-[#e6b85c] mb-1">
+                  Nguyên Tố 1
+                </label>
+                <select
+                  id="lab-el-a"
+                  value={elA}
+                  onChange={(e) => setElA(e.target.value as ElementId)}
+                  className="w-full bg-[#151e34] border border-[#324166] rounded px-2.5 py-2 text-xs font-bold text-[#f4efe4]"
+                >
+                  {ELEMENT_LIST.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name} ({e.identity})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="lab-el-b" className="block text-[11px] font-bold text-[#e6b85c] mb-1">
+                  Nguyên Tố 2
+                </label>
+                <select
+                  id="lab-el-b"
+                  value={elB}
+                  onChange={(e) => setElB(e.target.value as ElementId)}
+                  className="w-full bg-[#151e34] border border-[#324166] rounded px-2.5 py-2 text-xs font-bold text-[#f4efe4]"
+                >
+                  {ELEMENT_LIST.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name} ({e.identity})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="lab-el-c" className="block text-[11px] font-bold text-[#c084fc] mb-1">
+                  Nguyên Tố 3 (Tam Nguyên Tố)
+                </label>
+                <select
+                  id="lab-el-c"
+                  value={elC}
+                  onChange={(e) => setElC(e.target.value as ElementId | 'none')}
+                  className="w-full bg-[#151e34] border border-[#324166] rounded px-2.5 py-2 text-xs font-bold text-[#f4efe4]"
+                >
+                  <option value="none">Không dùng (Song Pháp)</option>
+                  {ELEMENT_LIST.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1 min-w-[200px]">
+                {lastResult ? (
+                  lastResult.reaction ? (
+                    <div className="text-xs">
+                      <span className="font-extrabold text-sm" style={{ color: lastResult.reaction.colorHex }}>
+                        {lastResult.reaction.isTri ? '★ TAM NGUYÊN TỐ: ' : 'PHẢN ỨNG: '}
+                        {lastResult.reaction.name} (×{lastResult.reaction.multiplier})
+                      </span>
+                      <div className="text-[#b8c8e2] mt-0.5">{lastResult.reaction.description}</div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-[#9cb0cf]">
+                      Không có phản ứng đặc biệt cho tổ hợp này — hãy thử chọn các nguyên tố khác nhau!
+                    </div>
+                  )
+                ) : (
+                  <div className="text-xs text-[#9cb0cf]">
+                    Chọn 2 hoặc 3 nguyên tố khác nhau và nhấn Phóng Va Chạm để quan sát phản ứng 3D.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {lastResult?.reaction && (
+                  <button
+                    type="button"
+                    onClick={() => onSaveExperiment(lastResult.elements, lastResult.reaction)}
+                    className="px-3.5 py-2.5 rounded-lg bg-[#1a243e] hover:bg-[#233154] text-xs font-bold text-[#67e8f9] border border-[#38bdf8]/50 cursor-pointer whitespace-nowrap"
+                  >
+                    Lưu Thí Nghiệm
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCollide}
+                  className="px-5 py-2.5 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-extrabold text-xs uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  Phóng Va Chạm 3D
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="mx-auto w-full max-w-3xl pointer-events-auto bg-[#0e1424]/94 border-2 border-[#38bdf8]/65 rounded-xl p-4 shadow-2xl space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-7">
+                <label htmlFor="freecast-spell-select" className="block text-[11px] font-bold text-[#67e8f9] mb-1">
+                  Chọn 1 trong 27 Phép Để Thử Nghiệm Tự Do (Chuỗi 4 Giai Đoạn VFX)
+                </label>
+                <select
+                  id="freecast-spell-select"
+                  value={freeSpellId}
+                  onChange={(e) => setFreeSpellId(e.target.value)}
+                  className="w-full bg-[#151e34] border border-[#324166] rounded px-2.5 py-2 text-xs font-bold text-[#f4efe4]"
+                >
+                  {SPELLS.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      [{ELEMENTS[sp.element].name}] {sp.name} —{' '}
+                      {sp.tier === 'supreme' ? 'Thượng Cấp' : sp.tier === 'intermediate' ? 'Trung Cấp' : 'Sơ Cấp'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTriggerFreeCast}
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#38bdf8] hover:bg-[#60cdfa] text-[#090d18] font-extrabold text-xs uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  Phóng Phép Tự Do 3D
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[#131b30] border border-[#283556] rounded-lg px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ElementSvgIcon element={selectedFreeSpell.element} className="w-5 h-5 shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-bold text-[#f8f2e2]">{selectedFreeSpell.name}</span>
+                  <span className="text-[#9cb0cf] ml-2">{selectedFreeSpell.description}</span>
+                </div>
+              </div>
+              <div className="text-[11px] text-[#67e8f9] tabular-nums shrink-0 font-bold">
+                Đã thử: {freeCastCount} lần · {selectedFreeSpell.projectileCount} tia phép
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (tab === 'aspects') {
+    const filteredAspects =
+      aspectFilter === 'all' ? ASPECTS : ASPECTS.filter((a) => a.element === aspectFilter);
+
+    return (
+      <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+        <div
+          role="dialog"
+          aria-label="27 Khía Cạnh Nguyên Tố"
+          className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
+                Elemental Aspects · Đang kích hoạt {equippedAspectCount}/9
+              </div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">27 Khía Cạnh Nguyên Tố</h2>
+            </div>
+            {renderTopModeNav()}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAspectFilter('all')}
+                className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
+                  aspectFilter === 'all' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#161f36] text-[#9cb0cf]'
+                }`}
+              >
+                Tất Cả (27)
+              </button>
+              {ELEMENT_LIST.map((el) => {
+                const hasEq = Boolean(save.magic.equippedAspects?.[el.id]);
+                return (
+                  <button
+                    key={el.id}
+                    type="button"
+                    onClick={() => setAspectFilter(el.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold cursor-pointer border ${
+                      aspectFilter === el.id
+                        ? 'bg-[#1e2a4a] text-[#f8f2e2]'
+                        : 'bg-[#121a2d] text-[#9cb0cf] border-[#263250]'
+                    }`}
+                    style={{ borderColor: aspectFilter === el.id ? el.colorHex : undefined }}
+                  >
+                    <ElementSvgIcon element={el.id} className="w-3.5 h-3.5" />
+                    {el.name}
+                    {hasEq && <span className="text-[#4ade80]">●</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {filteredAspects.map((asp) => {
+                const active = save.magic.equippedAspects?.[asp.element] === asp.id;
+                const elMeta = ELEMENTS[asp.element];
+                return (
+                  <div
+                    key={asp.id}
+                    className={`rounded-lg p-3 border flex flex-col justify-between gap-2 ${
+                      active
+                        ? 'bg-[#1a2744] border-[#e6b85c]'
+                        : 'bg-[#131b30] border-[#2a3759]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <ElementSvgIcon element={asp.element} className="w-4 h-4 shrink-0" />
+                          <span className="font-bold text-xs text-[#f8f2e2] truncate">{asp.name}</span>
+                        </div>
+                        <span
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#0c1120] shrink-0"
+                          style={{ color: elMeta.colorHex }}
+                        >
+                          {elMeta.name}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-bold text-[#fde047] mt-1">{asp.playstyle}</div>
+                      <p className="text-[11px] text-[#b8c8e2] mt-1 leading-snug">{asp.description}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={active}
+                      onClick={() => onEquipAspect(asp.element, asp.id)}
+                      className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
+                        active
+                          ? 'bg-[#173629] text-[#4ade80] border border-[#4ade80]/50 cursor-default'
+                          : 'bg-[#213054] hover:bg-[#2c4070] text-[#f4efe4]'
+                      }`}
+                    >
+                      {active ? 'Đang Kích Hoạt' : `Chọn Khía Cạnh ${elMeta.name}`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Codex Tab: All 53 Reactions + Saved Experiments
+  return (
+    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+      <div
+        role="dialog"
+        aria-label="Sổ Phản Ứng Nguyên Tố"
+        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
+              Bách Khoa Phản Ứng · +{discoveryBonusPct.toFixed(1)}% ST Phản Ứng
+            </div>
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
+              Sổ 53 Phản Ứng ({save.magic.discoveredReactions.length}/53)
+            </h2>
+          </div>
+          {renderTopModeNav()}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {save.magic.savedExperiments.length > 0 && (
+            <div className="bg-[#121b30] border border-[#38bdf8]/40 rounded-lg p-3">
+              <div className="text-[11px] font-bold uppercase text-[#67e8f9] mb-1.5">
+                Thí Nghiệm Đã Lưu ({save.magic.savedExperiments.length})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {save.magic.savedExperiments.map((exp) => (
+                  <button
+                    key={exp.id}
+                    type="button"
+                    onClick={() => {
+                      setElA(exp.elements[0]);
+                      setElB(exp.elements[1]);
+                      setElC(exp.elements[2] ?? 'none');
+                      setTab('lab');
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#1a2642] hover:bg-[#24345c] text-xs text-[#f4efe4] cursor-pointer"
+                  >
+                    {exp.elements.map((e) => ELEMENTS[e].name).join(' + ')} →{' '}
+                    <strong className="text-[#fde047]">{exp.reactionName}</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {REACTIONS.map((r) => {
+              const found = save.magic.discoveredReactions.includes(r.id);
+              const previewMatch = findReactionByElements(r.elements);
+              return (
+                <div
+                  key={r.id}
+                  className={`rounded-lg p-3 border ${
+                    found
+                      ? 'bg-[#141d33] border-[#33446b]'
+                      : 'bg-[#0f1525] border-[#1f2840] opacity-70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="font-bold text-xs"
+                      style={{ color: found ? r.colorHex : '#7b8eac' }}
+                    >
+                      {r.isTri ? '★ ' : ''}
+                      {found ? r.name : '??? (Chưa khám phá)'}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      {r.elements.map((el) => (
+                        <ElementSvgIcon key={el} element={el} className="w-4 h-4" />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-[#9cb0cf] mt-1">
+                    {r.elements.map((e) => ELEMENTS[e].name).join(' + ')} ·{' '}
+                    {r.categories.join(', ')}
+                  </div>
+                  {found && previewMatch && (
+                    <p className="text-[11px] text-[#cbd8ed] mt-1 leading-snug">
+                      {previewMatch.description} (×{previewMatch.multiplier})
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

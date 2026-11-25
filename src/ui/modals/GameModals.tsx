@@ -1,0 +1,255 @@
+import React from 'react';
+import { ELEMENTS } from '../../content/elements';
+import { EquipmentItem, OfflineReport } from '../../core/types';
+
+interface PauseModalProps {
+  inCombat: boolean;
+  onResume: () => void;
+  onRestartCombat?: () => void;
+  onReturnHub?: () => void;
+  onReturnTitle: () => void;
+}
+
+export const PauseModal: React.FC<PauseModalProps> = ({
+  inCombat,
+  onResume,
+  onRestartCombat,
+  onReturnHub,
+  onReturnTitle,
+}) => (
+  <div className="fixed inset-0 z-50 bg-[#060912]/80 flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tạm Dừng"
+      className="w-full max-w-sm max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 border-[#e6b85c] rounded-xl p-5 sm:p-6 shadow-2xl text-center"
+    >
+      <h2 className="font-display text-2xl font-bold text-[#f8f2e2] tracking-wider">TẠM DỪNG</h2>
+      <p className="text-xs text-[#9cb0cf] mt-1 mb-5">Mọi tiến trình đã được lưu an toàn ngoại tuyến.</p>
+
+      <div className="flex flex-col gap-2.5">
+        <button
+          type="button"
+          onClick={onResume}
+          className="w-full py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
+        >
+          Tiếp Tục [Esc]
+        </button>
+        {inCombat && onRestartCombat && (
+          <button
+            type="button"
+            onClick={onRestartCombat}
+            className="w-full py-2.5 rounded-lg bg-[#1a243e] hover:bg-[#233154] text-[#f4efe4] font-semibold text-sm border border-[#3a4a6e] cursor-pointer"
+          >
+            Đánh Lại Trận Này
+          </button>
+        )}
+        {inCombat && onReturnHub && (
+          <button
+            type="button"
+            onClick={onReturnHub}
+            className="w-full py-2.5 rounded-lg bg-[#1a243e] hover:bg-[#233154] text-[#f4efe4] font-semibold text-sm border border-[#3a4a6e] cursor-pointer"
+          >
+            Về Thánh Điện Khởi Nguyên
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onReturnTitle}
+          className="w-full py-2.5 rounded-lg bg-[#151b2d] hover:bg-[#202944] text-[#a9bbd6] font-semibold text-sm border border-[#2c3754] cursor-pointer"
+        >
+          Màn Hình Chính
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+export interface BattleResultSummary {
+  victory: boolean;
+  bossName: string;
+  duration: number;
+  totalDamage: number;
+  damageTaken: number;
+  reactionsTriggered: number;
+  triReactionsTriggered: number;
+  bossHpRemaining: number;
+  waveReached?: number;
+  rewardEssence: number;
+  rewardExp: number;
+  rewardMaterial?: { element: keyof typeof ELEMENTS; amount: number };
+  droppedItem?: EquipmentItem | null;
+  unlockedAreaName?: string | null;
+}
+
+export const BattleOutcomeModal: React.FC<{
+  summary: BattleResultSummary;
+  onRetry: () => void;
+  onReturnHub: () => void;
+}> = ({ summary, onRetry, onReturnHub }) => (
+  <div className="fixed inset-0 z-50 bg-[#060912]/84 flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={summary.victory ? 'Chiến Thắng' : 'Thất Bại'}
+      className={`w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 rounded-xl p-5 sm:p-6 shadow-2xl ${
+        summary.victory ? 'border-[#e6b85c]' : 'border-[#e11d48]'
+      }`}
+    >
+      <div className="text-center">
+        <div
+          className={`text-xs font-bold uppercase tracking-[0.2em] ${
+            summary.victory ? 'text-[#e6b85c]' : 'text-[#fb7185]'
+          }`}
+        >
+          {summary.bossName}
+        </div>
+        <h2 className="font-display text-3xl font-extrabold text-[#f8f2e2] mt-1">
+          {summary.victory ? 'CHIẾN THẮNG' : 'KIỆT SỨC'}
+        </h2>
+      </div>
+
+      {/* 3 Tabular-nums Stat Tiles */}
+      <div className="grid grid-cols-3 gap-2.5 my-5 tabular-nums">
+        <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
+          <div className="text-[10px] uppercase text-[#8fa4c4]">Thời Gian</div>
+          <div className="text-base font-extrabold text-[#f4efe4]">{summary.duration.toFixed(1)}s</div>
+        </div>
+        <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
+          <div className="text-[10px] uppercase text-[#8fa4c4]">Phản Ứng</div>
+          <div className="text-base font-extrabold text-[#c084fc]">
+            {summary.reactionsTriggered}
+            {summary.triReactionsTriggered > 0 ? ` (${summary.triReactionsTriggered}★)` : ''}
+          </div>
+        </div>
+        <div className="bg-[#172038] rounded-lg p-2.5 text-center border border-[#2c3959]">
+          <div className="text-[10px] uppercase text-[#8fa4c4]">
+            {summary.victory ? 'Tổng Sát Thương' : 'HP Boss Còn'}
+          </div>
+          <div className="text-base font-extrabold text-[#fde047]">
+            {(summary.victory ? summary.totalDamage : summary.bossHpRemaining).toLocaleString()}
+          </div>
+        </div>
+      </div>
+
+      {summary.victory ? (
+        <div className="bg-[#141c30] rounded-lg p-3.5 border border-[#c8a258]/40 space-y-1.5 text-xs tabular-nums mb-5">
+          <div className="font-bold text-[#e6b85c] uppercase tracking-wider text-[11px]">
+            Chiến Lợi Phẩm
+          </div>
+          <div className="flex justify-between">
+            <span className="text-[#b8c8e2]">Tinh Hoa</span>
+            <span className="font-bold text-[#fde047]">+{summary.rewardEssence.toLocaleString()}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-[#b8c8e2]">Kinh Nghiệm</span>
+            <span className="font-bold text-[#67e8f9]">+{summary.rewardExp.toLocaleString()} EXP</span>
+          </div>
+          {summary.rewardMaterial && (
+            <div className="flex justify-between">
+              <span className="text-[#b8c8e2]">{ELEMENTS[summary.rewardMaterial.element].materialName}</span>
+              <span className="font-bold text-[#4ade80]">+{summary.rewardMaterial.amount}</span>
+            </div>
+          )}
+          {summary.droppedItem && (
+            <div className="pt-1 border-t border-[#293554] text-[#f59e0b] font-bold">
+              Rơi trang bị: {summary.droppedItem.name} (Cấp {summary.droppedItem.itemLevel})
+            </div>
+          )}
+          {summary.unlockedAreaName && (
+            <div className="pt-1 border-t border-[#293554] text-[#4ade80] font-bold">
+              Mở khóa khu vực mới: {summary.unlockedAreaName}!
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-[#b8c8e2] text-center mb-5 leading-relaxed">
+          Thử lại ngay không mất tài nguyên. Bạn có thể nâng cấp trang bị tại Lò Rèn hoặc đổi chiến thuật Phản Ứng!
+        </p>
+      )}
+
+      <div className="flex gap-2.5">
+        <button
+          type="button"
+          data-start="true"
+          onClick={onRetry}
+          className="flex-1 py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
+        >
+          {summary.victory ? 'Đánh Lại Farm' : 'Thử Lại Ngay'}
+        </button>
+        <button
+          type="button"
+          onClick={onReturnHub}
+          className="flex-1 py-3 rounded-lg bg-[#1a243e] hover:bg-[#233154] text-[#f4efe4] font-bold text-sm border border-[#3a4a6e] cursor-pointer"
+        >
+          Về Thánh Điện
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+export const OfflineReportModal: React.FC<{
+  report: OfflineReport;
+  onClaim: () => void;
+}> = ({ report, onClaim }) => {
+  const hours = Math.floor(report.cappedSeconds / 3600);
+  const mins = Math.floor((report.cappedSeconds % 3600) / 60);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#060912]/84 flex items-center justify-center p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Báo cáo thám hiểm ngoại tuyến"
+        className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 border-[#e6b85c] rounded-xl p-5 sm:p-6 shadow-2xl"
+      >
+        <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#e6b85c]">
+          Báo Cáo Thám Hiểm Ngoại Tuyến
+        </div>
+        <h2 className="font-display text-xl font-bold text-[#f8f2e2] mt-1">{report.targetName}</h2>
+        <p className="text-xs text-[#9cb0cf] mt-1 tabular-nums">
+          Thời gian tích lũy: {hours} giờ {mins} phút ({report.cyclesCompleted} lượt hoàn thành · Tối đa 8 giờ)
+        </p>
+
+        <div className="grid grid-cols-2 gap-2.5 my-4 tabular-nums">
+          <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
+            <div className="text-[11px] text-[#9cb0cf]">Tinh Hoa</div>
+            <div className="text-lg font-extrabold text-[#fde047]">+{report.essence.toLocaleString()}</div>
+          </div>
+          <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
+            <div className="text-[11px] text-[#9cb0cf]">Kinh Nghiệm</div>
+            <div className="text-lg font-extrabold text-[#67e8f9]">+{report.exp.toLocaleString()}</div>
+          </div>
+          <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
+            <div className="text-[11px] text-[#9cb0cf]">Bụi Thánh Quang</div>
+            <div className="text-lg font-extrabold text-[#f5d0fe]">+{report.holyDust}</div>
+          </div>
+          <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
+            <div className="text-[11px] text-[#9cb0cf]">Trang Bị</div>
+            <div className="text-lg font-extrabold text-[#f59e0b]">{report.droppedItems.length} món</div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 mb-5">
+          {Object.entries(report.materials).map(([el, amt]) => (
+            <span
+              key={el}
+              className="px-2.5 py-1 rounded bg-[#151e34] border border-[#2f3d61] text-xs font-semibold text-[#4ade80] tabular-nums"
+            >
+              {ELEMENTS[el as keyof typeof ELEMENTS].materialName} +{amt}
+            </span>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={onClaim}
+          className="w-full py-3 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-bold text-sm cursor-pointer"
+        >
+          Nhận Toàn Bộ Phần Thưởng
+        </button>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,931 @@
+import React, { useState } from 'react';
+import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
+import { EQUIPMENT_SETS, RARITY_META, RELICS, SLOT_LABELS } from '../../content/equipment';
+import {
+  AnimationQuality,
+  AutoBattleStrategy,
+  ComputedPlayerStats,
+  ElementId,
+  EquipmentSetId,
+  EquipmentSlot,
+  SaveGame,
+} from '../../core/types';
+import { computeItemEffectivePower, computePlayerStats } from '../../sim/characterStats';
+import { HeadlessSimResult, runHeadlessBattle } from '../../sim/combatSim';
+import {
+  ARCANE_CHEST_COST,
+  MAX_INVENTORY_CAPACITY,
+  getDismantleYield,
+  getEnhanceCost,
+  getNextRarity,
+  getReforgeCost,
+} from '../../sim/crafting';
+import { ElementSvgIcon } from '../shared/ElementIcons';
+
+interface ForgePanelProps {
+  save: SaveGame;
+  onEnhance: (uid: string) => void;
+  onToggleLockAffix: (uid: string, affixId: string) => void;
+  onReforge: (uid: string) => void;
+  onEngrave: (uid: string, element: ElementId) => void;
+  onAscend: (uid: string) => void;
+  onCraftTargeted: (slot: EquipmentSlot, setId: EquipmentSetId) => void;
+  onTransferEnhance: (sourceUid: string, targetUid: string) => void;
+  onDismantleItem: (uid: string) => void;
+  onOpenArcaneChest: () => void;
+  onClose: () => void;
+}
+
+export const ForgePanel: React.FC<ForgePanelProps> = ({
+  save,
+  onEnhance,
+  onToggleLockAffix,
+  onReforge,
+  onEngrave,
+  onAscend,
+  onCraftTargeted,
+  onTransferEnhance,
+  onDismantleItem,
+  onOpenArcaneChest,
+  onClose,
+}) => {
+  const [selectedUid, setSelectedUid] = useState(save.inventory.items[0]?.uid ?? '');
+  const [engraveEl, setEngraveEl] = useState<ElementId>('fire');
+  const [craftSlot, setCraftSlot] = useState<EquipmentSlot>('staff');
+  const [craftSet, setCraftSet] = useState<EquipmentSetId>('reaction');
+  const [transferSourceUid, setTransferSourceUid] = useState('');
+
+  const item = save.inventory.items.find((i) => i.uid === selectedUid) ?? save.inventory.items[0];
+  const isItemEquipped = item ? Object.values(save.inventory.equipped).includes(item.uid) : false;
+  const enhCost = item ? getEnhanceCost(item) : null;
+  const refCost = item ? getReforgeCost(item) : null;
+  const dismantleYield = item ? getDismantleYield(item) : null;
+  const nextRarity = item ? getNextRarity(item.rarity) : null;
+  const bagCount = save.inventory.items.length;
+  const bagFull = bagCount >= MAX_INVENTORY_CAPACITY;
+  const transferCandidates = save.inventory.items.filter(
+    (i) => i.uid !== item?.uid && i.enhanceLevel > 0,
+  );
+
+  return (
+    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+      <div
+        role="dialog"
+        aria-label="Lò Rèn Huyền Thuật"
+        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-[0.16em] text-[#ff8a3d] font-bold truncate">
+              Lò Rèn Huyền Thuật · Túi Đồ {bagCount}/{MAX_INVENTORY_CAPACITY}
+            </div>
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
+              Cường Hóa · Tẩy Luyện · Khắc Ấn & Rương Cổ Ngữ
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[38px] px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+          >
+            Đóng
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+          {/* Left item list + Arcane Chest + Targeted Crafting */}
+          <div className="md:col-span-5 space-y-3">
+            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+              {save.inventory.items.map((it) => {
+                const rarity = RARITY_META[it.rarity];
+                const equipped = Object.values(save.inventory.equipped).includes(it.uid);
+                return (
+                  <button
+                    key={it.uid}
+                    type="button"
+                    onClick={() => setSelectedUid(it.uid)}
+                    className={`w-full text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                      item?.uid === it.uid
+                        ? 'bg-[#1f2b4a] border-[#e6b85c]'
+                        : 'bg-[#131b30] border-[#283452] hover:bg-[#19233d]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold truncate" style={{ color: rarity.colorHex }}>
+                        {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
+                      </span>
+                      <span className="text-[10px] text-[#9cb0cf] tabular-nums shrink-0">
+                        Lv.{it.itemLevel} {equipped ? '· Đang đeo' : ''}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#8fa4c4] mt-0.5">
+                      {SLOT_LABELS[it.slot]} · {EQUIPMENT_SETS[it.setId].name}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Arcane Chest (60 Essence — GDD §8.7) */}
+            <div className="bg-[#171d33] border border-[#a855f7]/55 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#d8b4fe]">Rương Cổ Ngữ Huyền Bí</div>
+                <div className="text-[10px] text-[#9cb0cf]">Mở nhanh 1 trang bị ngẫu nhiên cấp {save.player.level}</div>
+              </div>
+              <button
+                type="button"
+                disabled={bagFull || save.player.essence < ARCANE_CHEST_COST}
+                onClick={onOpenArcaneChest}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
+                  !bagFull && save.player.essence >= ARCANE_CHEST_COST
+                    ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                    : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                }`}
+              >
+                {bagFull ? 'Túi Đầy' : `Mở Rương (${ARCANE_CHEST_COST} TH)`}
+              </button>
+            </div>
+
+            {/* Targeted Craft Box */}
+            <div className="bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 space-y-2">
+              <div className="text-xs font-bold text-[#e6b85c]">Chế Tạo Có Mục Tiêu (380 Tinh Hoa · 4 Bụi)</div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  aria-label="Chọn loại trang bị chế tạo"
+                  value={craftSlot}
+                  onChange={(e) => setCraftSlot(e.target.value as EquipmentSlot)}
+                  className="bg-[#0c1120] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                >
+                  {(Object.keys(SLOT_LABELS) as EquipmentSlot[]).map((s) => (
+                    <option key={s} value={s}>
+                      {SLOT_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Chọn bộ trang bị chế tạo"
+                  value={craftSet}
+                  onChange={(e) => setCraftSet(e.target.value as EquipmentSetId)}
+                  className="bg-[#0c1120] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                >
+                  {(Object.keys(EQUIPMENT_SETS) as EquipmentSetId[]).map((sid) => (
+                    <option key={sid} value={sid}>
+                      {EQUIPMENT_SETS[sid].name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={bagFull || save.player.essence < 380 || save.player.holyDust < 4}
+                onClick={() => onCraftTargeted(craftSlot, craftSet)}
+                className={`w-full py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  !bagFull && save.player.essence >= 380 && save.player.holyDust >= 4
+                    ? 'bg-[#ff8a3d] hover:bg-[#ffa05e] text-[#101522]'
+                    : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                }`}
+              >
+                {bagFull ? 'Túi Đã Đầy (40/40)' : `Rèn Trang Bị Cấp ${save.player.level}`}
+              </button>
+            </div>
+          </div>
+
+          {/* Right Forge Operations */}
+          {item && enhCost && refCost && dismantleYield && (
+            <div className="md:col-span-7 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3.5">
+              <div className="flex items-start justify-between">
+                <div>
+                  <span
+                    className="text-[10px] font-bold uppercase tracking-wider"
+                    style={{ color: RARITY_META[item.rarity].colorHex }}
+                  >
+                    {RARITY_META[item.rarity].label} · {SLOT_LABELS[item.slot]} · Cấp {item.itemLevel}
+                  </span>
+                  <h3 className="font-display text-lg font-extrabold text-[#f8f2e2]">
+                    {item.name} {item.enhanceLevel > 0 ? `+${item.enhanceLevel}` : ''}
+                  </h3>
+                </div>
+                <div className="text-right tabular-nums">
+                  <div className="text-[10px] text-[#9cb0cf]">Sức Mạnh Hiệu Dụng</div>
+                  <div className="text-lg font-extrabold text-[#fde047]">
+                    {computeItemEffectivePower(item)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Affixes with Lock toggle */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-[#9cb0cf]">
+                  Thuộc Tính (Nhấn Khóa để giữ dòng khi Tẩy Luyện):
+                </div>
+                {item.affixes.map((af) => (
+                  <div
+                    key={af.id}
+                    className="flex items-center justify-between bg-[#0f1628] border border-[#25314f] rounded px-3 py-1.5 text-xs"
+                  >
+                    <span className="text-[#e2ebf8] tabular-nums">
+                      +{af.value}
+                      {af.isPercent ? '%' : ''} {af.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleLockAffix(item.uid, af.id)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                        af.locked
+                          ? 'bg-[#3b2c12] text-[#fde047] border border-[#fde047]/60'
+                          : 'bg-[#1a233b] text-[#8fa4c4] hover:text-[#f4efe4]'
+                      }`}
+                    >
+                      {af.locked ? 'Đã Khóa' : 'Khóa'}
+                    </button>
+                  </div>
+                ))}
+                {item.engraving && (
+                  <div className="flex items-center gap-1.5 text-xs text-[#4ade80] font-semibold">
+                    <ElementSvgIcon element={item.engraving.element} className="w-4 h-4" />
+                    Khắc Ấn: +{item.engraving.bonusPercent}% Sát thương {ELEMENTS[item.engraving.element].name}
+                  </div>
+                )}
+              </div>
+
+              {/* Action Grid: Enhance, Reforge, Ascend */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    item.enhanceLevel >= 20 ||
+                    save.player.essence < enhCost.essence ||
+                    save.player.holyDust < enhCost.holyDust
+                  }
+                  onClick={() => onEnhance(item.uid)}
+                  className={`py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    item.enhanceLevel < 20 &&
+                    save.player.essence >= enhCost.essence &&
+                    save.player.holyDust >= enhCost.holyDust
+                      ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                  }`}
+                >
+                  Cường Hóa +1
+                  <div className="text-[10px] font-semibold opacity-85 tabular-nums">
+                    {enhCost.essence} TH {enhCost.holyDust > 0 ? `· ${enhCost.holyDust} Bụi` : ''}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    save.player.essence < refCost.essence || save.player.holyDust < refCost.holyDust
+                  }
+                  onClick={() => onReforge(item.uid)}
+                  className={`py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    save.player.essence >= refCost.essence && save.player.holyDust >= refCost.holyDust
+                      ? 'bg-[#38bdf8] hover:bg-[#5ccbfa] text-[#090d18]'
+                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                  }`}
+                >
+                  Tẩy Luyện
+                  <div className="text-[10px] font-semibold opacity-85 tabular-nums">
+                    {refCost.essence} TH · {refCost.holyDust} Bụi
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!nextRarity || save.player.essence < 600 || save.player.astralShards < 1}
+                  onClick={() => onAscend(item.uid)}
+                  className={`py-2.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    nextRarity && save.player.essence >= 600 && save.player.astralShards >= 1
+                      ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                  }`}
+                >
+                  {nextRarity ? `Thăng ${RARITY_META[nextRarity].label}` : 'Phẩm Tối Đa'}
+                  <div className="text-[10px] font-semibold opacity-85">600 TH · 1 Mảnh</div>
+                </button>
+              </div>
+
+              {/* Engrave Element + Transfer Enhancement */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#263250]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <select
+                    aria-label="Chọn nguyên tố khắc ấn"
+                    value={engraveEl}
+                    onChange={(e) => setEngraveEl(e.target.value as ElementId)}
+                    className="flex-1 min-w-0 bg-[#0c1120] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                  >
+                    {ELEMENT_LIST.map((el) => (
+                      <option key={el.id} value={el.id}>
+                        {el.name} ({save.inventory.materials[el.id] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={(save.inventory.materials[engraveEl] ?? 0) < 3}
+                    onClick={() => onEngrave(item.uid, engraveEl)}
+                    className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer ${
+                      (save.inventory.materials[engraveEl] ?? 0) >= 3
+                        ? 'bg-[#173d2c] hover:bg-[#1f543c] text-[#4ade80] border border-[#4ade80]/50'
+                        : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                    }`}
+                  >
+                    Khắc Ấn (3)
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <select
+                    aria-label="Chọn trang bị nguồn chuyển cường hóa"
+                    value={transferSourceUid}
+                    onChange={(e) => setTransferSourceUid(e.target.value)}
+                    className="flex-1 min-w-0 bg-[#0c1120] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                  >
+                    <option value="">Chuyển cường hóa từ...</option>
+                    {transferCandidates.map((c) => (
+                      <option key={c.uid} value={c.uid}>
+                        {c.name} (+{c.enhanceLevel})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!transferSourceUid}
+                    onClick={() => {
+                      if (transferSourceUid) {
+                        onTransferEnhance(transferSourceUid, item.uid);
+                        setTransferSourceUid('');
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer ${
+                      transferSourceUid
+                        ? 'bg-[#362814] hover:bg-[#4a361a] text-[#fde047] border border-[#fde047]/50'
+                        : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                    }`}
+                  >
+                    Chuyển 75%
+                  </button>
+                </div>
+              </div>
+
+              {/* Dismantle Bar (GDD §8.5) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#263250] text-xs">
+                <div className="text-[#9cb0cf] tabular-nums">
+                  Tháo dỡ thu hồi:{' '}
+                  <strong className="text-[#fde047]">+{dismantleYield.essence} TH</strong> ·{' '}
+                  <strong className="text-[#a5f3fc]">+{dismantleYield.holyDust} Bụi</strong>
+                  {dismantleYield.materialElement && (
+                    <span> · +{dismantleYield.materialAmount} {ELEMENTS[dismantleYield.materialElement].name}</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={isItemEquipped}
+                  onClick={() => onDismantleItem(item.uid)}
+                  className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer ${
+                    isItemEquipped
+                      ? 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                      : 'bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/50'
+                  }`}
+                >
+                  {isItemEquipped ? 'Đang Đeo (Không thể tháo)' : 'Tháo Dỡ Trang Bị'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const InventoryRelicPanel: React.FC<{
+  save: SaveGame;
+  stats: ComputedPlayerStats;
+  onEquipItem: (uid: string) => void;
+  onDismantleItem: (uid: string) => void;
+  onOpenArcaneChest: () => void;
+  onUpgradeRelic: (relicId: string) => void;
+  onClose: () => void;
+}> = ({
+  save,
+  stats,
+  onEquipItem,
+  onDismantleItem,
+  onOpenArcaneChest,
+  onUpgradeRelic,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'gear' | 'relics'>('gear');
+  const bagCount = save.inventory.items.length;
+  const bagFull = bagCount >= MAX_INVENTORY_CAPACITY;
+
+  return (
+    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+      <div
+        role="dialog"
+        aria-label="Trang Bị và Điện Thờ Cổ Vật"
+        className="pointer-events-auto w-full max-w-4xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
+              {tab === 'gear'
+                ? `Trang Bị (${bagCount}/${MAX_INVENTORY_CAPACITY})`
+                : 'Điện Thờ Cổ Vật'}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="sm:hidden min-h-[36px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setTab('gear')}
+              className={`min-h-[36px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'gear' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
+              }`}
+            >
+              4 Ô Trang Bị
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('relics')}
+              className={`min-h-[36px] px-3 py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'relics' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
+              }`}
+            >
+              Cổ Vật ({Object.keys(save.inventory.relics).length}/{RELICS.length})
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="hidden sm:inline-flex min-h-[36px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+
+        {tab === 'gear' ? (
+          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-12 gap-4">
+            {/* Left 4-Group Stats & Active Sets */}
+            <div className="md:col-span-5 bg-[#121a2e] border border-[#2a3759] rounded-xl p-4 space-y-3 text-xs tabular-nums">
+              <div className="font-bold text-[#e6b85c] uppercase tracking-wider text-[11px]">
+                4 Nhóm Chỉ Số Pháp Sư (Cấp {save.player.level})
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
+                  <div className="text-[10px] text-[#8fa4c4]">Tấn Công</div>
+                  <div>Pháp Lực: <strong className="text-[#fde047]">{stats.spellPower}</strong></div>
+                  <div>Chí Mạng: <strong>{Math.round(stats.critRate * 100)}%</strong> (×{stats.critDamage.toFixed(2)})</div>
+                </div>
+                <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
+                  <div className="text-[10px] text-[#8fa4c4]">Nguyên Tố</div>
+                  <div>Phản Ứng: <strong className="text-[#c084fc]">+{Math.round(stats.reactionDamage * 100)}%</strong></div>
+                  <div>Tam Nguyên: <strong className="text-[#fde047]">+{Math.round(stats.triReactionBonus * 100)}%</strong></div>
+                </div>
+                <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
+                  <div className="text-[10px] text-[#8fa4c4]">Tài Nguyên</div>
+                  <div>HP: <strong className="text-[#fda4af]">{stats.maxHp}</strong></div>
+                  <div>Mana: <strong className="text-[#7dd3fc]">{stats.maxMana}</strong> ({stats.manaRegen}/s)</div>
+                </div>
+                <div className="bg-[#0f1628] p-2 rounded border border-[#24304d]">
+                  <div className="text-[10px] text-[#8fa4c4]">Tiện Ích</div>
+                  <div>Tốc Niệm: <strong>{Math.round(stats.castSpeed * 100)}%</strong></div>
+                  <div>Giảm CD: <strong>{Math.round(stats.cdr * 100)}%</strong></div>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-[#263250]">
+                <div className="text-[11px] font-bold text-[#4ade80] mb-1">Hiệu Ứng Bộ Trang Bị</div>
+                {stats.activeSets.length === 0 ? (
+                  <div className="text-[#7b8eac]">Đeo 2 hoặc 4 món cùng bộ để kích hoạt thưởng bộ.</div>
+                ) : (
+                  stats.activeSets.map((s) => (
+                    <div key={s.setId} className="mb-1 text-[#cbd8ed]">
+                      <strong style={{ color: EQUIPMENT_SETS[s.setId].colorHex }}>
+                        {EQUIPMENT_SETS[s.setId].name} ({s.count}/4):
+                      </strong>{' '}
+                      {s.bonusText}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={bagFull || save.player.essence < ARCANE_CHEST_COST}
+                onClick={onOpenArcaneChest}
+                className={`w-full py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  !bagFull && save.player.essence >= ARCANE_CHEST_COST
+                    ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                    : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                }`}
+              >
+                {bagFull ? 'Túi Đồ Đã Đầy (40/40)' : `Mở Rương Cổ Ngữ (${ARCANE_CHEST_COST} Tinh Hoa)`}
+              </button>
+            </div>
+
+            {/* Right Inventory Items */}
+            <div className="md:col-span-7 space-y-2">
+              {save.inventory.items.map((it) => {
+                const rarity = RARITY_META[it.rarity];
+                const isEquipped = save.inventory.equipped[it.slot] === it.uid;
+                const yld = getDismantleYield(it);
+                return (
+                  <div
+                    key={it.uid}
+                    className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${
+                      isEquipped
+                        ? 'bg-[#1a2640] border-[#e6b85c]'
+                        : 'bg-[#121a2e] border-[#283452]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-xs" style={{ color: rarity.colorHex }}>
+                          {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#0c1120] text-[#9cb0cf] tabular-nums">
+                          Lv.{it.itemLevel} · {SLOT_LABELS[it.slot]} · Power {computeItemEffectivePower(it)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#9cb0cf] mt-0.5">
+                        {it.affixes.map((a) => `+${a.value}${a.isPercent ? '%' : ''} ${a.label}`).join(' · ')}
+                      </div>
+                      {it.legendaryPassive && (
+                        <div className="text-[11px] text-[#f59e0b] mt-0.5">★ {it.legendaryPassive}</div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!isEquipped && (
+                        <button
+                          type="button"
+                          aria-label={`Tháo dỡ ${it.name}`}
+                          onClick={() => onDismantleItem(it.uid)}
+                          className="px-2.5 py-1.5 rounded text-[11px] font-bold bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45 cursor-pointer whitespace-nowrap"
+                          title={`Thu hồi +${yld.essence} Tinh Hoa, +${yld.holyDust} Bụi`}
+                        >
+                          Tháo Dỡ
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isEquipped}
+                        onClick={() => onEquipItem(it.uid)}
+                        className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 cursor-pointer whitespace-nowrap ${
+                          isEquipped
+                            ? 'bg-[#173629] text-[#4ade80] cursor-default'
+                            : 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                        }`}
+                      >
+                        {isEquipped ? 'Đang Đeo' : 'Trang Bị'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+            {RELICS.map((r) => {
+              const lvl = save.inventory.relics[r.id] ?? 0;
+              const unlocked = lvl > 0;
+              const cost = (lvl + 1) * 420;
+              return (
+                <div
+                  key={r.id}
+                  className={`rounded-xl p-4 border flex flex-col justify-between gap-2 ${
+                    unlocked ? 'bg-[#141e35] border-[#c8a258]/60' : 'bg-[#101626] border-[#24304d] opacity-80'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm" style={{ color: r.colorHex }}>
+                        {r.name}
+                      </span>
+                      <span className="text-xs font-bold text-[#fde047] tabular-nums">
+                        {unlocked ? `Cấp ${lvl}` : 'Chưa Mở Khóa'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#b8c8e2] mt-1">{r.description}</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={save.player.essence < cost}
+                    onClick={() => onUpgradeRelic(r.id)}
+                    className={`w-full py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                      save.player.essence >= cost
+                        ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                        : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                    }`}
+                  >
+                    {unlocked ? `Nâng Cấp (${cost} Tinh Hoa)` : `Khai Mở Cổ Vật (${cost} Tinh Hoa)`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const STRATEGY_LABELS: { id: AutoBattleStrategy; label: string }[] = [
+  { id: 'max_dps', label: 'Tối Đa DPS' },
+  { id: 'reaction_first', label: 'Ưu Tiên Phản Ứng' },
+  { id: 'mana_efficient', label: 'Tiết Kiệm Mana' },
+  { id: 'survival', label: 'Sinh Tồn / Hộ Thuẫn' },
+  { id: 'boss_break', label: 'Phá Giáp Boss' },
+];
+
+export const SettingsSavePanel: React.FC<{
+  save: SaveGame;
+  onChangeQuality: (q: AnimationQuality) => void;
+  onChangeSfxVolume: (vol: number) => void;
+  onToggleScreenShake: () => void;
+  onExportJson: () => void;
+  onImportJson: (text: string) => string | null;
+  onResetSave: () => void;
+  onClose: () => void;
+}> = ({
+  save,
+  onChangeQuality,
+  onChangeSfxVolume,
+  onToggleScreenShake,
+  onExportJson,
+  onImportJson,
+  onResetSave,
+  onClose,
+}) => {
+  const [importText, setImportText] = useState('');
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [simTarget, setSimTarget] = useState<'boss_aetherion' | 'boss_ignis'>('boss_aetherion');
+  const [simResults, setSimResults] = useState<
+    { strategyLabel: string; report: HeadlessSimResult }[] | null
+  >(null);
+
+  const handleRunBalanceSim = () => {
+    const stats = computePlayerStats(save);
+    const areaId = simTarget === 'boss_ignis' ? 'inferno_abyss' : 'origin_plains';
+    const rows = STRATEGY_LABELS.map((st, idx) => ({
+      strategyLabel: st.label,
+      report: runHeadlessBattle(
+        {
+          mode: 'boss',
+          areaId,
+          bossId: simTarget,
+          seed: 2026 + idx * 17,
+          playerStats: stats,
+          equippedSpellIds: save.magic.equippedSpells,
+          spellMastery: save.magic.spellMastery,
+          autoEnabled: true,
+          strategy: st.id,
+        },
+        120,
+        0.05,
+      ),
+    }));
+    setSimResults(rows);
+  };
+
+  return (
+    <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center p-2 sm:p-4 pb-20 sm:pb-24">
+      <div
+        role="dialog"
+        aria-label="Cài Đặt và Lưu Trữ Ngoại Tuyến"
+        className="pointer-events-auto w-full max-w-2xl max-h-[82dvh] flex flex-col bg-[#0e1424]/95 border-2 border-[#c8a258]/70 rounded-xl shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e]">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
+            Cài Đặt · Trợ Năng · Lưu Trữ & R&D
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[38px] px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+          >
+            Đóng
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 text-xs">
+          {/* Animation Quality Scaling */}
+          <div>
+            <div className="font-bold text-[#e6b85c] mb-1.5">Animation Quality Scaling (Hiệu Ứng Phép 3D)</div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'cinematic', label: 'Điện Ảnh (Đầy Đủ)' },
+                  { id: 'balanced', label: 'Cân Bằng' },
+                  { id: 'performance', label: 'Hiệu Năng Cao' },
+                ] as const
+              ).map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => onChangeQuality(q.id)}
+                  className={`py-2 rounded-lg font-bold border cursor-pointer ${
+                    save.settings.animationQuality === q.id
+                      ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
+                      : 'bg-[#151e34] text-[#cbd8ed] border-[#2c3a5c]'
+                  }`}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Accessibility & Audio Controls (GDD §12.5) */}
+          <div className="pt-3 border-t border-[#263250] grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-[#121a2e] border border-[#283556] rounded-lg p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="sfx-volume-slider" className="font-bold text-[#e6b85c]">
+                  Âm Lượng SFX
+                </label>
+                <span className="tabular-nums font-bold text-[#fde047]">
+                  {Math.round((save.settings.sfxVolume ?? 0.85) * 100)}%
+                </span>
+              </div>
+              <input
+                id="sfx-volume-slider"
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round((save.settings.sfxVolume ?? 0.85) * 100)}
+                onChange={(e) => onChangeSfxVolume(Number(e.target.value) / 100)}
+                className="w-full accent-[#e6b85c] cursor-pointer"
+              />
+            </div>
+
+            <div className="bg-[#121a2e] border border-[#283556] rounded-lg p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-[#e6b85c]">Rung Màn Hình (Screen Shake)</div>
+                <div className="text-[10px] text-[#9cb0cf]">Tắt để giảm chấn động thị giác khi nổ phản ứng</div>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleScreenShake}
+                className={`px-3 py-1.5 rounded-lg font-bold text-xs shrink-0 cursor-pointer ${
+                  save.settings.screenShake
+                    ? 'bg-[#173d2c] text-[#4ade80] border border-[#4ade80]/50'
+                    : 'bg-[#2a1a24] text-[#fda4af] border border-[#f43f5e]/50'
+                }`}
+              >
+                {save.settings.screenShake ? 'Đang Bật' : 'Đã Tắt'}
+              </button>
+            </div>
+          </div>
+
+          {/* Built-In R&D Headless Combat Balance Simulator (GDD §14.4 & §15) */}
+          <div className="pt-3 border-t border-[#263250] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-[#67e8f9]">
+                  Mô Phỏng Cân Bằng R&D (Headless 5 Chiến Thuật Auto-AI)
+                </div>
+                <div className="text-[10px] text-[#9cb0cf]">
+                  Chạy mô phỏng trực tiếp bộ build hiện tại qua cả 5 chiến thuật để đo DPS và tần suất phản ứng.
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Chọn Boss mô phỏng cân bằng"
+                  value={simTarget}
+                  onChange={(e) => setSimTarget(e.target.value as 'boss_aetherion' | 'boss_ignis')}
+                  className="bg-[#0c1120] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                >
+                  <option value="boss_aetherion">AETHERION (Cấp 1)</option>
+                  <option value="boss_ignis">IGNIS (Cấp 12 · 3 Phase)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleRunBalanceSim}
+                  className="px-3 py-1.5 rounded-lg bg-[#38bdf8] hover:bg-[#60cdfa] text-[#090d18] font-extrabold text-xs cursor-pointer whitespace-nowrap"
+                >
+                  Chạy Mô Phỏng
+                </button>
+              </div>
+            </div>
+
+            {simResults && (
+              <div className="overflow-x-auto bg-[#0b101d] border border-[#2a3759] rounded-lg">
+                <table className="w-full text-left text-[11px] tabular-nums">
+                  <thead className="bg-[#141d33] text-[#e6b85c]">
+                    <tr>
+                      <th className="px-2.5 py-1.5">Chiến Thuật</th>
+                      <th className="px-2.5 py-1.5">Kết Quả</th>
+                      <th className="px-2.5 py-1.5">Thời Gian</th>
+                      <th className="px-2.5 py-1.5">Tổng ST</th>
+                      <th className="px-2.5 py-1.5">Phản Ứng</th>
+                      <th className="px-2.5 py-1.5">Tam Nguyên</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {simResults.map((row) => (
+                      <tr key={row.strategyLabel} className="border-t border-[#1e2944] text-[#cbd8ed]">
+                        <td className="px-2.5 py-1.5 font-bold text-[#f4efe4]">{row.strategyLabel}</td>
+                        <td
+                          className={`px-2.5 py-1.5 font-bold ${
+                            row.report.victory ? 'text-[#4ade80]' : 'text-[#fb7185]'
+                          }`}
+                        >
+                          {row.report.victory ? 'Thắng' : 'Thua'}
+                        </td>
+                        <td className="px-2.5 py-1.5">{row.report.duration.toFixed(1)}s</td>
+                        <td className="px-2.5 py-1.5 text-[#fde047]">{row.report.totalDamage.toLocaleString()}</td>
+                        <td className="px-2.5 py-1.5">{row.report.reactionsTriggered}</td>
+                        <td className="px-2.5 py-1.5 text-[#c084fc]">{row.report.triReactionsTriggered}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Export / Import Save JSON */}
+          <div className="pt-3 border-t border-[#263250] space-y-2">
+            <div className="font-bold text-[#e6b85c]">Xuất / Nhập File Save JSON</div>
+            <button
+              type="button"
+              onClick={() => {
+                onExportJson();
+                setFeedback('Đã tải xuống tệp sao lưu elemental-saga-save.json.');
+              }}
+              className="w-full py-2.5 rounded-lg bg-[#1c2947] hover:bg-[#25365e] text-[#67e8f9] font-bold border border-[#38bdf8]/50 cursor-pointer"
+            >
+              Xuất Save Game (.JSON)
+            </button>
+
+            <textarea
+              aria-label="Dán nội dung JSON Save Game"
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder="Dán nội dung JSON tệp lưu vào đây để khôi phục..."
+              rows={2}
+              className="w-full bg-[#0b101d] border border-[#2c3a5c] rounded-lg p-2 text-[11px] text-[#cbd8ed]"
+            />
+            <button
+              type="button"
+              disabled={!importText.trim()}
+              onClick={() => {
+                const err = onImportJson(importText);
+                setFeedback(err ?? 'Nhập Save Game thành công!');
+                if (!err) setImportText('');
+              }}
+              className="w-full py-2 rounded-lg bg-[#1d3b2d] hover:bg-[#254d3a] text-[#4ade80] font-bold border border-[#4ade80]/40 disabled:opacity-50 cursor-pointer"
+            >
+              Nhập Save Từ JSON
+            </button>
+            {feedback && <div className="text-[#fde047] font-semibold">{feedback}</div>}
+          </div>
+
+          <div className="pt-3 border-t border-[#263250] flex items-center justify-between">
+            <span className="text-[#9cb0cf]">Xóa toàn bộ tiến trình hiện tại và bắt đầu lại:</span>
+            {!confirmReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="px-3 py-1.5 rounded bg-[#361520] hover:bg-[#4a1c2b] text-[#fda4af] font-bold cursor-pointer"
+              >
+                Xóa Tiến Trình
+              </button>
+            ) : (
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetSave();
+                    setConfirmReset(false);
+                  }}
+                  className="px-3 py-1.5 rounded bg-[#e11d48] text-white font-bold cursor-pointer"
+                >
+                  Xác Nhận Xóa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-3 py-1.5 rounded bg-[#1b243d] text-[#cbd8ed] font-bold cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
