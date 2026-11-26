@@ -93,6 +93,8 @@ const TARGETING_SHORT: Record<TargetingType, string> = {
   nova: '✸',
   shield: '◈',
   homing: '✦',
+  field: '❖',
+  self: '✧',
 };
 
 /**

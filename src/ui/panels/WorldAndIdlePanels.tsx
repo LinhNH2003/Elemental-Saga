@@ -447,7 +447,22 @@ export const QuestPanel: React.FC<{
                       <span>Tiến độ: <strong>{progress}/{q.targetCount}</strong></span>
                       <span className="text-[#fde047]">+{q.rewardEssence} Tinh Hoa</span>
                       <span className="text-[#67e8f9]">+{q.rewardExp} EXP</span>
-                      <span className="text-[#c084fc]">+{q.rewardShards} Mảnh Tinh Thể</span>
+                      <span className="text-[#c084fc]">+{q.rewardShards} Mảnh Tinh Tú</span>
+                      {q.rewardCoreElement && q.rewardCoreCount && (
+                        <span className="text-[#fb923c] font-bold">
+                          +{q.rewardCoreCount} Lõi Đột Phá {ELEMENTS[q.rewardCoreElement].name}
+                        </span>
+                      )}
+                      {q.rewardTomeType && q.rewardTomeCount && (
+                        <span className="text-[#2dd4bf] font-bold">
+                          +{q.rewardTomeCount} Cổ Thư{' '}
+                          {q.rewardTomeType === 'support'
+                            ? 'Phụ Trợ'
+                            : q.rewardTomeType === 'control'
+                              ? 'Khống Chế'
+                              : 'Môi Trường'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -545,7 +560,7 @@ export const QuestPanel: React.FC<{
               <div className="bg-[#131b30] border border-[#293654] rounded-lg p-3">
                 <div className="text-[10px] uppercase text-[#9cb0cf] font-bold">Phép Đã Học</div>
                 <div className="text-lg font-extrabold text-[#67e8f9]">
-                  {save.magic.learnedSpells.length}/27
+                  {save.magic.learnedSpells.length}/45
                 </div>
               </div>
               <div className="bg-[#131b30] border border-[#293654] rounded-lg p-3">

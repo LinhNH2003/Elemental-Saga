@@ -5,7 +5,7 @@ import { ASPECT_MAP } from './content/aspects';
 import { ELEMENTS } from './content/elements';
 import { findReactionByElements } from './content/reactions';
 import { SPELL_MAP } from './content/spells';
-import { ACHIEVEMENTS, QUESTS, TALENT_NODES } from './content/talents';
+import { ACHIEVEMENTS, QUESTS } from './content/talents';
 import { SeededRandom } from './core/random';
 import { RARITY_META } from './content/equipment';
 import {
@@ -29,6 +29,7 @@ import {
   ReactionDef,
   SaveGame,
   SpellDef,
+  SpellTomeType,
 } from './core/types';
 import {
   archiveCorruptSaveAndUnblock,
@@ -51,9 +52,7 @@ import {
   getUnlockedSpellSlots,
   isSpellSlotUnlocked,
   spentAttributePoints,
-  spentTalentPoints,
   totalAttributePointsForLevel,
-  totalTalentPointsForLevel,
 } from './sim/characterStats';
 import { CombatSimulation } from './sim/combatSim';
 import {
@@ -75,6 +74,18 @@ import {
 } from './sim/crafting';
 import { getTowerFloorTheme } from './sim/dungeonMap';
 import { calculateOfflineRewards } from './sim/offlineCalculator';
+import {
+  BREAKTHROUGH_CORE_META,
+  SPELL_TOME_META,
+  SPELL_TOME_TYPES,
+  getPlayerBreakthroughCores,
+  getPlayerSpellTomes,
+  learnSpellWithItems,
+  resetTalentPoints,
+  synthesizeBreakthroughCore,
+  synthesizeSpellTome,
+  upgradeTalentNode,
+} from './sim/talentTree';
 import { TitleScreen } from './ui/TitleScreen';
 import { CombatHud, LootFeedEntry } from './ui/combat/CombatHud';
 import { SanctumDock } from './ui/hub/SanctumDock';
@@ -308,6 +319,8 @@ export function App() {
       const defeatedBossIds: string[] = [];
       const clearedAreaIds: string[] = [];
 
+      const coresDelta: Partial<Record<ElementId, number>> = {};
+      const tomesDelta: Partial<Record<SpellTomeType, number>> = {};
       for (const ev of events) {
         totalExp += ev.exp;
         totalEssence += ev.essence;
@@ -316,6 +329,20 @@ export function App() {
         if (ev.isKill) killsAdded += 1;
         if (ev.materialElement && ev.materialAmount) {
           matsDelta[ev.materialElement] = (matsDelta[ev.materialElement] ?? 0) + ev.materialAmount;
+        }
+        if (ev.coreElement && ev.coreAmount) {
+          coresDelta[ev.coreElement] = (coresDelta[ev.coreElement] ?? 0) + ev.coreAmount;
+          pushLootFeed(
+            `★ Nhặt ${BREAKTHROUGH_CORE_META[ev.coreElement].name} ×${ev.coreAmount}!`,
+            '#fde047',
+          );
+        }
+        if (ev.tomeType && ev.tomeAmount) {
+          tomesDelta[ev.tomeType] = (tomesDelta[ev.tomeType] ?? 0) + ev.tomeAmount;
+          pushLootFeed(
+            `✦ Nhặt ${SPELL_TOME_META[ev.tomeType].name} ×${ev.tomeAmount}!`,
+            SPELL_TOME_META[ev.tomeType].colorHex,
+          );
         }
         if (ev.item) {
           itemsToAdd.push(ev.item);
@@ -353,6 +380,15 @@ export function App() {
         }
         for (const [el, amt] of Object.entries(bag.overflow.materials)) {
           nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
+        }
+
+        const nextCores = { ...getPlayerBreakthroughCores(prev) };
+        for (const [el, amt] of Object.entries(coresDelta)) {
+          nextCores[el as ElementId] = (nextCores[el as ElementId] ?? 0) + (amt ?? 0);
+        }
+        const nextTomes = { ...getPlayerSpellTomes(prev) };
+        for (const [tt, amt] of Object.entries(tomesDelta)) {
+          nextTomes[tt as SpellTomeType] = (nextTomes[tt as SpellTomeType] ?? 0) + (amt ?? 0);
         }
 
         const nextDefeated = { ...prev.progression.defeatedBosses };
@@ -417,6 +453,8 @@ export function App() {
           inventory: {
             ...prev.inventory,
             materials: nextMats,
+            breakthroughCores: nextCores,
+            spellTomes: nextTomes,
             items: bag.items,
           },
         };
@@ -664,6 +702,16 @@ export function App() {
               (nextMaterials[rewardMaterial.element] ?? 0) + rewardMaterial.amount;
           }
 
+          const nextCores = { ...getPlayerBreakthroughCores(prev) };
+          const nextTomes = { ...getPlayerSpellTomes(prev) };
+          if (victory) {
+            nextCores[boss.element] = (nextCores[boss.element] ?? 0) + 1;
+            if (dropRng.next() < 0.55) {
+              const tomeDrop = SPELL_TOME_TYPES[Math.floor(dropRng.next() * SPELL_TOME_TYPES.length)];
+              nextTomes[tomeDrop] = (nextTomes[tomeDrop] ?? 0) + 1;
+            }
+          }
+
           const bag = addItemsWithOverflow(prev.inventory.items, droppedItem ? [droppedItem] : []);
           for (const [el, amt] of Object.entries(bag.overflow.materials)) {
             nextMaterials[el as ElementId] = (nextMaterials[el as ElementId] ?? 0) + (amt ?? 0);
@@ -719,6 +767,8 @@ export function App() {
             inventory: {
               ...prev.inventory,
               materials: nextMaterials,
+              breakthroughCores: nextCores,
+              spellTomes: nextTomes,
               items: bag.items,
             },
           };
@@ -1358,39 +1408,16 @@ export function App() {
     (spellId: string) => {
       const spell = SPELL_MAP[spellId];
       if (!spell) return;
-      const cost = spell.tier === 'supreme' ? 850 : spell.tier === 'intermediate' ? 350 : 120;
-      const cur = saveRef.current;
-      if (cur.magic.learnedSpells.includes(spellId)) return;
-      if (cur.player.level < spell.unlockLevel) {
-        showToast(`Cần đạt Pháp Sư Cấp ${spell.unlockLevel} để lĩnh hội ${spell.name}.`);
-        return;
-      }
-      const missing = describeMissing(cur.player, { essence: cost });
-      if (missing) {
-        showToast(`${missing} để lĩnh hội ${spell.name}.`);
+      const preview = learnSpellWithItems(saveRef.current, spellId);
+      if (!preview.ok) {
+        if (preview.error) showToast(preview.error);
         return;
       }
       commitSave((prev) => {
-        if (
-          prev.player.level < spell.unlockLevel ||
-          prev.player.essence < cost ||
-          prev.magic.learnedSpells.includes(spellId)
-        ) {
-          return prev;
-        }
+        const res = learnSpellWithItems(prev, spellId);
+        if (!res.ok || !res.save) return prev;
         soundEngine.playForge();
-        return {
-          ...prev,
-          player: { ...prev.player, essence: prev.player.essence - cost },
-          magic: {
-            ...prev.magic,
-            learnedSpells: [...prev.magic.learnedSpells, spellId],
-            spellMastery: {
-              ...prev.magic.spellMastery,
-              [spellId]: { level: 1, exp: 0 },
-            },
-          },
-        };
+        return res.save;
       });
       showToast(`Đã lĩnh hội phép: ${spell.name}`);
     },
@@ -1461,32 +1488,45 @@ export function App() {
 
   const handleUpgradeTalent = useCallback(
     (nodeId: string) => {
-      const node = TALENT_NODES.find((n) => n.id === nodeId);
-      if (!node) return;
+      const preview = upgradeTalentNode(saveRef.current, nodeId);
+      if (!preview.ok) {
+        if (preview.error) showToast(preview.error);
+        return;
+      }
+      let nextSaveSnapshot: SaveGame | null = null;
       commitSave((prev) => {
-        const total = totalTalentPointsForLevel(prev.player.level);
-        const spent = spentTalentPoints(prev.player.talents);
-        const curRank = prev.player.talents[nodeId] ?? 0;
-        if (spent >= total || curRank >= node.maxRank) return prev;
-        soundEngine.playForge();
-        return {
-          ...prev,
-          player: {
-            ...prev.player,
-            talents: { ...prev.player.talents, [nodeId]: curRank + 1 },
-          },
-        };
+        const res = upgradeTalentNode(prev, nodeId);
+        if (!res.ok || !res.save) return prev;
+        if (res.breakthroughUnlocked) soundEngine.playVictory();
+        else soundEngine.playForge();
+        nextSaveSnapshot = res.save;
+        return res.save;
       });
+      if (nextSaveSnapshot && combatSimRef.current) {
+        const updated = nextSaveSnapshot as SaveGame;
+        combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
+        setCombatSnapshot(combatSimRef.current.getSnapshot());
+      }
+      if (preview.breakthroughUnlocked) {
+        showToast('★ Đột phá thành công! Đã khai mở vĩnh viễn nhánh thiên phú này.');
+      }
     },
-    [commitSave],
+    [commitSave, showToast],
   );
 
   const handleResetTalents = useCallback(() => {
-    commitSave((prev) => ({
-      ...prev,
-      player: { ...prev.player, talents: {} },
-    }));
-    showToast('Đã tẩy toàn bộ điểm Thiên Phú.');
+    let nextSaveSnapshot: SaveGame | null = null;
+    commitSave((prev) => {
+      const nextSave = resetTalentPoints(prev);
+      nextSaveSnapshot = nextSave;
+      return nextSave;
+    });
+    if (nextSaveSnapshot && combatSimRef.current) {
+      const updated = nextSaveSnapshot as SaveGame;
+      combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
+      setCombatSnapshot(combatSimRef.current.getSnapshot());
+    }
+    showToast('Đã tẩy toàn bộ điểm Thiên Phú (giữ nguyên các nhánh Đột Phá đã mở khóa).');
   }, [commitSave, showToast]);
 
   const handleSwitchBuild = useCallback(
@@ -1800,6 +1840,42 @@ export function App() {
     [commitSave, showToast],
   );
 
+  const handleSynthesizeCore = useCallback(
+    (element: ElementId) => {
+      const preview = synthesizeBreakthroughCore(saveRef.current, element);
+      if (!preview.ok) {
+        if (preview.error) showToast(preview.error);
+        return;
+      }
+      commitSave((prev) => {
+        const res = synthesizeBreakthroughCore(prev, element);
+        if (!res.ok || !res.save) return prev;
+        soundEngine.playVictory();
+        return res.save;
+      });
+      showToast(`Đã điều chế thành công ${BREAKTHROUGH_CORE_META[element].name}!`);
+    },
+    [commitSave, showToast],
+  );
+
+  const handleSynthesizeTome = useCallback(
+    (tomeType: SpellTomeType, crystalElement: ElementId) => {
+      const preview = synthesizeSpellTome(saveRef.current, tomeType, crystalElement);
+      if (!preview.ok) {
+        if (preview.error) showToast(preview.error);
+        return;
+      }
+      commitSave((prev) => {
+        const res = synthesizeSpellTome(prev, tomeType, crystalElement);
+        if (!res.ok || !res.save) return prev;
+        soundEngine.playVictory();
+        return res.save;
+      });
+      showToast(`Đã điều chế thành công ${SPELL_TOME_META[tomeType].name}!`);
+    },
+    [commitSave, showToast],
+  );
+
   const handleTransferEnhance = useCallback(
     (sourceUid: string, targetUid: string) => {
       const items = saveRef.current.inventory.items;
@@ -2041,6 +2117,14 @@ export function App() {
         if (q.rewardRelicId) {
           nextRelics[q.rewardRelicId] = (nextRelics[q.rewardRelicId] ?? 0) + 1;
         }
+        const nextCores = { ...getPlayerBreakthroughCores(prev) };
+        if (q.rewardCoreElement && q.rewardCoreCount) {
+          nextCores[q.rewardCoreElement] = (nextCores[q.rewardCoreElement] ?? 0) + q.rewardCoreCount;
+        }
+        const nextTomes = { ...getPlayerSpellTomes(prev) };
+        if (q.rewardTomeType && q.rewardTomeCount) {
+          nextTomes[q.rewardTomeType] = (nextTomes[q.rewardTomeType] ?? 0) + q.rewardTomeCount;
+        }
         const nextEquippedSpells =
           lv.level > prev.player.level
             ? ensureUnlockedSlotsEquipped(prev.magic.equippedSpells, prev.magic.learnedSpells, lv.level)
@@ -2065,6 +2149,8 @@ export function App() {
           inventory: {
             ...prev.inventory,
             relics: nextRelics,
+            breakthroughCores: nextCores,
+            spellTomes: nextTomes,
           },
         };
       });
@@ -2357,6 +2443,8 @@ export function App() {
               onEngrave={handleEngraveItem}
               onAscend={handleAscendItem}
               onCraftTargeted={handleCraftTargeted}
+              onSynthesizeCore={handleSynthesizeCore}
+              onSynthesizeTome={handleSynthesizeTome}
               onTransferEnhance={handleTransferEnhance}
               onDismantleItem={handleDismantleItem}
               onOpenArcaneChest={handleOpenArcaneChest}

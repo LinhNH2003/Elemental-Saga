@@ -131,7 +131,9 @@ export class SpellVfxSystem {
   private telegraphGroup = new THREE.Group();
   private telegraphOuter: THREE.Mesh;
   private telegraphFill: THREE.Mesh;
-  private hazardMeshes: Map<string, THREE.Mesh> = new Map();
+  private hazardMeshes: Map<string, THREE.Group> = new Map();
+  private totemGeo: THREE.OctahedronGeometry;
+  private fieldHaloGeo: THREE.RingGeometry;
 
   public quality: AnimationQuality = 'balanced';
 
@@ -146,6 +148,9 @@ export class SpellVfxSystem {
     this.projFallbackGeo = new THREE.SphereGeometry(0.32, 18, 14);
     this.shockwaveGeo = new THREE.TorusGeometry(1.0, 0.085, 16, 48);
     this.shockwaveGeo.rotateX(Math.PI / 2);
+    this.totemGeo = new THREE.OctahedronGeometry(0.42, 0);
+    this.fieldHaloGeo = new THREE.RingGeometry(0.84, 1.0, 48);
+    this.fieldHaloGeo.rotateX(-Math.PI / 2);
 
     this.particleGeo = new THREE.BufferGeometry();
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -494,6 +499,18 @@ export class SpellVfxSystem {
         this.spawnTargetingShape('shield', ev.element, elColor, fx, fz, tx, tz, ev.tier === 'supreme');
       }
     } else if (ev.type === 'spell_hit') {
+      if (ev.targeting === 'self') {
+        this.spawnMagicRing(fx, fz, elColor, 0.9, 3.6, 0.65, 0.1, 2.8, ev.element);
+        this.spawnShockwave(fx, 1.0, fz, elColor, 0.5, 2.5, 0.42);
+        this.spawnParticles(fx, 1.1, fz, elColor, 18, 4.2, false);
+        return;
+      }
+      if (ev.targeting === 'field') {
+        this.spawnMagicRing(tx, tz, elColor, 1.2, 6.2, 0.72, 0.1, -2.4, ev.element);
+        this.spawnShockwave(tx, 0.4, tz, elColor, 0.7, 4.4, 0.5);
+        this.spawnParticles(tx, 0.9, tz, elColor, 22, 5.8, false);
+        return;
+      }
       const scale = ev.tier === 'supreme' ? 1.75 : ev.tier === 'intermediate' ? 1.25 : 0.92;
       this.spawnProjectile(fx, fz, tx, tz, elColor, 0.24, scale, ev.element);
       this.spawnMagicRing(tx, tz, elColor, 0.85, ev.tier === 'supreme' ? 5.4 : 3.1, 0.55, 0.09, -2.0, ev.element);
@@ -638,22 +655,24 @@ export class SpellVfxSystem {
     }
 
     const activeIds = new Set(hazards.map((h) => h.id));
-    for (const [id, mesh] of this.hazardMeshes.entries()) {
+    for (const [id, group] of this.hazardMeshes.entries()) {
       if (!activeIds.has(id)) {
-        this.root.remove(mesh);
-        (mesh.material as THREE.Material).dispose();
+        this.root.remove(group);
+        disposeObjectMaterials(group);
         this.hazardMeshes.delete(id);
       }
     }
 
     for (const hz of hazards) {
-      let mesh = this.hazardMeshes.get(hz.id);
-      if (!mesh) {
-        const mat = new THREE.MeshBasicMaterial({
+      let group = this.hazardMeshes.get(hz.id);
+      if (!group) {
+        group = new THREE.Group();
+        const elColor = ELEMENTS[hz.element].colorInt;
+        const baseMat = new THREE.MeshBasicMaterial({
           map: this.getCircleTexture(hz.element),
-          color: ELEMENTS[hz.element].colorInt,
+          color: elColor,
           transparent: true,
-          opacity: hz.isPlayerOwned ? 0.58 : 0.74,
+          opacity: hz.friendly ? 0.72 : hz.isPlayerOwned ? 0.62 : 0.74,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
@@ -661,13 +680,59 @@ export class SpellVfxSystem {
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
         });
-        mesh = new THREE.Mesh(this.ringGeo, mat);
-        this.root.add(mesh);
-        this.hazardMeshes.set(hz.id, mesh);
+        const baseRing = new THREE.Mesh(this.ringGeo, baseMat);
+        baseRing.name = 'base_ring';
+        baseRing.scale.setScalar(2);
+        group.add(baseRing);
+
+        // Distinct perimeter halo for tactical environmental fields
+        if (hz.fieldKind) {
+          const haloMat = new THREE.MeshBasicMaterial({
+            color: hz.friendly ? 0x6ee7b7 : elColor,
+            transparent: true,
+            opacity: hz.friendly ? 0.75 : 0.55,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+            polygonOffset: true,
+            polygonOffsetFactor: -3,
+            polygonOffsetUnits: -3,
+          });
+          const halo = new THREE.Mesh(this.fieldHaloGeo, haloMat);
+          halo.position.y = 0.02;
+          halo.name = 'halo_ring';
+          group.add(halo);
+        }
+
+        // Floating crystalline pillar for Lightning Totem
+        if (hz.fieldKind === 'totem') {
+          const totemMat = new THREE.MeshBasicMaterial({
+            color: 0xd8b4fe,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+          });
+          const totem = new THREE.Mesh(this.totemGeo, totemMat);
+          totem.scale.set(0.32, 0.75, 0.32);
+          totem.position.y = 0.42;
+          totem.name = 'totem_crystal';
+          group.add(totem);
+        }
+
+        this.root.add(group);
+        this.hazardMeshes.set(hz.id, group);
       }
-      mesh.position.set(hz.x, 0.068, hz.z);
-      mesh.scale.setScalar(hz.radius * 2);
-      mesh.rotation.y += 0.025;
+      group.position.set(hz.x, 0.068, hz.z);
+      group.scale.setScalar(hz.radius);
+      const baseRing = group.getObjectByName('base_ring');
+      if (baseRing) {
+        baseRing.rotation.y += hz.fieldKind === 'gravity' ? -0.05 : hz.friendly ? 0.018 : 0.028;
+      }
+      const totem = group.getObjectByName('totem_crystal');
+      if (totem) {
+        totem.rotation.y += 0.07;
+        totem.position.y = 0.36 + Math.sin(this.elapsed * 4.2) * 0.08;
+      }
     }
   }
 
@@ -692,9 +757,9 @@ export class SpellVfxSystem {
       disposeObjectMaterials(b.obj);
     }
     this.activeBursts = [];
-    for (const mesh of this.hazardMeshes.values()) {
-      this.root.remove(mesh);
-      (mesh.material as THREE.Material).dispose();
+    for (const group of this.hazardMeshes.values()) {
+      this.root.remove(group);
+      disposeObjectMaterials(group);
     }
     this.hazardMeshes.clear();
     this.telegraphGroup.visible = false;
@@ -850,6 +915,8 @@ export class SpellVfxSystem {
     this.ringGeo.dispose();
     this.projFallbackGeo.dispose();
     this.shockwaveGeo.dispose();
+    this.totemGeo.dispose();
+    this.fieldHaloGeo.dispose();
     this.particleGeo.dispose();
     (this.particlePoints.material as THREE.Material).dispose();
   }

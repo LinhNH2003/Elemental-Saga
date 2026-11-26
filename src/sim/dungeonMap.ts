@@ -13,6 +13,7 @@ import {
   EnemyTier,
   EquipmentItem,
   ItemRarity,
+  SpellTomeType,
 } from '../core/types';
 import { generateEquipmentItem } from './crafting';
 
@@ -448,13 +449,20 @@ export interface RolledEnemyDrop {
   astralShards: number;
   materialElement?: ElementId;
   materialAmount?: number;
+  coreElement?: ElementId;
+  coreAmount?: number;
+  tomeType?: SpellTomeType;
+  tomeAmount?: number;
   item?: EquipmentItem;
   rarity: ItemRarity;
   colorHex: string;
 }
 
+const TOME_POOL: SpellTomeType[] = ['support', 'control', 'environment'];
+
 /**
  * Deterministic per-tier drop roll for Small Mob / Big Elite / Floor Boss.
+ * Elites & Bosses also drop Elemental Breakthrough Cores and Tactical Spell Tomes.
  */
 export function rollEnemyLootDrop(params: {
   tier: EnemyTier;
@@ -480,6 +488,24 @@ export function rollEnemyLootDrop(params: {
   if (rng.next() < profile.materialChance) {
     materialElement = element;
     materialAmount = tier === 'boss' ? rng.int(3, 5) : tier === 'elite' ? rng.int(1, 3) : 1;
+  }
+
+  let coreElement: ElementId | undefined;
+  let coreAmount: number | undefined;
+  if (tier === 'boss') {
+    coreElement = element;
+    coreAmount = 1;
+  } else if (tier === 'elite' && rng.next() < 0.35) {
+    coreElement = element;
+    coreAmount = 1;
+  }
+
+  let tomeType: SpellTomeType | undefined;
+  let tomeAmount: number | undefined;
+  const tomeChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.30 : 0.06;
+  if (rng.next() < tomeChance) {
+    tomeType = rng.pick(TOME_POOL);
+    tomeAmount = 1;
   }
 
   let item: EquipmentItem | undefined;
@@ -510,6 +536,10 @@ export function rollEnemyLootDrop(params: {
     astralShards,
     materialElement,
     materialAmount,
+    coreElement,
+    coreAmount,
+    tomeType,
+    tomeAmount,
     item,
     rarity,
     colorHex,

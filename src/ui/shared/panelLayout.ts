@@ -16,8 +16,9 @@ const PANEL_BOX_BASE =
   'pointer-events-auto w-full h-full max-h-full flex flex-col bg-[#0e1424]/96 border-2 border-[#c8a258]/70 ' +
   'rounded-xl shadow-2xl overflow-hidden';
 
-export function panelBoxClass(size: 'md' | 'lg' = 'lg'): string {
-  return `${PANEL_BOX_BASE} ${size === 'md' ? 'max-w-2xl' : 'max-w-4xl'} compact-h:max-w-none`;
+export function panelBoxClass(size: 'md' | 'lg' | 'xl' = 'lg'): string {
+  const widthClass = size === 'md' ? 'max-w-2xl' : size === 'xl' ? 'max-w-6xl' : 'max-w-4xl';
+  return `${PANEL_BOX_BASE} ${widthClass} compact-h:max-w-none`;
 }
 
 /** Compact header row on landscape phones (vertical space is the scarce resource). */

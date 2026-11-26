@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { ASPECTS } from '../../content/aspects';
 import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
 import { REACTIONS, findReactionByElements } from '../../content/reactions';
-import { SPELLS, SPELL_MAP } from '../../content/spells';
-import { TALENT_NODES } from '../../content/talents';
-import { ElementId, ReactionDef, SaveGame, SpellDef } from '../../core/types';
+import { SPELLS, SPELL_MAP, SPELL_ROLE_META } from '../../content/spells';
+import { ElementId, ReactionDef, SaveGame, SpellDef, SpellRole } from '../../core/types';
 import {
   MAX_SPELL_SLOTS,
   getNextSpellSlotUnlock,
@@ -14,9 +13,15 @@ import {
   spentTalentPoints,
   totalTalentPointsForLevel,
 } from '../../sim/characterStats';
+import {
+  SPELL_TOME_META,
+  evaluateSpellLearn,
+  getPlayerSpellTomes,
+} from '../../sim/talentTree';
 import { ElementSvgIcon, ReactionEmblem } from '../shared/ElementIcons';
 import { CurrencyIcon, SpellIconFrame } from '../shared/SpellAndResourceArt';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
+import { TalentTreeView } from './TalentTreeView';
 
 interface MagicPanelProps {
   save: SaveGame;
@@ -28,6 +33,15 @@ interface MagicPanelProps {
   onSwitchBuild: (buildIdx: number) => void;
   onClose: () => void;
 }
+
+const ROLE_FILTER_LIST: { id: SpellRole | 'all'; label: string; colorHex?: string }[] = [
+  { id: 'all', label: 'Tất Cả Vai Trò' },
+  { id: 'damage', label: SPELL_ROLE_META.damage.label, colorHex: SPELL_ROLE_META.damage.colorHex },
+  { id: 'support', label: SPELL_ROLE_META.support.label, colorHex: SPELL_ROLE_META.support.colorHex },
+  { id: 'control', label: SPELL_ROLE_META.control.label, colorHex: SPELL_ROLE_META.control.colorHex },
+  { id: 'aoe', label: SPELL_ROLE_META.aoe.label, colorHex: SPELL_ROLE_META.aoe.colorHex },
+  { id: 'environment', label: SPELL_ROLE_META.environment.label, colorHex: SPELL_ROLE_META.environment.colorHex },
+];
 
 export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
   save,
@@ -41,6 +55,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<'spells' | 'talents'>('spells');
   const [filterEl, setFilterEl] = useState<ElementId | 'all'>('all');
+  const [filterRole, setFilterRole] = useState<SpellRole | 'all'>('all');
   const [activeSlot, setActiveSlot] = useState(0);
 
   const unlockedSlots = getUnlockedSpellSlots(save.player.level);
@@ -50,25 +65,29 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
   const totalPoints = totalTalentPointsForLevel(save.player.level);
   const usedPoints = spentTalentPoints(save.player.talents);
   const availPoints = Math.max(0, totalPoints - usedPoints);
+  const playerTomes = getPlayerSpellTomes(save);
 
-  const filteredSpells =
-    filterEl === 'all' ? SPELLS : SPELLS.filter((s) => s.element === filterEl);
+  const filteredSpells = SPELLS.filter((s) => {
+    if (filterEl !== 'all' && s.element !== filterEl) return false;
+    if (filterRole !== 'all' && s.role !== filterRole && s.secondaryRole !== filterRole) return false;
+    return true;
+  });
 
   return (
     <div className={PANEL_OVERLAY_CLASS}>
       <div
         role="dialog"
         aria-label="Thư Viện Pháp Thuật"
-        className={panelBoxClass('lg')}
+        className={panelBoxClass(tab === 'talents' ? 'xl' : 'lg')}
       >
         <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
-                Thư Viện Pháp Thuật · 27 Phép · 5 Bộ Build
+                Thư Viện Pháp Thuật · {SPELLS.length} Phép · 10 Cây Thiên Phú
               </div>
               <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
-                {tab === 'spells' ? 'Quản Lý Phép & Thông Thạo' : `Cây Thiên Phú (Còn ${availPoints} điểm)`}
+                {tab === 'spells' ? 'Quản Lý Phép Thuật & Chiến Thuật' : `Cây Thiên Phú Phân Nhánh (Còn ${availPoints} điểm)`}
               </h2>
             </div>
             <button
@@ -80,7 +99,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
             <button
               type="button"
               onClick={() => setTab('spells')}
@@ -90,7 +109,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                   : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
-              27 Phép Thuật
+              {SPELLS.length} Phép Thuật
             </button>
             <button
               type="button"
@@ -114,7 +133,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
         </div>
 
         {tab === 'spells' ? (
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
             {/* 5 Saved Builds + 5 Equipped Slots (Progressive Level Unlocks) */}
             <div className="bg-[#121a2e] border border-[#293654] rounded-xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -224,6 +243,38 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
               </div>
             </div>
 
+            {/* Spell Tome Inventory Strip + Role Filter */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#101729] border border-[#243252] rounded-xl px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ROLE_FILTER_LIST.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setFilterRole(r.id)}
+                    className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer border transition-colors ${
+                      filterRole === r.id
+                        ? 'bg-[#1f2d4d] text-[#f8f2e2]'
+                        : 'bg-[#141c32] text-[#9cb0cf] border-[#263250] hover:text-[#f4efe4]'
+                    }`}
+                    style={{ borderColor: filterRole === r.id ? (r.colorHex ?? '#e6b85c') : undefined }}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 text-[11px] tabular-nums">
+                <span style={{ color: SPELL_TOME_META.support.colorHex }} className="font-bold">
+                  Thư Phụ Trợ: {playerTomes.support}
+                </span>
+                <span style={{ color: SPELL_TOME_META.control.colorHex }} className="font-bold">
+                  Thư Khống Chế: {playerTomes.control}
+                </span>
+                <span style={{ color: SPELL_TOME_META.environment.colorHex }} className="font-bold">
+                  Thư Môi Trường: {playerTomes.environment}
+                </span>
+              </div>
+            </div>
+
             {/* Element Filter Bar */}
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -233,7 +284,7 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                   filterEl === 'all' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#161f36] text-[#9cb0cf]'
                 }`}
               >
-                Tất Cả (27)
+                Tất Cả ({SPELLS.length})
               </button>
               {ELEMENT_LIST.map((el) => (
                 <button
@@ -256,13 +307,14 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             {/* Spell Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               {filteredSpells.map((spell) => {
-                const learned = save.magic.learnedSpells.includes(spell.id);
+                const learnEval = evaluateSpellLearn(save, spell.id);
+                if (!learnEval) return null;
+                const learned = learnEval.alreadyLearned;
                 const mastery = save.magic.spellMastery[spell.id]?.level ?? 1;
                 const isEquipped = save.magic.equippedSpells
                   .slice(0, unlockedSlots)
                   .includes(spell.id);
-                const levelLocked = !learned && save.player.level < spell.unlockLevel;
-                const learnCost = spell.tier === 'supreme' ? 850 : spell.tier === 'intermediate' ? 350 : 120;
+                const levelLocked = !learned && learnEval.missingLevel;
                 const masteryCost = mastery * 180;
                 const tierLabel =
                   spell.tier === 'supreme'
@@ -270,6 +322,9 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                     : spell.tier === 'intermediate'
                       ? 'Trung Cấp'
                       : 'Sơ Cấp';
+                const roleMeta = SPELL_ROLE_META[spell.role];
+                const secRoleMeta = spell.secondaryRole ? SPELL_ROLE_META[spell.secondaryRole] : null;
+                const req = learnEval.cost;
 
                 return (
                   <div
@@ -294,21 +349,61 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                           <div className="font-bold text-sm text-[#f8f2e2] leading-tight">
                             {spell.name}
                           </div>
-                          <div
-                            className="text-[10.5px] font-bold mt-0.5 leading-none"
-                            style={{ color: ELEMENTS[spell.element].colorHex }}
-                          >
-                            {ELEMENTS[spell.element].name} · {tierLabel}
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <span
+                              className="text-[10px] font-bold leading-none"
+                              style={{ color: ELEMENTS[spell.element].colorHex }}
+                            >
+                              {ELEMENTS[spell.element].name} · {tierLabel}
+                            </span>
+                            <span
+                              className="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-[#0c1120] border leading-none"
+                              style={{ color: roleMeta.colorHex, borderColor: `${roleMeta.colorHex}55` }}
+                            >
+                              {roleMeta.label}
+                            </span>
+                            {secRoleMeta && (
+                              <span
+                                className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#0c1120] leading-none"
+                                style={{ color: secRoleMeta.colorHex }}
+                              >
+                                {secRoleMeta.label}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[11px] text-[#9cb0cf] mt-1 leading-snug">
+                          <p className="text-[11px] text-[#9cb0cf] mt-1.5 leading-snug">
                             {spell.description}
                           </p>
                         </div>
                       </div>
-                      <div className="mt-2 flex flex-wrap gap-2 text-[10px] tabular-nums text-[#cbd8ed]">
-                        <span>DMG: <strong className="text-[#fde047]">{spell.baseDamage}</strong></span>
-                        <span>MP: <strong className="text-[#7dd3fc]">{spell.manaCost}</strong></span>
-                        <span>CD: <strong>{spell.cooldown}s</strong></span>
+
+                      <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] tabular-nums text-[#cbd8ed]">
+                        {spell.baseDamage > 0 && (
+                          <span>
+                            DMG: <strong className="text-[#fde047]">{spell.baseDamage}</strong>
+                          </span>
+                        )}
+                        {spell.fieldConfig && (
+                          <span className="text-[#2dd4bf] font-bold">
+                            Vùng {spell.fieldConfig.duration}s (R={spell.fieldConfig.radius}m)
+                          </span>
+                        )}
+                        {spell.buffConfig && (
+                          <span className="text-[#4ade80] font-bold">
+                            Buff {spell.buffConfig.duration}s
+                          </span>
+                        )}
+                        {spell.ccConfig && (
+                          <span className="text-[#c084fc] font-bold">
+                            CC {spell.ccConfig.stunDuration ?? spell.ccConfig.rootDuration ?? spell.ccConfig.blindDuration ?? spell.ccConfig.slowDuration ?? 2}s
+                          </span>
+                        )}
+                        <span>
+                          MP: <strong className="text-[#7dd3fc]">{spell.manaCost}</strong>
+                        </span>
+                        <span>
+                          CD: <strong>{spell.cooldown}s</strong>
+                        </span>
                         {learned ? (
                           <span className="text-[#4ade80] font-bold">Thông Thạo Lv.{mastery}</span>
                         ) : (
@@ -317,25 +412,57 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                           </span>
                         )}
                       </div>
+
+                      {/* Item Requirements for Unlearned Tactical Spells */}
+                      {!learned && (req.materialElement || req.tomeType) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums bg-[#0d1322] border border-[#22304f] rounded px-2 py-1">
+                          <span className="text-[#9cb0cf] font-semibold">Vật phẩm:</span>
+                          {req.materialElement && req.materialCount && (
+                            <span
+                              className={
+                                (save.inventory.materials[req.materialElement] ?? 0) >=
+                                req.materialCount
+                                  ? 'text-[#4ade80] font-bold'
+                                  : 'text-[#fb7185] font-bold'
+                              }
+                            >
+                              Tinh Thể {ELEMENTS[req.materialElement].name}{' '}
+                              {save.inventory.materials[req.materialElement] ?? 0}/
+                              {req.materialCount}
+                            </span>
+                          )}
+                          {req.tomeType && req.tomeCount && (
+                            <span
+                              className={
+                                (playerTomes[req.tomeType] ?? 0) >= req.tomeCount
+                                  ? 'text-[#4ade80] font-bold'
+                                  : 'text-[#fb7185] font-bold'
+                              }
+                            >
+                              · {SPELL_TOME_META[req.tomeType].name}{' '}
+                              {playerTomes[req.tomeType] ?? 0}/{req.tomeCount}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex gap-1.5 pt-2 border-t border-[#24304d]">
                       {!learned ? (
                         <button
                           type="button"
-                          disabled={levelLocked || save.player.essence < learnCost}
                           onClick={() => onLearnSpell(spell.id)}
-                          className={`w-full py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1.5 ${
-                            !levelLocked && save.player.essence >= learnCost
-                              ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] cursor-pointer'
-                              : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                          className={`w-full py-1.5 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            learnEval.canLearn
+                              ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                              : 'bg-[#1a2236] hover:bg-[#222d47] text-[#8fa4c4]'
                           }`}
                         >
                           {levelLocked ? (
                             `Cần Cấp ${spell.unlockLevel}`
                           ) : (
                             <>
-                              <span>Học Phép · {learnCost}</span>
+                              <span>Học Phép · {req.essence}</span>
                               <CurrencyIcon currency="essence" size="xs" />
                             </>
                           )}
@@ -375,58 +502,11 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div className="flex items-center justify-between bg-[#121a2e] rounded-lg px-4 py-2.5 border border-[#293654]">
-              <div className="text-xs text-[#cbd8ed] tabular-nums">
-                Điểm Thiên Phú Khả Dụng: <strong className="text-[#fde047] text-sm">{availPoints}</strong> / {totalPoints}
-              </div>
-              <button
-                type="button"
-                onClick={onResetTalents}
-                className="px-3 py-1 rounded bg-[#2d1a24] hover:bg-[#3f2232] text-[#fda4af] text-xs font-bold cursor-pointer"
-              >
-                Tẩy Điểm Miễn Phí
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 phone:grid-cols-2">
-              {TALENT_NODES.map((node) => {
-                const rank = save.player.talents[node.id] ?? 0;
-                const maxed = rank >= node.maxRank;
-                return (
-                  <div
-                    key={node.id}
-                    className="rounded-lg bg-[#131b30] border border-[#2a3759] p-3 flex flex-col justify-between gap-2"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between text-[10px] text-[#e6b85c] font-bold uppercase">
-                        <span>{node.subBranch}</span>
-                        <span className="tabular-nums">
-                          {rank}/{node.maxRank}
-                        </span>
-                      </div>
-                      <div className="font-bold text-sm text-[#f8f2e2] mt-0.5">{node.name}</div>
-                      <p className="text-xs text-[#9cb0cf] mt-1">{node.description}</p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={maxed || availPoints <= 0}
-                      onClick={() => onUpgradeTalent(node.id)}
-                      className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
-                        maxed
-                          ? 'bg-[#173629] text-[#4ade80] cursor-default'
-                          : availPoints > 0
-                            ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
-                            : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
-                      }`}
-                    >
-                      {maxed ? 'Tối Đa' : 'Nâng Cấp (+1)'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <TalentTreeView
+            save={save}
+            onUpgradeTalent={onUpgradeTalent}
+            onResetTalents={onResetTalents}
+          />
         )}
       </div>
     </div>
@@ -691,7 +771,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
               <div className="sm:col-span-7">
                 <label htmlFor="freecast-spell-select" className="block text-[11px] font-bold text-[#67e8f9] mb-1">
-                  Chọn 1 trong 27 Phép Để Thử Nghiệm Tự Do (Chuỗi 4 Giai Đoạn VFX)
+                  Chọn 1 trong {SPELLS.length} Phép Để Thử Nghiệm Tự Do (Chuỗi 4 Giai Đoạn VFX)
                 </label>
                 <select
                   id="freecast-spell-select"

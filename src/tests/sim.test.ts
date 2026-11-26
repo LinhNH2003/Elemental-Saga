@@ -71,9 +71,9 @@ import {
   computeMobileSkillClusterLayout,
 } from '../sim/touchInput';
 
-test('content scope matches GDD 2.0: 9 elements, 27 spells, 27 aspects, 53 reactions, 11 areas & 11 bosses', () => {
+test('content scope matches expanded catalog: 9 elements, 45 spells, 27 aspects, 53 reactions, 11 areas & 11 bosses', () => {
   assert.equal(ELEMENT_LIST.length, 9);
-  assert.equal(SPELLS.length, 27);
+  assert.equal(SPELLS.length, 45);
   assert.equal(ASPECTS.length, 27);
   assert.equal(REACTIONS.length, 53);
   assert.equal(AREAS.length, 11);
@@ -298,7 +298,7 @@ test('save v2 -> v3 migration upgrades to 5 builds, splits eclipse_sanctum, and 
   delete legacyV2.settings.sfxVolume;
 
   const migrated = migrateSaveGame(legacyV2);
-  assert.equal(migrated.metadata.saveVersion, 3);
+  assert.equal(migrated.metadata.saveVersion, 4);
   assert.equal(migrated.player.savedBuilds.length, 5);
   assert.ok(migrated.progression.unlockedAreas.includes('light_sanctuary'));
   assert.ok(migrated.progression.unlockedAreas.includes('dark_realm'));

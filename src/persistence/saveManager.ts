@@ -1,10 +1,12 @@
 import { STARTER_EQUIPMENT } from '../content/equipment';
 import { SPELL_MAP } from '../content/spells';
+import { TALENT_NODE_MAP } from '../content/talents';
 import { ElementId, SaveGame } from '../core/types';
 import { ensureUnlockedSlotsEquipped, getStarterPath } from '../sim/characterStats';
 import { MAX_ENHANCE_LEVEL } from '../sim/crafting';
+import { createDefaultBreakthroughCores, createDefaultSpellTomes } from '../sim/talentTree';
 
-export const CURRENT_SAVE_VERSION = 3;
+export const CURRENT_SAVE_VERSION = 4;
 const IDB_NAME = 'elemental_saga_db';
 const IDB_STORE = 'saves';
 const IDB_KEY = 'primary_save';
@@ -37,6 +39,7 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
         agi: 0,
       },
       talents: {},
+      unlockedTalentNodes: [],
       activeBuildIndex: 0,
       savedBuilds: [
         {
@@ -121,6 +124,8 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
         light: 2,
         dark: 2,
       },
+      breakthroughCores: createDefaultBreakthroughCores(starter.element),
+      spellTomes: createDefaultSpellTomes(),
     },
     idle: {
       activity: 'expedition',
@@ -179,6 +184,12 @@ export function findSaveIntegrityError(save: SaveGame): string | null {
   for (const [el, amount] of Object.entries(save.inventory.materials ?? {})) {
     if (typeof amount !== 'number' || amount < 0) return `Nguyên liệu ${el} bị âm.`;
   }
+  for (const [el, amount] of Object.entries(save.inventory.breakthroughCores ?? {})) {
+    if (typeof amount !== 'number' || amount < 0) return `Lõi đột phá ${el} bị âm.`;
+  }
+  for (const [tome, amount] of Object.entries(save.inventory.spellTomes ?? {})) {
+    if (typeof amount !== 'number' || amount < 0) return `Cổ thư ${tome} bị âm.`;
+  }
 
   const uids = new Set<string>();
   for (const item of save.inventory.items) {
@@ -221,6 +232,17 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
     playerLevel,
   );
 
+  // Strip obsolete v3 flat talent keys so existing players get all Talent Points refunded for the new 5-tier trees
+  const sanitizedTalents: Record<string, number> = {};
+  for (const [tid, rank] of Object.entries(raw.player?.talents ?? {})) {
+    if (TALENT_NODE_MAP[tid] && typeof rank === 'number' && rank > 0) {
+      sanitizedTalents[tid] = Math.min(TALENT_NODE_MAP[tid].maxRank, Math.floor(rank));
+    }
+  }
+  const sanitizedUnlockedNodes = (raw.player?.unlockedTalentNodes ?? []).filter(
+    (id) => Boolean(TALENT_NODE_MAP[id]),
+  );
+
   return {
     ...base,
     ...raw,
@@ -241,6 +263,8 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
         wis: raw.player?.attributes?.wis ?? base.player.attributes.wis,
         agi: raw.player?.attributes?.agi ?? base.player.attributes.agi,
       },
+      talents: sanitizedTalents,
+      unlockedTalentNodes: sanitizedUnlockedNodes,
       savedBuilds: mergedBuilds,
     },
     progression: {
@@ -264,6 +288,14 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       ...base.inventory,
       ...raw.inventory,
       materials: { ...base.inventory.materials, ...(raw.inventory?.materials ?? {}) },
+      breakthroughCores: {
+        ...base.inventory.breakthroughCores!,
+        ...(raw.inventory?.breakthroughCores ?? {}),
+      },
+      spellTomes: {
+        ...base.inventory.spellTomes!,
+        ...(raw.inventory?.spellTomes ?? {}),
+      },
       // Enhancement cap lowered from +20 to +15 (GDD §8.4)
       items: (raw.inventory?.items ?? base.inventory.items).map((item) =>
         item.enhanceLevel > MAX_ENHANCE_LEVEL ? { ...item, enhanceLevel: MAX_ENHANCE_LEVEL } : item,

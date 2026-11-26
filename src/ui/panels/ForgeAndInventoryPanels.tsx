@@ -10,6 +10,7 @@ import {
   EquipmentSetId,
   EquipmentSlot,
   SaveGame,
+  SpellTomeType,
 } from '../../core/types';
 import {
   ATTRIBUTE_META,
@@ -33,6 +34,15 @@ import {
   getNextRarity,
   getReforgeCost,
 } from '../../sim/crafting';
+import {
+  BREAKTHROUGH_CORE_META,
+  SPELL_TOME_META,
+  SPELL_TOME_TYPES,
+  SYNTH_CORE_RECIPE,
+  SYNTH_TOME_RECIPE,
+  getPlayerBreakthroughCores,
+  getPlayerSpellTomes,
+} from '../../sim/talentTree';
 import { formatRelicBonusValue } from '../../content/itemAssets';
 import { CURRENCY_LIST, getMaterialAsset } from '../../content/spellAndItemAssets';
 import { ConfirmButton } from '../shared/ConfirmButton';
@@ -49,6 +59,8 @@ interface ForgePanelProps {
   onEngrave: (uid: string, element: ElementId) => void;
   onAscend: (uid: string) => void;
   onCraftTargeted: (slot: EquipmentSlot, setId: EquipmentSetId) => void;
+  onSynthesizeCore: (element: ElementId) => void;
+  onSynthesizeTome: (tomeType: SpellTomeType, crystalElement: ElementId) => void;
   onTransferEnhance: (sourceUid: string, targetUid: string) => void;
   onDismantleItem: (uid: string) => void;
   onOpenArcaneChest: () => void;
@@ -63,6 +75,8 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
   onEngrave,
   onAscend,
   onCraftTargeted,
+  onSynthesizeCore,
+  onSynthesizeTome,
   onTransferEnhance,
   onDismantleItem,
   onOpenArcaneChest,
@@ -72,7 +86,21 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
   const [engraveEl, setEngraveEl] = useState<ElementId>('fire');
   const [craftSlot, setCraftSlot] = useState<EquipmentSlot>('staff');
   const [craftSet, setCraftSet] = useState<EquipmentSetId>('reaction');
+  const [synthCoreEl, setSynthCoreEl] = useState<ElementId>(save.player.starterElement ?? 'fire');
+  const [synthTomeType, setSynthTomeType] = useState<SpellTomeType>('support');
+  const [synthTomeCrystalEl, setSynthTomeCrystalEl] = useState<ElementId>(save.player.starterElement ?? 'fire');
   const [transferSourceUid, setTransferSourceUid] = useState('');
+
+  const playerCores = getPlayerBreakthroughCores(save);
+  const playerTomes = getPlayerSpellTomes(save);
+  const canSynthCore =
+    save.player.essence >= SYNTH_CORE_RECIPE.essence &&
+    save.player.holyDust >= SYNTH_CORE_RECIPE.holyDust &&
+    (save.inventory.materials[synthCoreEl] ?? 0) >= SYNTH_CORE_RECIPE.materialCount;
+  const canSynthTome =
+    save.player.essence >= SYNTH_TOME_RECIPE.essence &&
+    save.player.holyDust >= SYNTH_TOME_RECIPE.holyDust &&
+    (save.inventory.materials[synthTomeCrystalEl] ?? 0) >= SYNTH_TOME_RECIPE.materialCount;
 
   const item = save.inventory.items.find((i) => i.uid === selectedUid) ?? save.inventory.items[0];
   const isItemEquipped = item ? Object.values(save.inventory.equipped).includes(item.uid) : false;
@@ -236,6 +264,100 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
               >
                 {bagFull ? 'Túi Đã Đầy (40/40)' : `Rèn Trang Bị Cấp ${save.player.level}`}
               </button>
+            </div>
+
+            {/* Breakthrough Core & Spell Tome Synthesis Box */}
+            <div className="bg-[#121a2e] border border-[#38bdf8]/45 rounded-xl p-3 space-y-2.5">
+              <div>
+                <div className="text-xs font-bold text-[#67e8f9]">
+                  Điều Chế Lõi Đột Phá & Cổ Thư
+                </div>
+                <div className="text-[10px] text-[#9cb0cf]">
+                  Chế tạo vật phẩm khai mở Thiên Phú Đột Phá & Phép Chiến Thuật
+                </div>
+              </div>
+
+              {/* Synthesize Breakthrough Core */}
+              <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+                  <span className="font-bold text-[#fde047]">Lõi Đột Phá (Đang có: {playerCores[synthCoreEl] ?? 0})</span>
+                  <span className="text-[#9cb0cf]">
+                    {SYNTH_CORE_RECIPE.essence} TH · {SYNTH_CORE_RECIPE.holyDust} Bụi · {SYNTH_CORE_RECIPE.materialCount} Tinh Thể
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="Chọn hệ Lõi Đột Phá"
+                    value={synthCoreEl}
+                    onChange={(e) => setSynthCoreEl(e.target.value as ElementId)}
+                    className="flex-1 min-w-0 bg-[#121b30] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                  >
+                    {ELEMENT_LIST.map((el) => (
+                      <option key={el.id} value={el.id}>
+                        {BREAKTHROUGH_CORE_META[el.id].name} (Tinh Thể: {save.inventory.materials[el.id] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onSynthesizeCore(synthCoreEl)}
+                    className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
+                      canSynthCore
+                        ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#101522]'
+                        : 'bg-[#1a2236] text-[#8fa4c4]'
+                    }`}
+                  >
+                    Điều Chế
+                  </button>
+                </div>
+              </div>
+
+              {/* Synthesize Spell Tome */}
+              <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+                  <span className="font-bold text-[#5eead4]">Cổ Thư (Đang có: {playerTomes[synthTomeType] ?? 0})</span>
+                  <span className="text-[#9cb0cf]">
+                    {SYNTH_TOME_RECIPE.essence} TH · {SYNTH_TOME_RECIPE.holyDust} Bụi · {SYNTH_TOME_RECIPE.materialCount} Tinh Thể
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    aria-label="Chọn loại Cổ Thư"
+                    value={synthTomeType}
+                    onChange={(e) => setSynthTomeType(e.target.value as SpellTomeType)}
+                    className="bg-[#121b30] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                  >
+                    {SPELL_TOME_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {SPELL_TOME_META[t].name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Chọn tinh thể tiêu hao điều chế Cổ Thư"
+                    value={synthTomeCrystalEl}
+                    onChange={(e) => setSynthTomeCrystalEl(e.target.value as ElementId)}
+                    className="bg-[#121b30] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                  >
+                    {ELEMENT_LIST.map((el) => (
+                      <option key={el.id} value={el.id}>
+                        Tinh Thể {el.name} ({save.inventory.materials[el.id] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSynthesizeTome(synthTomeType, synthTomeCrystalEl)}
+                  className={`w-full min-h-[36px] py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    canSynthTome
+                      ? 'bg-[#2dd4bf] hover:bg-[#5eead4] text-[#0b1322]'
+                      : 'bg-[#1a2236] text-[#8fa4c4]'
+                  }`}
+                >
+                  Điều Chế {SPELL_TOME_META[synthTomeType].name}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1074,7 +1196,135 @@ export const InventoryRelicPanel: React.FC<{
               </div>
             </div>
 
-            {/* Section 2: 9 Elemental Crafting Materials */}
+            {/* Section 2: Spell Tomes & Elemental Breakthrough Cores */}
+            {(() => {
+              const coresMap = getPlayerBreakthroughCores(save);
+              const tomesMap = getPlayerSpellTomes(save);
+              const totalCores = Object.values(coresMap).reduce((s, n) => s + (n ?? 0), 0);
+              const totalTomes = Object.values(tomesMap).reduce((s, n) => s + (n ?? 0), 0);
+              return (
+                <>
+                  <div className="pt-2 border-t border-[#263250]">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-[0.16em] text-[#2dd4bf] font-bold">
+                          Cổ Thư Phép Chiến Thuật · 3 Hệ Vai Trò
+                        </div>
+                        <h3 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2]">
+                          Cổ Thư Lĩnh Hội Phép Phụ Trợ, Khống Chế & Môi Trường
+                        </h3>
+                      </div>
+                      <span className="text-[11px] text-[#9cb0cf] tabular-nums">
+                        Tổng sở hữu: <strong className="text-[#5eead4]">{totalTomes}</strong> cổ thư
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 phone:grid-cols-3">
+                      {SPELL_TOME_TYPES.map((tType) => {
+                        const meta = SPELL_TOME_META[tType];
+                        const qty = tomesMap[tType] ?? 0;
+                        return (
+                          <div
+                            key={tType}
+                            className={`rounded-xl p-3 border space-y-1 ${
+                              qty > 0
+                                ? 'bg-[#142038] border-[#2dd4bf]/55'
+                                : 'bg-[#101729] border-[#24304d]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className="font-display font-bold text-xs sm:text-sm truncate"
+                                style={{ color: meta.colorHex }}
+                              >
+                                {meta.name}
+                              </span>
+                              <span
+                                className={`text-sm font-extrabold tabular-nums shrink-0 ${
+                                  qty > 0 ? 'text-[#4ade80]' : 'text-[#64748b]'
+                                }`}
+                              >
+                                ×{qty}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#cbd8ed] leading-snug">{meta.description}</p>
+                            <div className="text-[10px] text-[#8fa4c4]">{meta.dropHint}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#263250]">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-[0.16em] text-[#fde047] font-bold">
+                          Lõi Đột Phá Nguyên Tố · 9 Hệ Phái
+                        </div>
+                        <h3 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2]">
+                          Vật Phẩm Khai Mở Thiên Phú Tầng 4 & Tầng 5
+                        </h3>
+                      </div>
+                      <span className="text-[11px] text-[#9cb0cf] tabular-nums">
+                        Tổng sở hữu: <strong className="text-[#fde047]">{totalCores}</strong> lõi đột phá · Rơi từ Boss/Tinh Anh & Điều Chế Lò Rèn
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 phone:grid-cols-3">
+                      {ELEMENT_LIST.map((el) => {
+                        const qty = coresMap[el.id] ?? 0;
+                        const coreMeta = BREAKTHROUGH_CORE_META[el.id];
+                        return (
+                          <div
+                            key={el.id}
+                            className={`rounded-xl p-3 border flex items-center gap-3 ${
+                              qty > 0
+                                ? 'bg-[#1a1f36] border-[#e6b85c]/60'
+                                : 'bg-[#101729] border-[#24304d]'
+                            }`}
+                          >
+                            <div
+                              className="w-10 h-10 rounded-lg border flex items-center justify-center shrink-0"
+                              style={{
+                                borderColor: `${el.colorHex}88`,
+                                backgroundColor: '#0c1222',
+                              }}
+                            >
+                              <ElementSvgIcon element={el.id} className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span
+                                  className="font-display font-bold text-xs sm:text-sm truncate"
+                                  style={{ color: el.colorHex }}
+                                >
+                                  {coreMeta.name}
+                                </span>
+                                <span
+                                  className={`text-xs font-extrabold tabular-nums shrink-0 ${
+                                    qty > 0 ? 'text-[#fde047]' : 'text-[#64748b]'
+                                  }`}
+                                >
+                                  ×{qty}
+                                </span>
+                              </div>
+                              <div className="text-[10.5px] text-[#b4c5e0] truncate mt-0.5">
+                                Mở nhánh Đột Phá hệ {el.name}
+                              </div>
+                              <div className="text-[10px] text-[#8fa4c4] truncate mt-0.5">
+                                {qty > 0 ? 'Sẵn sàng khai mở Đột Phá Tầng 4' : 'Săn Boss / Điều Chế Lò Rèn'}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+
+            {/* Section 3: 9 Elemental Crafting Materials */}
             <div className="pt-2 border-t border-[#263250]">
               <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
                 <div>
@@ -1082,7 +1332,7 @@ export const InventoryRelicPanel: React.FC<{
                     Kho Tinh Thể Nguyên Tố · 9 Hệ Phái
                   </div>
                   <h3 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2]">
-                    Nguyên Liệu Khắc Ấn Lò Rèn
+                    Nguyên Liệu Khắc Ấn, Thiên Phú & Phép Thuật
                   </h3>
                 </div>
                 <span className="text-[11px] text-[#9cb0cf] tabular-nums">

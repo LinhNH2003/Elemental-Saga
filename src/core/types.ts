@@ -11,7 +11,19 @@ export type ElementId =
 
 export type SpellTier = 'basic' | 'intermediate' | 'supreme';
 
-export type TargetingType = 'projectile' | 'aoe' | 'beam' | 'nova' | 'shield' | 'homing';
+export type SpellRole = 'damage' | 'support' | 'control' | 'aoe' | 'environment';
+
+export type SpellTomeType = 'support' | 'control' | 'environment';
+
+export type TargetingType =
+  | 'projectile'
+  | 'aoe'
+  | 'beam'
+  | 'nova'
+  | 'shield'
+  | 'homing'
+  | 'self'
+  | 'field';
 
 export type ReactionCategory =
   | 'Amplification'
@@ -89,11 +101,90 @@ export interface ElementDef {
   weakAgainst: ElementId[];
 }
 
+export type EnvironmentalFieldKind =
+  | 'lava'
+  | 'spring'
+  | 'frost'
+  | 'totem'
+  | 'tailwind'
+  | 'bulwark'
+  | 'briar'
+  | 'sanctuary'
+  | 'gravity';
+
+export interface SpellFieldConfig {
+  kind: EnvironmentalFieldKind;
+  radius: number;
+  duration: number;
+  spawnAt: 'player' | 'target';
+  friendly?: boolean;
+  dpsRatio?: number;
+  healPerSec?: number;
+  manaPerSec?: number;
+  shieldPerSec?: number;
+  ultPerSec?: number;
+  dmgReduction?: number;
+  damageAmp?: number;
+  critBonus?: number;
+  moveSpeedBonus?: number;
+  castSpeedBonus?: number;
+  slowRatio?: number;
+  rootOnEnter?: number;
+  pullStrength?: number;
+  armorShred?: number;
+  enemyDamageReduction?: number;
+  lifestealRatio?: number;
+  cleanse?: boolean;
+  totemZapInterval?: number;
+}
+
+export interface SpellBuffConfig {
+  id: string;
+  name: string;
+  duration: number;
+  spellPowerBonus?: number;
+  castSpeedBonus?: number;
+  moveSpeedBonus?: number;
+  critRateBonus?: number;
+  critDamageBonus?: number;
+  cdrBonus?: number;
+  healPerSec?: number;
+  reactionBonus?: number;
+  lifestealRatio?: number;
+  burnOnHit?: boolean;
+  manaSacrificeRatio?: number;
+  shieldSacrificeRatio?: number;
+}
+
+export interface SpellCcConfig {
+  stunDuration?: number;
+  rootDuration?: number;
+  slowRatio?: number;
+  slowDuration?: number;
+  blindDuration?: number;
+  pullRadius?: number;
+  pullStrength?: number;
+  pushRadius?: number;
+  armorShredRatio?: number;
+  armorShredDuration?: number;
+  swirlSpreadAuras?: boolean;
+}
+
+export interface SpellLearnRequirement {
+  essence: number;
+  tomeType?: SpellTomeType;
+  tomeCount?: number;
+  materialElement?: ElementId;
+  materialCount?: number;
+}
+
 export interface SpellDef {
   id: string;
   name: string;
   element: ElementId;
   tier: SpellTier;
+  role: SpellRole;
+  secondaryRole?: SpellRole;
   description: string;
   manaCost: number;
   cooldown: number; // seconds
@@ -108,6 +199,10 @@ export interface SpellDef {
   breakPower: number;
   unlockLevel: number;
   masteryBonusPerLevel: number; // e.g. 0.06 = +6% damage per mastery level
+  learnRequirement?: SpellLearnRequirement;
+  fieldConfig?: SpellFieldConfig;
+  buffConfig?: SpellBuffConfig;
+  ccConfig?: SpellCcConfig;
 }
 
 export interface ElementalAspectDef {
@@ -269,12 +364,68 @@ export interface RelicDef {
   colorHex: string;
 }
 
+export type TalentTier = 1 | 2 | 3 | 4 | 5;
+
+export type TalentKeystoneId =
+  // Mage Core
+  | 'mage_tri_convergence'
+  | 'mage_eternal_flow'
+  | 'mage_archmage_apex'
+  // Fire
+  | 'fire_burn_spread'
+  | 'fire_solar_crit'
+  | 'fire_inferno_lord'
+  // Water
+  | 'water_tidal_restore'
+  | 'water_abyss_suppress'
+  | 'water_ocean_sovereign'
+  // Ice
+  | 'ice_shatter_nova'
+  | 'ice_permafrost'
+  | 'ice_absolute_zero'
+  // Lightning
+  | 'lightning_chain_arc'
+  | 'lightning_overcharge'
+  | 'lightning_sky_wrath'
+  // Wind
+  | 'wind_vortex_swirl'
+  | 'wind_tempest_step'
+  | 'wind_endless_gale'
+  // Earth
+  | 'earth_thorns_quake'
+  | 'earth_bastion_regen'
+  | 'earth_unbreakable_fortress'
+  // Nature
+  | 'nature_parasite_leech'
+  | 'nature_bloom_bomb'
+  | 'nature_primal_life'
+  // Light
+  | 'light_sanctuary_ult'
+  | 'light_judgment_blind'
+  | 'light_immortal_aegis'
+  // Dark
+  | 'dark_reaper_execute'
+  | 'dark_curse_extend'
+  | 'dark_void_sovereign';
+
+export interface TalentItemCost {
+  materialElement?: ElementId;
+  materialCount?: number;
+  coreElement?: ElementId;
+  coreCount?: number;
+  astralShards?: number;
+  essence?: number;
+}
+
 export interface TalentNodeDef {
   id: string;
   branch: 'mage' | ElementId;
   subBranch: string;
+  tier: TalentTier;
+  col: number; // 0..4 column coordinate for visual tree layout
   name: string;
   description: string;
+  mechanicText?: string;
   maxRank: number;
   stat:
     | 'spellPowerPct'
@@ -289,6 +440,15 @@ export interface TalentNodeDef {
     | 'shieldPower';
   valuePerRank: number;
   elementTarget?: ElementId;
+  requires?: string[];
+  requireAny?: boolean; // true = any single node in requires suffices (used for T5 Capstone)
+  minBranchPoints?: number;
+  exclusiveWith?: string[];
+  isBreakthrough?: boolean;
+  isApex?: boolean;
+  keystoneId?: TalentKeystoneId;
+  itemCost?: TalentItemCost;
+  dropHint?: string;
 }
 
 export interface QuestDef {
@@ -312,6 +472,10 @@ export interface QuestDef {
   rewardExp: number;
   rewardShards: number;
   rewardRelicId?: string;
+  rewardCoreElement?: ElementId;
+  rewardCoreCount?: number;
+  rewardTomeType?: SpellTomeType;
+  rewardTomeCount?: number;
 }
 
 export interface AchievementDef {
@@ -369,6 +533,7 @@ export interface ComputedPlayerStats {
   shieldOnCast: number;
   offlineBonus: number;
   activeSets: { setId: EquipmentSetId; count: number; bonusText: string }[];
+  activeKeystones?: TalentKeystoneId[];
 }
 
 export interface SaveGame {
@@ -388,6 +553,7 @@ export interface SaveGame {
     astralShards: number; // Mảnh Tinh Thể
     attributes: PlayerAttributes;
     talents: Record<string, number>;
+    unlockedTalentNodes?: string[]; // Permanently item-unlocked breakthrough nodes preserved on reset
     activeBuildIndex: number;
     savedBuilds: {
       name: string;
@@ -424,6 +590,8 @@ export interface SaveGame {
     items: EquipmentItem[];
     relics: Record<string, number>; // relicId -> level (0 or missing = locked)
     materials: Record<ElementId, number>;
+    breakthroughCores?: Record<ElementId, number>;
+    spellTomes?: Record<SpellTomeType, number>;
   };
   idle: {
     activity: IdleActivityType;
@@ -487,6 +655,24 @@ export interface ThermalCoreEntity {
   element: ElementId;
 }
 
+export interface ActivePlayerBuff {
+  id: string;
+  name: string;
+  element: ElementId;
+  remaining: number;
+  maxDuration: number;
+  spellPowerBonus?: number;
+  castSpeedBonus?: number;
+  moveSpeedBonus?: number;
+  critRateBonus?: number;
+  critDamageBonus?: number;
+  cdrBonus?: number;
+  healPerSec?: number;
+  reactionBonus?: number;
+  lifestealRatio?: number;
+  burnOnHit?: boolean;
+}
+
 export interface HazardZone {
   id: string;
   x: number;
@@ -497,6 +683,25 @@ export interface HazardZone {
   element: ElementId;
   dps: number;
   isPlayerOwned: boolean;
+  fieldKind?: EnvironmentalFieldKind;
+  friendly?: boolean;
+  healPerSec?: number;
+  manaPerSec?: number;
+  shieldPerSec?: number;
+  ultPerSec?: number;
+  dmgReduction?: number;
+  damageAmp?: number;
+  critBonus?: number;
+  moveSpeedBonus?: number;
+  castSpeedBonus?: number;
+  slowRatio?: number;
+  pullStrength?: number;
+  armorShred?: number;
+  enemyDamageReduction?: number;
+  lifestealRatio?: number;
+  totemZapInterval?: number;
+  totemZapTimer?: number;
+  accumulatedDamage?: number;
 }
 
 export interface BossTelegraph {
@@ -614,6 +819,10 @@ export interface WorldLootDrop {
   astralShards: number;
   materialElement?: ElementId;
   materialAmount?: number;
+  coreElement?: ElementId;
+  coreAmount?: number;
+  tomeType?: SpellTomeType;
+  tomeAmount?: number;
   item?: EquipmentItem;
   age: number;
 }
@@ -628,6 +837,10 @@ export interface DungeonRewardEvent {
   astralShards: number;
   materialElement?: ElementId;
   materialAmount?: number;
+  coreElement?: ElementId;
+  coreAmount?: number;
+  tomeType?: SpellTomeType;
+  tomeAmount?: number;
   item?: EquipmentItem;
   floorCleared?: number;
   bossId?: string;
@@ -698,6 +911,8 @@ export interface CombatSnapshot {
   playerDodgeCooldown: number;
   playerInvuln: number;
   perfectDodgeCount: number;
+  playerBuffs?: ActivePlayerBuff[];
+  activeFieldLabels?: string[];
   unlockedSpellSlots: number;
   spellCooldowns: Record<string, number>;
   elapsedTime: number;

@@ -10,6 +10,7 @@ import {
   EquipmentSetId,
   PlayerAttributes,
   SaveGame,
+  TalentKeystoneId,
 } from '../core/types';
 
 export const ATTRIBUTE_META: Record<
@@ -218,8 +219,9 @@ export function spentAttributePoints(attrs?: Partial<PlayerAttributes>): number 
 }
 
 export function totalTalentPointsForLevel(level: number): number {
-  // Limited talent points so players make meaningful build choices (GDD 6.3)
-  return Math.max(0, Math.floor(level * 0.75) + 2);
+  // Deep 5-tier trees: generous enough to reach Tier 4 Breakthrough by Lv.6 and Tier 5 Apex by Lv.10+,
+  // while still requiring smart branch specialization (cannot max all 10 branches at once).
+  return Math.max(3, Math.floor(level * 1.2) + 3);
 }
 
 export function spentTalentPoints(talents: Record<string, number>): number {
@@ -383,10 +385,14 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     });
   }
 
-  // Talents
+  // Talents & Active Breakthrough Keystones
+  const activeKeystones: TalentKeystoneId[] = [];
   for (const node of TALENT_NODES) {
     const rank = save.player.talents[node.id] ?? 0;
     if (rank <= 0) continue;
+    if (node.keystoneId) {
+      activeKeystones.push(node.keystoneId);
+    }
     const val = node.valuePerRank * rank;
     switch (node.stat) {
       case 'spellPowerPct':
@@ -543,5 +549,6 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     shieldOnCast: Math.round(shieldOnCast),
     offlineBonus,
     activeSets,
+    activeKeystones,
   };
 }

@@ -807,6 +807,34 @@ export const CombatHud: React.FC<CombatHudProps> = ({
               ))}
             </select>
           </div>
+
+          {/* Active Self-Buffs & Environmental Field Aura Strip */}
+          {((snapshot.playerBuffs && snapshot.playerBuffs.length > 0) ||
+            (snapshot.activeFieldLabels && snapshot.activeFieldLabels.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5 pointer-events-none">
+              {snapshot.playerBuffs?.map((buff) => (
+                <span
+                  key={buff.id}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c1120]/92 border text-[9px] font-extrabold tabular-nums whitespace-nowrap shadow"
+                  style={{
+                    borderColor: `${ELEMENTS[buff.element].colorHex}99`,
+                    color: ELEMENTS[buff.element].colorHex,
+                  }}
+                >
+                  <span>{buff.name}</span>
+                  <span className="text-[#f8f2e2]">{buff.remaining.toFixed(1)}s</span>
+                </span>
+              ))}
+              {snapshot.activeFieldLabels?.map((fieldLabel) => (
+                <span
+                  key={fieldLabel}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0d1f26]/92 border border-[#2dd4bf]/70 text-[#5eead4] text-[9px] font-extrabold whitespace-nowrap shadow"
+                >
+                  ◈ {fieldLabel}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* TOP-CENTER: Sleek Target / Boss Health Bar + Tier Drop Badge & Next-Floor Portal CTA */}
