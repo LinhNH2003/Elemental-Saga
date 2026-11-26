@@ -1,6 +1,12 @@
 import React from 'react';
 import { ComputedPlayerStats, HubPanelId, SaveGame } from '../../core/types';
-import { expRequiredForLevel } from '../../sim/characterStats';
+import {
+  MAX_SPELL_SLOTS,
+  expRequiredForLevel,
+  getNextSpellSlotUnlock,
+  getUnlockedSpellSlots,
+} from '../../sim/characterStats';
+import { CurrencyIcon } from '../shared/SpellAndResourceArt';
 
 interface SanctumDockProps {
   save: SaveGame;
@@ -99,6 +105,8 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
   const expReq = expRequiredForLevel(save.player.level);
   const expPct = Math.min(100, Math.round((save.player.exp / expReq) * 100));
   const highestFloor = Math.max(1, save.progression.highestTowerFloor ?? 1);
+  const unlockedSlots = getUnlockedSpellSlots(save.player.level);
+  const nextSlotUnlock = getNextSpellSlotUnlock(save.player.level);
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none">
@@ -124,15 +132,34 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[10px] sm:text-[11px] tabular-nums mt-0.5 whitespace-nowrap">
-                <span className="text-[#fde047] font-bold">
-                  {save.player.essence.toLocaleString()} Tinh Hoa
+                <span className="inline-flex items-center gap-1 text-[#fde047] font-bold">
+                  <CurrencyIcon currency="essence" size="xs" />
+                  <span>{save.player.essence.toLocaleString()} Tinh Hoa</span>
                 </span>
                 <span className="text-[#4a5c80]" aria-hidden="true">·</span>
-                <span className="text-[#f5d0fe] font-semibold">{save.player.holyDust} Bụi</span>
-                <span className="text-[#4a5c80] hidden sm:inline" aria-hidden="true">·</span>
-                <span className="text-[#a5f3fc] font-semibold hidden sm:inline">
-                  {save.player.astralShards} Mảnh
+                <span className="inline-flex items-center gap-1 text-[#f5d0fe] font-semibold">
+                  <CurrencyIcon currency="holyDust" size="xs" />
+                  <span>{save.player.holyDust} Bụi</span>
                 </span>
+                <span className="text-[#4a5c80] hidden sm:inline" aria-hidden="true">·</span>
+                <span className="hidden sm:inline-flex items-center gap-1 text-[#a5f3fc] font-semibold">
+                  <CurrencyIcon currency="astralShards" size="xs" />
+                  <span>{save.player.astralShards} Mảnh</span>
+                </span>
+                <span className="text-[#4a5c80] hidden md:inline" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onSelectPanel('magic');
+                  }}
+                  className="hidden md:inline text-[#67e8f9] hover:text-[#fde047] font-semibold cursor-pointer transition-colors"
+                  title="Xem lộ trình mở khóa ô phép trong Thư Viện Pháp Thuật"
+                >
+                  Ô Phép {unlockedSlots}/{MAX_SPELL_SLOTS}
+                  {nextSlotUnlock ? ` (Cấp ${nextSlotUnlock.requiredLevel} mở Ô ${nextSlotUnlock.slotIndex + 1})` : ''}
+                </button>
               </div>
               <div className="mt-1 h-1 w-full bg-[#1b2338] rounded-full overflow-hidden">
                 <div className="h-full bg-[#e6b85c]" style={{ width: `${expPct}%` }} />

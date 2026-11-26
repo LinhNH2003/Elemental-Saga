@@ -34,9 +34,9 @@ Không cân bằng chỉ dựa vào cảm giác của người thiết kế. R&D
 
 Các con số là mục tiêu định hướng, không phải cam kết. Cần kiểm chứng qua playtest; nếu thời lượng tăng nhưng quyết định gameplay không tăng thì đó không phải tiến triển tốt.
 
-### 15.4. QA và test cases (ĐÃ TRIỂN KHAI 19 UNIT TESTS TỰ ĐỘNG)
+### 15.4. QA và test cases (ĐÃ TRIỂN KHAI 22 UNIT TESTS TỰ ĐỘNG)
 
-Bộ test tự động headless tại `src/tests/sim.test.ts` (`npx tsx --test src/tests/sim.test.ts`) đã bao phủ 19 nhóm kiểm thử tất định:
+Bộ test tự động headless tại `src/tests/sim.test.ts` (`npx tsx --test src/tests/sim.test.ts`) đã bao phủ 22 nhóm kiểm thử tất định:
 
 - Kiểm chứng quy mô nội dung (9 nguyên tố, 27 phép, 27 aspects, 53 reactions, 11 vùng/boss), ảnh hưởng của Aspects, Damage Resolver (DEF/RES) và Reaction Engine (2/3 nguyên tố + ICD).
 - Mô phỏng chiến đấu tất định theo seed, chuyển phase IGNIS + sinh 3 Thermal Cores và chạy ổn định toàn bộ 5 chiến thuật Auto AI.
@@ -44,6 +44,7 @@ Bộ test tự động headless tại `src/tests/sim.test.ts` (`npx tsx --test s
 - Điều khiển Mobile Landscape: vùng chết/kẹp biên tròn của `VirtualJoystick`, bố cục 8 nút hình quạt (`≥ 44px`, nằm trong màn hình, không chồng lấn) và chuẩn hóa tỉ lệ cooldown `[0, 1]`.
 - Tháp Hầm Ngục & RPG vĩnh viễn: sinh bản đồ đa phòng, va chạm tường hầm ngục, xác thực tỉ lệ rơi đồ phân bậc (Boss 100% > Tinh Anh ~62% > Quái Nhỏ ~22%), tỉ lệ tăng sức mạnh từ `INT / VIT / WIS / AGI`, và chuyển tầng `1 → 2` giữ nguyên cấp độ & trang bị (zero-reset).
 - **Né Đúng Thời Điểm (`isTimedDodgeInTelegraph` & `CombatSimulation`):** Xác nhận tăng `perfectDodgeCount`, phát sự kiện `perfect_dodge`, cộng `+10 Nộ`, không cộng trùng trong cùng một lần lướt và không kích hoạt nhầm ngoài vùng nguy hiểm.
+- **Tiến trình Khởi Đầu & Mở Khóa Dần 5 Ô Phép:** Kiểm chứng mốc mở khóa `[1, 1, 3, 6, 10]` và chuẩn hóa `ensureUnlockedSlotsEquipped`; xác nhận save mới khởi đầu ở Cấp 1 theo cả 3 nhánh Nguyên Tố Khởi Nguyên (**Hỏa / Thủy / Lôi**); và kiểm chứng `CombatSimulation` chặn thi triển ô khóa (cả Manual lẫn Auto AI) ở Cấp 1 rồi tự mở khóa Ô 3 trực tiếp khi thăng lên Cấp 3 giữa trận.
 
 ### 15.5. Performance
 

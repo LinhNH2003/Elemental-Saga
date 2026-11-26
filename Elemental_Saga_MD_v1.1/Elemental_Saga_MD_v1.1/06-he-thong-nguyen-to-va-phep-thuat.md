@@ -21,7 +21,7 @@ Mỗi nguyên tố có ba phép theo ba cấp độ/vai trò. Mục tiêu là t�
 | Trường dữ liệu | Mô tả |
 | --- | --- |
 | id / name / element | Định danh duy nhất, tên hiển thị và nguyên tố. |
-| tier / unlockCondition | Bậc phép và điều kiện mở khóa. |
+| tier / unlockLevel | Bậc phép (`basic` / `intermediate` / `supreme`) và cấp độ Pháp Sư tối thiểu để học trong Thư Viện Phép (ĐÃ TRIỂN KHAI: chặn học sớm khi chưa đủ cấp độ). |
 | manaCost / cooldown / castTime | Chi phí tài nguyên, thời gian hồi và thời gian thi triển. |
 | baseDamage / multipliers | Sát thương cơ bản, hệ số và quy tắc scaling. |
 | targeting / projectile | Loại mục tiêu, số projectile, đường bay, vùng ảnh hưởng. |
@@ -30,9 +30,19 @@ Mỗi nguyên tố có ba phép theo ba cấp độ/vai trò. Mục tiêu là t�
 | masteryTrack | Các mốc mastery và thay đổi gameplay. |
 | aiPriority / tags | Metadata giúp Auto AI đánh giá phép theo chiến thuật. |
 
-### 5.3. Năm ô phép
+### 5.3. Năm ô phép & Cơ chế Mở Khóa Dần Theo Cấp Độ (ĐÃ TRIỂN KHAI)
 
-Người chơi có tối đa năm phép được trang bị tại một thời điểm. Mỗi ô có thể được gán một phép hợp lệ. Giao diện cần cho phép xem nhanh mana cost, cooldown, nguyên tố và vai trò. Khi thay đổi phép, hệ thống cần kiểm tra điều kiện mở khóa, trạng thái trận đấu và tương thích với build.
+Người chơi có tối đa năm ô phép được trang bị tại một thời điểm, tuy nhiên **các ô phép sẽ bị giới hạn lúc khởi đầu và mở khóa dần theo cấp độ Pháp Sư** (`SPELL_SLOT_UNLOCK_LEVELS = [1, 1, 3, 6, 10]`):
+
+| Ô phép | Cấp mở khóa | Ý nghĩa gameplay |
+| --- | --- | --- |
+| Ô 1 & Ô 2 | Cấp 1 (mở sẵn) | Đủ 2 nguyên tố khởi đầu để kích hoạt ngay Phản Ứng Song Nguyên Tố (Dual Reaction) từ trận đầu tiên. |
+| Ô 3 | Cấp 3 | Mở rộng sang phép thứ 3, bắt đầu tiếp cận combo Phản Ứng Tam Nguyên Tố (Tri-Elemental) hoặc bổ sung kỹ năng phòng thủ/khống chế. |
+| Ô 4 | Cấp 6 | Hoàn thiện vòng xoay chiến thuật giữa DPS, khống chế và tạo trạng thái. |
+| Ô 5 | Cấp 10 | Khai mở toàn bộ bộ 5 phép đầy đủ cho các tầng tháp và Boss trung – cao cấp. |
+
+- **Tự động điền & đồng bộ trực tiếp (`ensureUnlockedSlotsEquipped`):** Ngay khi người chơi thăng cấp đạt mốc Cấp 3, 6 hoặc 10 (kể cả đang chiến đấu giữa Tháp Hầm Ngục), ô phép mới lập tức được mở khóa, tự động gắn phép phù hợp đã học (nếu đang trống), giữ nguyên nhịp trận không reset và hiển thị thông báo nổi bật.
+- **Kiểm soát chặt trong Thư Viện Phép & Build Presets:** Không cho phép trang bị phép vào ô đang khóa (`slotIdx >= unlockedSpellSlots`); giao diện hiển thị biểu tượng ổ khóa, cấp độ yêu cầu (`Mở Cấp 3 / 6 / 10`) và thanh tiến độ mở khóa `Ô Phép Đã Mở: X/5`. Khi đổi Build Preset hoặc nạp dữ liệu save, hệ thống tự động chuẩn hóa danh sách phép trang bị theo số ô đã mở.
 
 ### 5.4. Spell Mastery
 

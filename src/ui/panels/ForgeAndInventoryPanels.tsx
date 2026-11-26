@@ -14,9 +14,12 @@ import {
 import {
   ATTRIBUTE_META,
   DEFAULT_PLAYER_ATTRIBUTES,
+  MAX_SPELL_SLOTS,
   computeItemEffectivePower,
   computePlayerStats,
   expRequiredForLevel,
+  getNextSpellSlotUnlock,
+  getUnlockedSpellSlots,
   spentAttributePoints,
   totalAttributePointsForLevel,
 } from '../../sim/characterStats';
@@ -30,8 +33,12 @@ import {
   getNextRarity,
   getReforgeCost,
 } from '../../sim/crafting';
+import { formatRelicBonusValue } from '../../content/itemAssets';
+import { CURRENCY_LIST, getMaterialAsset } from '../../content/spellAndItemAssets';
 import { ConfirmButton } from '../shared/ConfirmButton';
 import { ElementSvgIcon } from '../shared/ElementIcons';
+import { ArcaneChestArt, EquipmentIconFrame, RelicIconFrame } from '../shared/ItemArtwork';
+import { CurrencyIcon, ElementMaterialTile } from '../shared/SpellAndResourceArt';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
 interface ForgePanelProps {
@@ -107,7 +114,7 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 compact-h:grid-cols-12 compact-h:overflow-hidden compact-h:min-h-0 compact-h:p-2.5 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
           {/* Left item list + Arcane Chest + Targeted Crafting */}
           <div className="sm:col-span-5 compact-h:col-span-5 compact-h:overflow-y-auto compact-h:min-h-0 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 space-y-3">
-            <div className="space-y-1.5 max-h-52 compact-h:max-h-none phone:max-h-none overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-60 sm:max-h-72 compact-h:max-h-none phone:max-h-none overflow-y-auto pr-1">
               {save.inventory.items.map((it) => {
                 const rarity = RARITY_META[it.rarity];
                 const equipped = Object.values(save.inventory.equipped).includes(it.uid);
@@ -116,22 +123,33 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                     key={it.uid}
                     type="button"
                     onClick={() => setSelectedUid(it.uid)}
-                    className={`w-full text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                    className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer flex items-center gap-2.5 ${
                       item?.uid === it.uid
                         ? 'bg-[#1f2b4a] border-[#e6b85c]'
                         : 'bg-[#131b30] border-[#283452] hover:bg-[#19233d]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold truncate" style={{ color: rarity.colorHex }}>
-                        {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
-                      </span>
-                      <span className="text-[10px] text-[#9cb0cf] tabular-nums shrink-0">
-                        Lv.{it.itemLevel} {equipped ? '· Đang đeo' : ''}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-[#8fa4c4] mt-0.5">
-                      {SLOT_LABELS[it.slot]} · {EQUIPMENT_SETS[it.setId].name}
+                    <EquipmentIconFrame
+                      slot={it.slot}
+                      rarity={it.rarity}
+                      enhanceLevel={it.enhanceLevel}
+                      elementAccent={it.engraving?.element ?? it.elementBias}
+                      setId={it.setId}
+                      size="sm"
+                      name={it.name}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold truncate" style={{ color: rarity.colorHex }}>
+                          {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
+                        </span>
+                        <span className="text-[10px] text-[#9cb0cf] tabular-nums shrink-0">
+                          Lv.{it.itemLevel} {equipped ? '· Đang đeo' : ''}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#8fa4c4] mt-0.5 truncate">
+                        {SLOT_LABELS[it.slot]} · {EQUIPMENT_SETS[it.setId].name}
+                      </div>
                     </div>
                   </button>
                 );
@@ -139,10 +157,15 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
             </div>
 
             {/* Arcane Chest (60 Essence — GDD §8.7) */}
-            <div className="bg-[#171d33] border border-[#a855f7]/55 rounded-xl p-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#d8b4fe]">Rương Cổ Ngữ Huyền Bí</div>
-                <div className="text-[10px] text-[#9cb0cf]">Mở nhanh 1 trang bị ngẫu nhiên cấp {save.player.level}</div>
+            <div className="bg-[#171d33] border border-[#a855f7]/55 rounded-xl p-2.5 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ArcaneChestArt size="sm" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#d8b4fe] truncate">Rương Cổ Ngữ</div>
+                  <div className="text-[10px] text-[#9cb0cf] truncate tabular-nums">
+                    1 trang bị ngẫu nhiên Lv.{save.player.level}
+                  </div>
+                </div>
               </div>
               <button
                 type="button"
@@ -154,13 +177,27 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                     : 'bg-[#1a2236] text-[#6f82a3]'
                 }`}
               >
-                {bagFull ? 'Túi Đầy' : `Mở Rương (${ARCANE_CHEST_COST} TH)`}
+                {bagFull ? 'Túi Đầy' : `Mở (${ARCANE_CHEST_COST} TH)`}
               </button>
             </div>
 
             {/* Targeted Craft Box */}
             <div className="bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 space-y-2">
-              <div className="text-xs font-bold text-[#e6b85c]">Chế Tạo Có Mục Tiêu (380 Tinh Hoa · 4 Bụi)</div>
+              <div className="flex items-center gap-2.5">
+                <EquipmentIconFrame
+                  slot={craftSlot}
+                  rarity="rare"
+                  setId={craftSet}
+                  size="sm"
+                  name={`${SLOT_LABELS[craftSlot]} ${EQUIPMENT_SETS[craftSet].name}`}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#e6b85c] truncate">Chế Tạo Có Mục Tiêu</div>
+                  <div className="text-[10px] text-[#9cb0cf] tabular-nums truncate">
+                    380 Tinh Hoa · 4 Bụi · {EQUIPMENT_SETS[craftSet].name}
+                  </div>
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   aria-label="Chọn loại trang bị chế tạo"
@@ -205,20 +242,37 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
           {/* Right Forge Operations */}
           {item && enhCost && refCost && dismantleYield && (
             <div className="sm:col-span-7 compact-h:col-span-7 compact-h:overflow-y-auto compact-h:min-h-0 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 sm:p-4 space-y-3">
-              <div className="flex items-start justify-between">
-                <div>
-                  <span
-                    className="text-[10px] font-bold uppercase tracking-wider"
-                    style={{ color: RARITY_META[item.rarity].colorHex }}
-                  >
-                    {RARITY_META[item.rarity].label} · {SLOT_LABELS[item.slot]} · Cấp {item.itemLevel}
-                  </span>
-                  <h3 className="font-display text-lg font-extrabold text-[#f8f2e2]">
-                    {item.name} {item.enhanceLevel > 0 ? `+${item.enhanceLevel}` : ''}
-                  </h3>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <EquipmentIconFrame
+                    slot={item.slot}
+                    rarity={item.rarity}
+                    enhanceLevel={item.enhanceLevel}
+                    elementAccent={item.engraving?.element ?? item.elementBias}
+                    setId={item.setId}
+                    size="lg"
+                    name={item.name}
+                  />
+                  <div className="min-w-0">
+                    <div
+                      className="text-[11px] font-bold tracking-wide truncate"
+                      style={{ color: RARITY_META[item.rarity].colorHex }}
+                    >
+                      {RARITY_META[item.rarity].label} · {SLOT_LABELS[item.slot]} · Cấp {item.itemLevel}
+                    </div>
+                    <h3 className="font-display text-base sm:text-lg font-extrabold text-[#f8f2e2] truncate">
+                      {item.name} {item.enhanceLevel > 0 ? `+${item.enhanceLevel}` : ''}
+                    </h3>
+                    <div
+                      className="text-[11px] font-semibold truncate"
+                      style={{ color: EQUIPMENT_SETS[item.setId].colorHex }}
+                    >
+                      {EQUIPMENT_SETS[item.setId].name}
+                    </div>
+                  </div>
                 </div>
-                <div className="text-right tabular-nums">
-                  <div className="text-[10px] text-[#9cb0cf]">Sức Mạnh Hiệu Dụng</div>
+                <div className="text-right tabular-nums shrink-0">
+                  <div className="text-[10px] text-[#9cb0cf]">Sức Mạnh</div>
                   <div className="text-lg font-extrabold text-[#fde047]">
                     {computeItemEffectivePower(item)}
                   </div>
@@ -254,7 +308,7 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                 ))}
                 {item.engraving && (
                   <div className="flex items-center gap-1.5 text-xs text-[#4ade80] font-semibold">
-                    <ElementSvgIcon element={item.engraving.element} className="w-4 h-4" />
+                    <ElementMaterialTile element={item.engraving.element} size="xs" />
                     Khắc Ấn: +{item.engraving.bonusPercent}% Sát thương {ELEMENTS[item.engraving.element].name}
                   </div>
                 )}
@@ -329,8 +383,13 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
               </div>
 
               {/* Engrave Element + Transfer Enhancement */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#263250]">
-                <div className="flex items-center gap-1.5 min-w-0">
+              <div className="space-y-2 pt-2 border-t border-[#263250]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ElementMaterialTile
+                    element={engraveEl}
+                    size="sm"
+                    count={save.inventory.materials[engraveEl] ?? 0}
+                  />
                   <select
                     aria-label="Chọn nguyên tố khắc ấn"
                     value={engraveEl}
@@ -339,7 +398,7 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                   >
                     {ELEMENT_LIST.map((el) => (
                       <option key={el.id} value={el.id}>
-                        {el.name} ({save.inventory.materials[el.id] ?? 0})
+                        {el.materialName} ({save.inventory.materials[el.id] ?? 0})
                       </option>
                     ))}
                   </select>
@@ -408,12 +467,23 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
 
               {/* Dismantle Bar (GDD §8.5) */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#263250] text-xs">
-                <div className="text-[#9cb0cf] tabular-nums">
-                  Tháo dỡ thu hồi:{' '}
-                  <strong className="text-[#fde047]">+{dismantleYield.essence} TH</strong> ·{' '}
-                  <strong className="text-[#a5f3fc]">+{dismantleYield.holyDust} Bụi</strong>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#9cb0cf] tabular-nums">
+                  <span>Tháo dỡ thu hồi:</span>
+                  <strong className="inline-flex items-center gap-1 text-[#fde047]">
+                    <CurrencyIcon currency="essence" size="xs" />+{dismantleYield.essence} TH
+                  </strong>
+                  <span aria-hidden="true">·</span>
+                  <strong className="inline-flex items-center gap-1 text-[#f5d0fe]">
+                    <CurrencyIcon currency="holyDust" size="xs" />+{dismantleYield.holyDust} Bụi
+                  </strong>
                   {dismantleYield.materialElement && (
-                    <span> · +{dismantleYield.materialAmount} {ELEMENTS[dismantleYield.materialElement].name}</span>
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-[#4ade80] font-semibold">
+                        <ElementMaterialTile element={dismantleYield.materialElement} size="xs" />
+                        +{dismantleYield.materialAmount} {ELEMENTS[dismantleYield.materialElement].materialName}
+                      </span>
+                    </>
                   )}
                 </div>
                 <ConfirmButton
@@ -461,15 +531,21 @@ export const InventoryRelicPanel: React.FC<{
   onResetAttributes,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'gear' | 'relics'>('gear');
+  const [tab, setTab] = useState<'gear' | 'relics' | 'items'>('gear');
   const bagCount = save.inventory.items.length;
   const bagFull = bagCount >= MAX_INVENTORY_CAPACITY;
+  const totalMaterialsCount = ELEMENT_LIST.reduce(
+    (sum, el) => sum + (save.inventory.materials[el.id] ?? 0),
+    0,
+  );
   const attrs = save.player.attributes ?? DEFAULT_PLAYER_ATTRIBUTES;
   const totalAttrPts = totalAttributePointsForLevel(save.player.level);
   const spentAttrPts = spentAttributePoints(attrs);
   const freeAttrPts = Math.max(0, totalAttrPts - spentAttrPts);
   const expReq = expRequiredForLevel(save.player.level);
   const expPct = Math.min(100, Math.round((save.player.exp / Math.max(1, expReq)) * 100));
+  const unlockedSlots = getUnlockedSpellSlots(save.player.level);
+  const nextSlotUnlock = getNextSpellSlotUnlock(save.player.level);
 
   return (
     <div className={PANEL_OVERLAY_CLASS}>
@@ -484,7 +560,9 @@ export const InventoryRelicPanel: React.FC<{
               <h2 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2] truncate">
                 {tab === 'gear'
                   ? `Pháp Sư Cấp ${save.player.level} · Túi Đồ (${bagCount}/${MAX_INVENTORY_CAPACITY})`
-                  : 'Điện Thờ Cổ Vật'}
+                  : tab === 'relics'
+                    ? 'Điện Thờ Cổ Vật'
+                    : 'Kho Vật Phẩm & Nguyên Liệu'}
               </h2>
               {inDungeon && (
                 <div className="text-[10px] font-bold text-[#4ade80] truncate">
@@ -527,6 +605,15 @@ export const InventoryRelicPanel: React.FC<{
             </button>
             <button
               type="button"
+              onClick={() => setTab('items')}
+              className={`min-h-[34px] px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'items' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
+              }`}
+            >
+              Vật Phẩm ({totalMaterialsCount})
+            </button>
+            <button
+              type="button"
               aria-label="Đóng"
               onClick={onClose}
               className="hidden sm:inline-flex min-h-[34px] items-center px-2.5 py-1 rounded bg-[#1b243d] hover:bg-[#263354] border border-[#e6b85c]/35 text-[11px] font-bold text-[#e6b85c] cursor-pointer shrink-0 whitespace-nowrap"
@@ -548,6 +635,16 @@ export const InventoryRelicPanel: React.FC<{
                 </div>
                 <div className="h-1.5 w-full bg-[#1a2235] rounded-full overflow-hidden">
                   <div className="h-full bg-[#e6b85c]" style={{ width: `${expPct}%` }} />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-[#9cb0cf]">
+                  <span>
+                    Ô Phép Đã Mở: <strong className="text-[#67e8f9]">{unlockedSlots}/{MAX_SPELL_SLOTS}</strong>
+                  </span>
+                  <span className="text-[#e6b85c]">
+                    {nextSlotUnlock
+                      ? `Cấp ${nextSlotUnlock.requiredLevel} mở Ô ${nextSlotUnlock.slotIndex + 1}`
+                      : 'Tối đa 5/5 ô'}
+                  </span>
                 </div>
               </div>
 
@@ -664,117 +761,377 @@ export const InventoryRelicPanel: React.FC<{
                 type="button"
                 disabled={bagFull}
                 onClick={onOpenArcaneChest}
-                className={`w-full min-h-[40px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                className={`w-full min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer flex items-center justify-center gap-2.5 ${
                   !bagFull && save.player.essence >= ARCANE_CHEST_COST
                     ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
                     : 'bg-[#1a2236] text-[#6f82a3]'
                 }`}
               >
-                {bagFull ? 'Túi Đồ Đã Đầy (40/40)' : `Mở Rương Cổ Ngữ (${ARCANE_CHEST_COST} Tinh Hoa)`}
+                <ArcaneChestArt size="xs" />
+                <span>
+                  {bagFull ? 'Túi Đồ Đã Đầy (40/40)' : `Mở Rương Cổ Ngữ (${ARCANE_CHEST_COST} Tinh Hoa)`}
+                </span>
               </button>
             </div>
 
-            {/* Right Inventory Items */}
-            <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 space-y-2">
-              {save.inventory.items.map((it) => {
-                const rarity = RARITY_META[it.rarity];
-                const isEquipped = save.inventory.equipped[it.slot] === it.uid;
-                const yld = getDismantleYield(it);
-                return (
-                  <div
-                    key={it.uid}
-                    className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${
-                      isEquipped
-                        ? 'bg-[#1a2640] border-[#e6b85c]'
-                        : 'bg-[#121a2e] border-[#283452]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-xs" style={{ color: rarity.colorHex }}>
-                          {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#0c1120] text-[#9cb0cf] tabular-nums">
-                          Lv.{it.itemLevel} · {SLOT_LABELS[it.slot]} · Power {computeItemEffectivePower(it)}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#9cb0cf] mt-0.5">
-                        {it.affixes.map((a) => `+${a.value}${a.isPercent ? '%' : ''} ${a.label}`).join(' · ')}
-                      </div>
-                      {it.legendaryPassive && (
-                        <div className="text-[11px] text-[#f59e0b] mt-0.5">★ {it.legendaryPassive}</div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {!isEquipped && (
-                        <ConfirmButton
-                          ariaLabel={`Tháo dỡ ${it.name}`}
-                          onConfirm={() => onDismantleItem(it.uid)}
-                          confirmLabel={`+${yld.essence} TH?`}
-                          className="min-h-[44px] px-2.5 py-1.5 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap"
-                          idleClassName="bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45"
-                        >
-                          Tháo Dỡ
-                        </ConfirmButton>
-                      )}
-                      <button
-                        type="button"
-                        disabled={isEquipped}
-                        onClick={() => onEquipItem(it.uid)}
-                        className={`px-3 py-1.5 rounded text-xs font-bold shrink-0 cursor-pointer whitespace-nowrap ${
-                          isEquipped
-                            ? 'bg-[#173629] text-[#4ade80] cursor-default'
-                            : 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
-                        }`}
+            {/* Right Equipped 4-Slot Loadout + Inventory Items */}
+            <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 space-y-2.5">
+              {/* 4-Slot Equipped Gear Loadout Showcase */}
+              <div className="bg-[#101729] border border-[#2a3759] rounded-xl p-2.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#e6b85c] mb-2">
+                  <span>Trang Bị Đang Mặc (4 Ô)</span>
+                  <span className="text-[10.5px] font-normal text-[#9cb0cf]">
+                    {Object.values(save.inventory.equipped).filter(Boolean).length}/4 ô kích hoạt
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['staff', 'robe', 'ring', 'core'] as EquipmentSlot[]).map((slot) => {
+                    const equippedUid = save.inventory.equipped[slot];
+                    const eqItem = save.inventory.items.find((x) => x.uid === equippedUid);
+                    const rarity = eqItem ? RARITY_META[eqItem.rarity] : null;
+                    return (
+                      <div
+                        key={slot}
+                        className="flex items-center gap-2.5 rounded-lg p-2 bg-[#141d34] border border-[#283656] min-w-0"
                       >
-                        {isEquipped ? 'Đang Đeo' : 'Trang Bị'}
-                      </button>
+                        <EquipmentIconFrame
+                          slot={slot}
+                          rarity={eqItem?.rarity ?? 'common'}
+                          enhanceLevel={eqItem?.enhanceLevel ?? 0}
+                          elementAccent={eqItem?.engraving?.element ?? eqItem?.elementBias}
+                          setId={eqItem?.setId}
+                          size="sm"
+                          name={eqItem?.name}
+                          empty={!eqItem}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-[#8fa4c4] tabular-nums">
+                            <span className="truncate">{SLOT_LABELS[slot]}</span>
+                            {eqItem && (
+                              <span className="text-[#fde047] font-bold shrink-0">
+                                Lực {computeItemEffectivePower(eqItem)}
+                              </span>
+                            )}
+                          </div>
+                          {eqItem && rarity ? (
+                            <div
+                              className="text-xs font-bold truncate leading-snug mt-0.5"
+                              style={{ color: rarity.colorHex }}
+                            >
+                              {eqItem.name}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-[#64748b] italic mt-0.5">Chưa trang bị</div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Inventory Bag Items */}
+              <div className="space-y-2">
+                {save.inventory.items.map((it) => {
+                  const rarity = RARITY_META[it.rarity];
+                  const isEquipped = save.inventory.equipped[it.slot] === it.uid;
+                  const yld = getDismantleYield(it);
+                  return (
+                    <div
+                      key={it.uid}
+                      className={`p-2.5 sm:p-3 rounded-lg border flex items-center justify-between gap-3 ${
+                        isEquipped
+                          ? 'bg-[#1a2640] border-[#e6b85c]'
+                          : 'bg-[#121a2e] border-[#283452]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <EquipmentIconFrame
+                          slot={it.slot}
+                          rarity={it.rarity}
+                          enhanceLevel={it.enhanceLevel}
+                          elementAccent={it.engraving?.element ?? it.elementBias}
+                          setId={it.setId}
+                          size="md"
+                          name={it.name}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span className="font-bold text-xs sm:text-[13px] truncate" style={{ color: rarity.colorHex }}>
+                              {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
+                            </span>
+                            <span className="text-[10.5px] text-[#9cb0cf] tabular-nums">
+                              {rarity.label} · {SLOT_LABELS[it.slot]} · Lv.{it.itemLevel} · Lực {computeItemEffectivePower(it)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#b4c5e0] mt-0.5 truncate">
+                            {it.affixes.map((a) => `+${a.value}${a.isPercent ? '%' : ''} ${a.label}`).join(' · ')}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 text-[10.5px] mt-0.5">
+                            <span style={{ color: EQUIPMENT_SETS[it.setId].colorHex }}>
+                              {EQUIPMENT_SETS[it.setId].name}
+                            </span>
+                            {it.legendaryPassive && (
+                              <span className="text-[#f59e0b]">· ★ {it.legendaryPassive}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isEquipped && (
+                          <ConfirmButton
+                            ariaLabel={`Tháo dỡ ${it.name}`}
+                            onConfirm={() => onDismantleItem(it.uid)}
+                            confirmLabel={`+${yld.essence} TH?`}
+                            className="min-h-[44px] px-2.5 py-1.5 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                            idleClassName="bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45"
+                          >
+                            Tháo Dỡ
+                          </ConfirmButton>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isEquipped}
+                          onClick={() => onEquipItem(it.uid)}
+                          className={`min-h-[38px] px-3 py-1.5 rounded text-xs font-bold shrink-0 cursor-pointer whitespace-nowrap ${
+                            isEquipped
+                              ? 'bg-[#173629] text-[#4ade80] cursor-default'
+                              : 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                          }`}
+                        >
+                          {isEquipped ? 'Đang Đeo' : 'Trang Bị'}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
-        ) : (
-          <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-3 phone:grid-cols-2">
+        ) : tab === 'relics' ? (
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3 phone:grid-cols-2">
             {RELICS.map((r) => {
               const lvl = save.inventory.relics[r.id] ?? 0;
               const unlocked = lvl > 0;
               const cost = (lvl + 1) * 420;
+              const rarityMeta = RARITY_META[r.rarity];
+              const currentBonus = formatRelicBonusValue(r, unlocked ? lvl : 1);
+              const nextBonus = unlocked ? formatRelicBonusValue(r, lvl + 1) : null;
               return (
                 <div
                   key={r.id}
-                  className={`rounded-xl p-4 border flex flex-col justify-between gap-2 ${
-                    unlocked ? 'bg-[#141e35] border-[#c8a258]/60' : 'bg-[#101626] border-[#24304d] opacity-80'
+                  className={`rounded-xl p-3.5 sm:p-4 border flex flex-col justify-between gap-3 transition-colors ${
+                    unlocked ? 'bg-[#141e35] border-[#c8a258]/65' : 'bg-[#101626] border-[#24304d]'
                   }`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm" style={{ color: r.colorHex }}>
+                  <div className="flex items-start gap-3.5">
+                    <RelicIconFrame
+                      relicId={r.id}
+                      rarity={r.rarity}
+                      level={lvl}
+                      size="lg"
+                      name={r.name}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold tabular-nums">
+                        <span style={{ color: rarityMeta.colorHex }}>{rarityMeta.label}</span>
+                        <span className={unlocked ? 'text-[#fde047] font-bold' : 'text-[#8fa4c4]'}>
+                          {unlocked ? `Cấp ${lvl}` : 'Chưa mở khóa'}
+                        </span>
+                      </div>
+                      <h3
+                        className="font-display font-bold text-sm sm:text-[15px] mt-0.5 truncate"
+                        style={{ color: unlocked ? r.colorHex : '#dbe5f5' }}
+                      >
                         {r.name}
-                      </span>
-                      <span className="text-xs font-bold text-[#fde047] tabular-nums">
-                        {unlocked ? `Cấp ${lvl}` : 'Chưa Mở Khóa'}
-                      </span>
+                      </h3>
+                      <p className="text-xs text-[#b8c8e2] mt-1 leading-relaxed">{r.description}</p>
+                      <div className="mt-1.5 text-[11px] font-semibold tabular-nums text-[#67e8f9]">
+                        {unlocked ? (
+                          <span>
+                            Hiện tại: {currentBonus}
+                            {nextBonus && (
+                              <span className="text-[#9cb0cf]"> · Cấp {lvl + 1}: {nextBonus}</span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-[#9cb0cf]">Mở khóa Cấp 1: {currentBonus}</span>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-xs text-[#b8c8e2] mt-1">{r.description}</p>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => onUpgradeRelic(r.id)}
-                    className={`w-full min-h-[44px] py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    className={`w-full min-h-[44px] py-2 rounded-lg text-xs font-extrabold cursor-pointer tabular-nums inline-flex items-center justify-center gap-1.5 ${
                       save.player.essence >= cost
                         ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
                         : 'bg-[#1a2236] text-[#6f82a3]'
                     }`}
                   >
-                    {unlocked ? `Nâng Cấp (${cost} Tinh Hoa)` : `Khai Mở Cổ Vật (${cost} Tinh Hoa)`}
+                    <span>
+                      {unlocked
+                        ? `Nâng Cấp · ${cost.toLocaleString()}`
+                        : `Khai Mở Cổ Vật · ${cost.toLocaleString()}`}
+                    </span>
+                    <CurrencyIcon currency="essence" size="xs" />
                   </button>
                 </div>
               );
             })}
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4">
+            {/* Section 1: Core Currencies & Arcane Chest */}
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold">
+                    Tiền Tệ & Kho Báu Thánh Điện
+                  </div>
+                  <h3 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2]">
+                    Tài Nguyên Cường Hóa & Rương Cổ Ngữ
+                  </h3>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 phone:grid-cols-2">
+                {CURRENCY_LIST.map((cur) => {
+                  const amount =
+                    cur.id === 'essence'
+                      ? save.player.essence
+                      : cur.id === 'holyDust'
+                        ? save.player.holyDust
+                        : save.player.astralShards;
+                  return (
+                    <div
+                      key={cur.id}
+                      className="rounded-xl p-3.5 bg-[#131c33] border border-[#2a385b] flex items-start gap-3.5"
+                    >
+                      <CurrencyIcon currency={cur.id} size="lg" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h4
+                            className="font-display font-bold text-sm truncate"
+                            style={{ color: cur.colorHex }}
+                          >
+                            {cur.name}
+                          </h4>
+                          <span
+                            className="font-display text-base font-extrabold tabular-nums shrink-0"
+                            style={{ color: cur.colorHex }}
+                          >
+                            {amount.toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-[11.5px] text-[#cbd8ed] mt-1 leading-snug">{cur.description}</p>
+                        <div className="text-[10.5px] text-[#8fa4c4] mt-1.5">{cur.usageHint}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Arcane Chest Consumable Card */}
+                <div className="rounded-xl p-3.5 bg-[#171c36] border border-[#a855f7]/60 flex items-start gap-3.5">
+                  <ArcaneChestArt size="lg" />
+                  <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h4 className="font-display font-bold text-sm text-[#e9d5ff] truncate">
+                          Rương Cổ Ngữ Huyền Bí
+                        </h4>
+                        <span className="text-[11px] font-bold text-[#fde047] tabular-nums shrink-0">
+                          {ARCANE_CHEST_COST} Tinh Hoa
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-[#cbd8ed] mt-1 leading-snug">
+                        Khai mở ngay 1 trang bị ngẫu nhiên theo Cấp {save.player.level}, có tỷ lệ xuất hiện Sử Thi & Huyền Thoại.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={bagFull}
+                      onClick={onOpenArcaneChest}
+                      className={`w-full min-h-[38px] py-1.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                        !bagFull && save.player.essence >= ARCANE_CHEST_COST
+                          ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                          : 'bg-[#1a2236] text-[#6f82a3]'
+                      }`}
+                    >
+                      {bagFull ? (
+                        'Túi Đồ Đã Đầy (40/40)'
+                      ) : (
+                        <>
+                          <span>Mở Rương Ngay · {ARCANE_CHEST_COST}</span>
+                          <CurrencyIcon currency="essence" size="xs" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: 9 Elemental Crafting Materials */}
+            <div className="pt-2 border-t border-[#263250]">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.16em] text-[#67e8f9] font-bold">
+                    Kho Tinh Thể Nguyên Tố · 9 Hệ Phái
+                  </div>
+                  <h3 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2]">
+                    Nguyên Liệu Khắc Ấn Lò Rèn
+                  </h3>
+                </div>
+                <span className="text-[11px] text-[#9cb0cf] tabular-nums">
+                  Tổng sở hữu: <strong className="text-[#4ade80]">{totalMaterialsCount}</strong> tinh thể · Cần 3 tinh thể mỗi lần Khắc Ấn
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 phone:grid-cols-3">
+                {ELEMENT_LIST.map((el) => {
+                  const qty = save.inventory.materials[el.id] ?? 0;
+                  const matMeta = getMaterialAsset(el.id);
+                  return (
+                    <div
+                      key={el.id}
+                      className={`rounded-xl p-3 border flex items-center gap-3 ${
+                        qty >= 3
+                          ? 'bg-[#141f38] border-[#38507d]'
+                          : 'bg-[#101729] border-[#24304d]'
+                      }`}
+                    >
+                      <ElementMaterialTile element={el.id} size="md" count={qty} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className="font-display font-bold text-xs sm:text-sm truncate"
+                            style={{ color: el.colorHex }}
+                          >
+                            {matMeta.materialName}
+                          </span>
+                          <span
+                            className={`text-xs font-extrabold tabular-nums shrink-0 ${
+                              qty >= 3 ? 'text-[#4ade80]' : qty > 0 ? 'text-[#e2ebf8]' : 'text-[#64748b]'
+                            }`}
+                          >
+                            ×{qty}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-[#b4c5e0] truncate mt-0.5">
+                          Hệ {el.name} · {el.identity}
+                        </div>
+                        <div className="text-[10px] text-[#8fa4c4] truncate mt-0.5">
+                          {qty >= 3 ? 'Đủ nguyên liệu Khắc Ấn (+ST hệ)' : `Cần thêm ${3 - qty} để Khắc Ấn`}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
       </div>

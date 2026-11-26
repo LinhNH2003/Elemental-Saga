@@ -23,13 +23,29 @@ Ngoài 4 thuộc tính RPG nền, toàn bộ chỉ số tổng hợp (`computePl
 | Defense | HP, Defense, Resistance, Shield Strength | Tăng khả năng sống sót. |
 | Utility | Cast Speed, Cooldown Reduction, Move/Evasion | Tăng tính linh hoạt và tốc độ thám hiểm. |
 
-### 7.3. Character Level, EXP & Tiến trình không reset (ĐÃ TRIỂN KHAI)
+### 7.3. Khởi Đầu Cấp 1, Nguyên Tố Khởi Nguyên & Tiến Trình Không Reset (ĐÃ TRIỂN KHAI)
 
-Đề xuất level cap 100. Công thức EXP yêu cầu mỗi cấp: `round(250 × level^1.38 + 150 × level)`. EXP nhận trực tiếp khi tiêu diệt từng quái thường, Tinh Anh và Trùm Tầng trong Tháp Hầm Ngục cũng như khi hạ Boss Đấu Trường. Khi lên cấp ngay giữa hầm ngục, chỉ số cơ bản và điểm thuộc tính tăng ngay lập tức; toàn bộ cấp độ, điểm thuộc tính, trang bị đang mặc và hành trang đều **được bảo toàn xuyên suốt các tầng** (zero-reset).
+Người chơi mới bắt đầu hành trình thực thụ từ **Pháp Sư Cấp 1** (`0 EXP`, `280` Tinh Hoa, `5` Bụi Thánh, `0` Mảnh Tinh Tú, `3` điểm thuộc tính chưa cộng, `2` điểm thiên phú, chỉ mở khu vực khởi đầu `origin_plains` và `2/5` ô phép):
+
+- **Chọn Nguyên Tố Khởi Nguyên (`starterElement`):** Trước khi bắt đầu hành trình trên Màn Hình Tiêu Đề, người chơi mới có thể chọn 1 trong 3 hướng khởi đầu (mặc định **Hỏa**):
+
+| Nguyên tố | Danh hiệu | Bộ phép khởi đầu (2 ô trang bị + 1 dự bị) | Phản ứng mở màn |
+| --- | --- | --- | --- |
+| **Hỏa** (`fire`) | Viêm Thuật Sư | Hỏa Cầu, Thủy Tiễn (+ Phong Tiễn chờ mở Ô 3) | Bốc Hơi (`Hỏa + Thủy`) |
+| **Thủy** (`water`) | Triều Thuật Sư | Thủy Tiễn, Băng Thương (+ Phong Tiễn chờ mở Ô 3) | Đóng Băng (`Thủy + Băng`) |
+| **Lôi** (`lightning`) | Lôi Thuật Sư | Lôi Điện, Phong Tiễn (+ Thủy Tiễn chờ mở Ô 3) | Bão Sấm (`Lôi + Phong`) |
+
+- **Mốc mở khóa Ô Phép & Nhiệm vụ đầu game:**
+  - `Cấp 1`: Mở **Ô 1 & Ô 2** (2/5 ô phép) để làm quen di chuyển, né đòn và kích hoạt phản ứng 2 nguyên tố.
+  - `Cấp 3`: Tự động mở **Ô Phép thứ 3** + hoàn thành nhiệm vụ mốc `sq_reach_lv3_slot3` (*Khai Mở Ô Phép Thứ 3*).
+  - `Cấp 6`: Tự động mở **Ô Phép thứ 4** + hoàn thành nhiệm vụ mốc `sq_reach_lv6_slot4` (*Bậc Thầy Tứ Nguyên*).
+  - `Cấp 10`: Tự động mở **Ô Phép thứ 5**, hoàn thiện đủ bộ 5 kỹ năng.
+
+Đề xuất level cap 100. Công thức EXP yêu cầu mỗi cấp: `round(250 × level^1.38 + 150 × level)`. EXP nhận trực tiếp khi tiêu diệt từng quái thường, Tinh Anh và Trùm Tầng trong Tháp Hầm Ngục cũng như khi hạ Boss Đấu Trường. Khi lên cấp ngay giữa hầm ngục, chỉ số cơ bản, điểm thuộc tính và ô phép mới đều được mở ngay lập tức; toàn bộ cấp độ, điểm thuộc tính, trang bị đang mặc và hành trang đều **được bảo toàn xuyên suốt các tầng** (zero-reset).
 
 | Mốc | Mục tiêu mở khóa tham khảo |
 | --- | --- |
-| 1–10 | Hướng dẫn, phép cơ bản, Hub, Tháp Hầm Ngục tầng đầu và boss đầu. |
+| 1–10 | Khởi đầu Cấp 1 với 2/5 ô phép, chọn Nguyên Tố Khởi Nguyên, mở dần Ô 3 (Lv.3) / Ô 4 (Lv.6) / Ô 5 (Lv.10), học phép theo `unlockLevel`, Tháp Hầm Ngục tầng đầu và boss đầu. |
 | 11–20 | Talent cơ bản, dungeon nâng cao và nghiên cứu reaction. |
 | 21–40 | Spell mastery, vùng mới, build có định hướng. |
 | 41–60 | Relic, gear set, tầng tháp khó. |

@@ -1,14 +1,15 @@
-# ELEMENTAL SAGA — Expanded Requirements v1.2 (Synced with Implementation)
+# ELEMENTAL SAGA — Expanded Requirements v1.3 (Synced with Implementation)
 
 **Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển và đối chiếu với bản triển khai thực tế.**
 
-- Phiên bản: 1.2 — Cập nhật đồng bộ tính năng đã triển khai (Mobile Landscape ARPG, Tháp Hầm Ngục, Chỉ số RPG vĩnh viễn & VFX Né Hoàn Hảo)
+- Phiên bản: 1.3 — Cập nhật đồng bộ tiến trình khởi đầu Cấp 1, chọn Nguyên Tố Khởi Nguyên & mở khóa dần 5 ô phép theo cấp độ (cùng Mobile Landscape ARPG, Tháp Hầm Ngục, Chỉ số RPG & VFX Né Hoàn Hảo)
 - Ngày cập nhật: 25/11/2026
 - Định dạng: Markdown (`.md`)
 - Ngôn ngữ: Tiếng Việt
 
 ## Các tính năng đã triển khai & đồng bộ tài liệu
 
+- **Tiến trình Khởi Đầu Cấp 1 & Mở Khóa Dần 5 Ô Phép** ([Mục 5](06-he-thong-nguyen-to-va-phep-thuat.md), [Mục 6](07-he-thong-chien-dau.md), [Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): Chọn **Nguyên Tố Khởi Nguyên** (**Hỏa** / **Thủy** / **Lôi**) khi bắt đầu hành trình Cấp 1 với `2/5` ô phép mở sẵn; mở khóa dần **Ô 3 (Cấp 3)**, **Ô 4 (Cấp 6)** và **Ô 5 (Cấp 10)** trực tiếp ngay trong trận, kiểm soát điều kiện `unlockLevel` khi học phép và bổ sung nhiệm vụ mốc Cấp 3 & Cấp 6.
 - **Giao diện Mobile Landscape chuẩn Game ARPG** ([Mục 12](13-ui-ux-va-hinh-anh.md)): Virtual Joystick góc trái, cụm 8 nút kỹ năng hình quạt (`≥ 44px`) góc phải, thanh HUD viền trên 3 vùng không chồng lấn và lớp nhắc xoay ngang (`RotateDeviceOverlay`).
 - **Tháp Hầm Ngục Thám Hiểm & Bảng rơi đồ theo bậc quái** ([Mục 9](10-noi-dung-pve-va-hoat-dong.md)): Bản đồ 3D rộng nhiều phòng/hành lang có Minimap, phân cấp Quái Nhỏ (`22%` gear) / Tinh Anh (`62%` gear) / Trùm Tầng (`100%` gear), nhặt đồ trực tiếp trên sân và mở cổng sang tầng kế tiếp không reset sức mạnh.
 - **Tiến trình Nhập Vai vĩnh viễn theo Cấp độ & Thuộc tính** ([Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md)): Hệ thống 4 chỉ số `INT / VIT / WIS / AGI` (`3 điểm / cấp`), mở bảng `Túi / Chỉ Số` nâng điểm & mặc đồ trực tiếp ngay giữa hầm ngục.

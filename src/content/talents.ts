@@ -258,7 +258,29 @@ export const QUESTS: QuestDef[] = [
     rewardRelicId: 'relic_trinity_orb',
   },
 
-  // Side Quests
+  // Side Quests (Early-Game Milestones & Progression)
+  {
+    id: 'sq_reach_lv3_slot3',
+    type: 'side',
+    title: 'Khai Mở Ô Phép Thứ 3',
+    description: 'Đạt Pháp Sư Cấp 3 để mở khóa Ô Phép 3 và kích hoạt chuỗi Tam Nguyên Tố.',
+    targetType: 'reach_level',
+    targetCount: 3,
+    rewardEssence: 320,
+    rewardExp: 260,
+    rewardShards: 1,
+  },
+  {
+    id: 'sq_reach_lv6_slot4',
+    type: 'side',
+    title: 'Bậc Thầy Tứ Nguyên',
+    description: 'Đạt Pháp Sư Cấp 6 để mở khóa Ô Phép 4 và hoàn thiện đội hình nguyên tố.',
+    targetType: 'reach_level',
+    targetCount: 6,
+    rewardEssence: 680,
+    rewardExp: 520,
+    rewardShards: 1,
+  },
   {
     id: 'sq_lab_discover',
     type: 'side',

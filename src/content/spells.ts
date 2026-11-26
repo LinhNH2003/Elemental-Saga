@@ -530,20 +530,12 @@ export const STARTER_LEARNED_SPELLS = [
   'fire_basic',
   'water_basic',
   'ice_basic',
-  'lightning_basic',
-  'wind_basic',
-  'earth_basic',
-  'nature_basic',
-  'light_basic',
-  'dark_basic',
-  'fire_mid',
-  'water_mid',
 ];
 
 export const STARTER_EQUIPPED_SPELLS = [
   'fire_basic',
   'water_basic',
-  'lightning_basic',
   'ice_basic',
+  'lightning_basic',
   'earth_basic',
 ];

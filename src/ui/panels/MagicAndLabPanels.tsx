@@ -5,8 +5,17 @@ import { REACTIONS, findReactionByElements } from '../../content/reactions';
 import { SPELLS, SPELL_MAP } from '../../content/spells';
 import { TALENT_NODES } from '../../content/talents';
 import { ElementId, ReactionDef, SaveGame, SpellDef } from '../../core/types';
-import { spentTalentPoints, totalTalentPointsForLevel } from '../../sim/characterStats';
-import { ElementSvgIcon, ReactionEmblem, SpellBadgeIcon } from '../shared/ElementIcons';
+import {
+  MAX_SPELL_SLOTS,
+  getNextSpellSlotUnlock,
+  getSpellSlotUnlockLevel,
+  getUnlockedSpellSlots,
+  isSpellSlotUnlocked,
+  spentTalentPoints,
+  totalTalentPointsForLevel,
+} from '../../sim/characterStats';
+import { ElementSvgIcon, ReactionEmblem } from '../shared/ElementIcons';
+import { CurrencyIcon, SpellIconFrame } from '../shared/SpellAndResourceArt';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
 interface MagicPanelProps {
@@ -33,6 +42,10 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
   const [tab, setTab] = useState<'spells' | 'talents'>('spells');
   const [filterEl, setFilterEl] = useState<ElementId | 'all'>('all');
   const [activeSlot, setActiveSlot] = useState(0);
+
+  const unlockedSlots = getUnlockedSpellSlots(save.player.level);
+  const nextSlotUnlock = getNextSpellSlotUnlock(save.player.level);
+  const safeActiveSlot = activeSlot < unlockedSlots ? activeSlot : 0;
 
   const totalPoints = totalTalentPointsForLevel(save.player.level);
   const usedPoints = spentTalentPoints(save.player.talents);
@@ -102,10 +115,17 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
 
         {tab === 'spells' ? (
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {/* 5 Saved Builds + 5 Equipped Slots */}
+            {/* 5 Saved Builds + 5 Equipped Slots (Progressive Level Unlocks) */}
             <div className="bg-[#121a2e] border border-[#293654] rounded-xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#e6b85c]">Bộ Phép Đang Trang Bị (Chọn ô rồi bấm Gắn):</span>
+                <div className="text-xs font-bold text-[#e6b85c] tabular-nums">
+                  Ô Phép Đã Mở: <span className="text-[#fde047]">{unlockedSlots}/{MAX_SPELL_SLOTS}</span>
+                  <span className="text-[#9cb0cf] font-normal ml-2">
+                    {nextSlotUnlock
+                      ? `· Đạt Cấp ${nextSlotUnlock.requiredLevel} mở Ô ${nextSlotUnlock.slotIndex + 1}`
+                      : '· Đã khai mở tối đa toàn bộ 5 ô phép'}
+                  </span>
+                </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {save.player.savedBuilds.map((b, idx) => (
                     <button
@@ -124,10 +144,45 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-5 gap-2">
-                {save.magic.equippedSpells.slice(0, 5).map((id, idx) => {
-                  const sp = SPELL_MAP[id];
-                  const selected = activeSlot === idx;
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {Array.from({ length: MAX_SPELL_SLOTS }, (_, idx) => {
+                  const id = save.magic.equippedSpells[idx];
+                  const sp = id ? SPELL_MAP[id] : undefined;
+                  const unlocked = isSpellSlotUnlocked(idx, save.player.level);
+                  const reqLv = getSpellSlotUnlockLevel(idx);
+                  const selected = unlocked && safeActiveSlot === idx;
+
+                  if (!unlocked) {
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled
+                        aria-label={`Ô phép ${idx + 1} bị khóa — Mở khóa ở Cấp ${reqLv}`}
+                        title={`Đạt Pháp Sư Cấp ${reqLv} để mở khóa Ô Phép ${idx + 1}`}
+                        className="p-2 rounded-lg border-2 border-dashed border-[#2c3a5c] bg-[#0c1222] text-left opacity-75 cursor-not-allowed"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-[#7c90b5]">Ô {idx + 1}</span>
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="w-4 h-4 text-[#7c90b5]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            aria-hidden="true"
+                          >
+                            <rect x="5" y="11" width="14" height="10" rx="2" />
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                          </svg>
+                        </div>
+                        <div className="text-xs font-bold text-[#94a7c9] truncate mt-1 tabular-nums">
+                          Mở Cấp {reqLv}
+                        </div>
+                      </button>
+                    );
+                  }
+
                   return (
                     <button
                       key={idx}
@@ -136,15 +191,32 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                       className={`p-2 rounded-lg border-2 text-left cursor-pointer ${
                         selected
                           ? 'bg-[#202d4d] border-[#fde047]'
-                          : 'bg-[#151e34] border-[#2c3a5c]'
+                          : 'bg-[#151e34] border-[#2c3a5c] hover:border-[#4b6091]'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-[#e6b85c]">Ô {idx + 1}</span>
-                        {sp && <SpellBadgeIcon element={sp.element} tier={sp.tier} targeting={sp.targeting} className="w-5 h-5" />}
-                      </div>
-                      <div className="text-xs font-bold text-[#f4efe4] truncate mt-1">
-                        {sp?.name ?? 'Trống'}
+                      <div className="flex items-center gap-2">
+                        {sp ? (
+                          <SpellIconFrame
+                            element={sp.element}
+                            tier={sp.tier}
+                            name={sp.name}
+                            shape="square"
+                            size="sm"
+                            showTierBadge
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-lg border border-dashed border-[#34466e] bg-[#0e1528] flex items-center justify-center text-[10px] text-[#6e81a6] shrink-0">
+                            —
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[10px] font-bold text-[#e6b85c] block leading-none">
+                            Ô {idx + 1}
+                          </span>
+                          <div className="text-xs font-bold text-[#f4efe4] truncate mt-1">
+                            {sp?.name ?? 'Trống'}
+                          </div>
+                        </div>
                       </div>
                     </button>
                   );
@@ -186,7 +258,10 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
               {filteredSpells.map((spell) => {
                 const learned = save.magic.learnedSpells.includes(spell.id);
                 const mastery = save.magic.spellMastery[spell.id]?.level ?? 1;
-                const isEquipped = save.magic.equippedSpells.includes(spell.id);
+                const isEquipped = save.magic.equippedSpells
+                  .slice(0, unlockedSlots)
+                  .includes(spell.id);
+                const levelLocked = !learned && save.player.level < spell.unlockLevel;
                 const learnCost = spell.tier === 'supreme' ? 850 : spell.tier === 'intermediate' ? 350 : 120;
                 const masteryCost = mastery * 180;
                 const tierLabel =
@@ -199,27 +274,47 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                 return (
                   <div
                     key={spell.id}
-                    className="rounded-lg bg-[#131b30] border border-[#2a3759] p-3 flex flex-col justify-between gap-2"
+                    className={`rounded-lg border p-3 flex flex-col justify-between gap-2 ${
+                      levelLocked
+                        ? 'bg-[#0f1628] border-[#222d4a] opacity-85'
+                        : 'bg-[#131b30] border-[#2a3759]'
+                    }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <SpellBadgeIcon element={spell.element} tier={spell.tier} targeting={spell.targeting} className="w-6 h-6" />
-                          <span className="font-bold text-sm text-[#f8f2e2]">{spell.name}</span>
+                      <div className="flex items-start gap-2.5">
+                        <SpellIconFrame
+                          element={spell.element}
+                          tier={spell.tier}
+                          name={spell.name}
+                          shape="square"
+                          size="md"
+                          showTierBadge
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-sm text-[#f8f2e2] leading-tight">
+                            {spell.name}
+                          </div>
+                          <div
+                            className="text-[10.5px] font-bold mt-0.5 leading-none"
+                            style={{ color: ELEMENTS[spell.element].colorHex }}
+                          >
+                            {ELEMENTS[spell.element].name} · {tierLabel}
+                          </div>
+                          <p className="text-[11px] text-[#9cb0cf] mt-1 leading-snug">
+                            {spell.description}
+                          </p>
                         </div>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1d2742] text-[#e6b85c]">
-                          {tierLabel}
-                        </span>
                       </div>
-                      <p className="text-[11px] text-[#9cb0cf] mt-1.5 leading-snug">
-                        {spell.description}
-                      </p>
                       <div className="mt-2 flex flex-wrap gap-2 text-[10px] tabular-nums text-[#cbd8ed]">
                         <span>DMG: <strong className="text-[#fde047]">{spell.baseDamage}</strong></span>
                         <span>MP: <strong className="text-[#7dd3fc]">{spell.manaCost}</strong></span>
                         <span>CD: <strong>{spell.cooldown}s</strong></span>
-                        {learned && (
+                        {learned ? (
                           <span className="text-[#4ade80] font-bold">Thông Thạo Lv.{mastery}</span>
+                        ) : (
+                          <span className={levelLocked ? 'text-[#fb7185] font-bold' : 'text-[#9cb0cf]'}>
+                            Yêu cầu Cấp {spell.unlockLevel}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -228,40 +323,48 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                       {!learned ? (
                         <button
                           type="button"
-                          disabled={save.player.essence < learnCost}
+                          disabled={levelLocked || save.player.essence < learnCost}
                           onClick={() => onLearnSpell(spell.id)}
-                          className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
-                            save.player.essence >= learnCost
-                              ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                          className={`w-full py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1.5 ${
+                            !levelLocked && save.player.essence >= learnCost
+                              ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] cursor-pointer'
                               : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
                           }`}
                         >
-                          Học Phép ({learnCost} Tinh Hoa)
+                          {levelLocked ? (
+                            `Cần Cấp ${spell.unlockLevel}`
+                          ) : (
+                            <>
+                              <span>Học Phép · {learnCost}</span>
+                              <CurrencyIcon currency="essence" size="xs" />
+                            </>
+                          )}
                         </button>
                       ) : (
                         <>
                           <button
                             type="button"
-                            onClick={() => onEquipSpell(activeSlot, spell.id)}
+                            onClick={() => onEquipSpell(safeActiveSlot, spell.id)}
                             className={`flex-1 py-1.5 rounded text-xs font-bold cursor-pointer ${
                               isEquipped
                                 ? 'bg-[#173629] text-[#4ade80] border border-[#4ade80]/50'
                                 : 'bg-[#213054] hover:bg-[#2a3d6b] text-[#f4efe4]'
                             }`}
                           >
-                            {isEquipped ? 'Gắn Lại Ô ' + (activeSlot + 1) : `Gắn Ô ${activeSlot + 1}`}
+                            {isEquipped ? `Gắn Lại Ô ${safeActiveSlot + 1}` : `Gắn Ô ${safeActiveSlot + 1}`}
                           </button>
                           <button
                             type="button"
                             disabled={save.player.essence < masteryCost}
                             onClick={() => onUpgradeMastery(spell.id)}
-                            className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer inline-flex items-center gap-1 ${
                               save.player.essence >= masteryCost
                                 ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
                                 : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
                             }`}
                           >
-                            +Lv ({masteryCost})
+                            <span>+Lv · {masteryCost}</span>
+                            <CurrencyIcon currency="essence" size="xs" />
                           </button>
                         </>
                       )}
@@ -617,8 +720,15 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[#131b30] border border-[#283556] rounded-lg px-3 py-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ElementSvgIcon element={selectedFreeSpell.element} className="w-5 h-5 shrink-0" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <SpellIconFrame
+                  element={selectedFreeSpell.element}
+                  tier={selectedFreeSpell.tier}
+                  name={selectedFreeSpell.name}
+                  shape="square"
+                  size="sm"
+                  showTierBadge
+                />
                 <div className="min-w-0">
                   <span className="font-bold text-[#f8f2e2]">{selectedFreeSpell.name}</span>
                   <span className="text-[#9cb0cf] ml-2">{selectedFreeSpell.description}</span>

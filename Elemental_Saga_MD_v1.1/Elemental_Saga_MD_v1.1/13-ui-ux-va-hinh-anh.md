@@ -19,15 +19,16 @@ Phong cách Stylized 3D fantasy, hình khối rõ, màu sắc giàu tương ph�
 
 Giao diện được thiết kế ưu tiên chuẩn **điện thoại nằm ngang (Mobile Landscape)** giống game ARPG di động thực thụ, đồng thời tương thích mượt trên máy tính:
 
+- **Màn hình Tiêu Đề (`TitleScreen`):** Cho phép người chơi mới chọn **Nguyên Tố Khởi Nguyên** (**Hỏa** / **Thủy** / **Lôi**) dạng `radiogroup` 3 thẻ gọn sắc nét hiển thị rõ lộ trình mở Ô `3 / 4 / 5` tại Cấp `3 · 6 · 10`, đồng thời giữ góc nhìn Thánh Điện 3D sống động phía sau thông thoáng.
 - **Lớp nhắc xoay ngang (`RotateDeviceOverlay`):** Tự động gợi ý xoay ngang màn hình khi mở trên thiết bị cầm tay ở hướng dọc (có tùy chọn bỏ qua nếu người chơi muốn tiếp tục).
 - **Thanh HUD viền trên 3 vùng không chồng lấn (`CombatHud`):**
   - *Trái:* Nút rút về Thánh Điện, huy hiệu cấp độ (`L#`), thanh HP (có vệt trắng báo sát thương trễ), MP, Nộ, thanh EXP trực tiếp và nút chuyển nhanh `ĐÁNH TAY / TỰ ĐÁNH` + chiến thuật AI.
-  - *Giữa:* Thanh máu mục tiêu/Boss/Tinh Anh, huy hiệu bậc quái (`Quái Nhỏ`, `Tinh Anh`, `Trùm Tầng`), trạng thái nguyên tố gắn trên mục tiêu, tiến độ tầng và nút mở cổng sang tầng kế tiếp.
-  - *Phải:* Nút mở nhanh **Túi / Chỉ Số** (hiển thị badge số điểm thuộc tính chưa cộng), chuyển mức `VFX`, `Log`, `Âm thanh`, `Tạm dừng`, và **Minimap Tháp Hầm Ngục** thu gọn ngay phía dưới.
+  - *Giữa:* Thanh máu mục tiêu/Boss/Tinh Anh, huy hiệu bậc quái (`Quái Nhỏ`, `Tinh Anh`, `Trùm Tầng`), trạng thái nguyên tố gắn trên mục tiêu, tiến độ tầng và nút mở cổng sang tầng kế tiếp. Thông báo hành động (`Toast`) trong trận được đặt tách xuống dưới (`top-20 sm:top-24`) để không bao giờ che thanh máu mục tiêu.
+  - *Phải:* Nút mở nhanh **Túi / Chỉ Số** (hiển thị badge số điểm thuộc tính chưa cộng và dòng tiến độ `Ô Phép Đã Mở: X/5` trong ngăn Nhân Vật), chuyển mức `VFX`, `Log`, `Âm thanh`, `Tạm dừng`, và **Minimap Tháp Hầm Ngục** thu gọn ngay phía dưới.
 - **Điều khiển cảm ứng 2 ngón tay:**
   - *Góc dưới trái:* `VirtualJoystick` bán trong suốt mượt mà.
-  - *Góc dưới phải:* Cụm 8 nút kỹ năng bố trí hình quạt (`Radial Skill Cluster`) gồm 5 phép chính, **Tụ Linh**, **Né** và **Tuyệt Kỹ** — toàn bộ nút đạt chuẩn chạm `≥ 44px`, nằm gọn trong vùng an toàn (`safe-area-inset`) và đã kiểm thử tự động đảm bảo không chồng lấn.
-- **Thanh truy cập Thánh Điện (`SanctumDock`):** Bố trí gọn gàng theo chiều ngang giúp truy cập nhanh Tháp Ngục / Đấu Trường, Nhân Vật & Túi Đồ, Thư Viện Phép, Viện Nghiên Cứu, Lò Rèn, Cổ Vật, Nhiệm Vụ và Cài Đặt.
+  - *Góc dưới phải:* Cụm 8 nút kỹ năng bố trí hình quạt (`Radial Skill Cluster`) gồm 5 ô phép, **Tụ Linh**, **Né** và **Tuyệt Kỹ** — toàn bộ nút đạt chuẩn chạm `≥ 44px`, nằm gọn trong vùng an toàn (`safe-area-inset`) và đã kiểm thử tự động đảm bảo không chồng lấn. Các ô phép chưa mở khóa hiển thị dạng huy hiệu niêm phong viền nét đứt kèm biểu tượng ổ khóa, số thứ tự ô và mốc `Lv.3 / Lv.6 / Lv.10` gọn gàng bên trong vòng tròn.
+- **Thanh truy cập Thánh Điện (`SanctumDock`), Thư Viện Phép & Bảng Kết Quả Trận:** Thanh trạng thái góc trên trái hiển thị `LV # · Ô Phép X/5 (Cấp Y mở Ô Z)` bấm nhanh mở Thư Viện Phép; Thư Viện Phép hiển thị tiến độ mở khóa 5 ô và trạng thái `Cần Cấp X` với phép chưa đủ cấp học; `BattleOutcomeModal` nổi bật khối vinh danh khi người chơi vừa thăng cấp và khai mở ô phép mới.
 
 ### 12.4. UX state
 

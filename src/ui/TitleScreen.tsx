@@ -1,17 +1,23 @@
 import React from 'react';
+import { ELEMENTS } from '../content/elements';
+import { ElementId } from '../core/types';
+import { STARTER_PATH_LIST, getUnlockedSpellSlots, MAX_SPELL_SLOTS } from '../sim/characterStats';
+import { ElementSvgIcon } from './shared/ElementIcons';
 
 interface TitleScreenProps {
   hasExistingSave: boolean;
   playerLevel: number;
   highestTowerFloor: number;
   discoveredCount: number;
+  starterElement: ElementId;
+  onSelectStarterElement: (element: ElementId) => void;
   onStart: () => void;
   onQuickTowerExplore: () => void;
 }
 
 /**
  * Landscape-first Live-World Title Screen:
- * Left-side golden arcane emblem + primary CTAs with open live 3D Sanctum sky on the right.
+ * Left-side golden arcane emblem + starter affinity picker + primary CTAs with open live 3D Sanctum sky on the right.
  * Scales smoothly from compact landscape phones (844x390) up to wide desktop displays (1440x900).
  */
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -19,9 +25,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   playerLevel,
   highestTowerFloor,
   discoveredCount,
+  starterElement,
+  onSelectStarterElement,
   onStart,
   onQuickTowerExplore,
 }) => {
+  const unlockedSlots = getUnlockedSpellSlots(playerLevel);
+
   return (
     <div className="fixed inset-0 z-30 flex items-center pointer-events-none select-none pl-safe pr-safe pb-safe">
       {/* Measured left-to-right contrast scrim preserving live 3D Sanctum vista on the right */}
@@ -33,11 +43,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }}
       />
 
-      <div className="relative z-10 w-full max-w-[520px] px-6 sm:px-12 md:px-16 compact-h:px-8 pointer-events-auto">
+      <div className="relative z-10 w-full max-w-[540px] px-6 sm:px-12 md:px-16 compact-h:px-8 pointer-events-auto">
         {/* Bespoke Brand Emblem SVG */}
         <svg
           viewBox="0 0 360 88"
-          className="w-full max-w-[260px] sm:max-w-[350px] compact-h:max-w-[230px] h-auto mb-2 sm:mb-3 compact-h:mb-1.5 drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)]"
+          className="w-full max-w-[260px] sm:max-w-[340px] compact-h:max-w-[210px] h-auto mb-2 sm:mb-3 compact-h:mb-1 drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)]"
           aria-label="Elemental Saga"
         >
           <defs>
@@ -73,13 +83,63 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </text>
         </svg>
 
-        <p className="text-xs sm:text-sm md:text-base compact-h:text-xs text-[#dce4f5] leading-relaxed mb-3.5 sm:mb-5 compact-h:mb-2.5 max-w-md drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-          Nhập vai pháp sư thám hiểm Tháp Hầm Ngục 3D rộng lớn, săn quái nhỏ, Tinh Anh và Trùm Tầng rơi trang bị hiếm, cày cấp và tăng chỉ số vĩnh viễn.
+        <p className="text-xs sm:text-sm md:text-base compact-h:text-xs text-[#dce4f5] leading-relaxed mb-3 sm:mb-4 compact-h:mb-2 max-w-md drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+          Nhập vai pháp sư khởi đầu từ Cấp 1, thám hiểm Tháp Hầm Ngục 3D, săn trang bị hiếm và mở khóa dần toàn bộ 5 ô phép thuật nguyên tố.
         </p>
 
-        {hasExistingSave && (
+        {hasExistingSave ? (
           <div className="mb-3 compact-h:mb-2 text-xs font-medium text-[#e6b85c] tracking-wide tabular-nums">
-            Tiến trình đã lưu · Pháp Sư Cấp {playerLevel} · Tháp Tầng {highestTowerFloor} · {discoveredCount}/53 Phản Ứng
+            Tiến trình đã lưu · Cấp {playerLevel} · Ô Phép {unlockedSlots}/{MAX_SPELL_SLOTS} · Tháp Tầng {highestTowerFloor} · {discoveredCount}/53 PỨ
+          </div>
+        ) : (
+          <div className="mb-3 sm:mb-4 compact-h:mb-2 max-w-md">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#e6b85c]">
+                Nguyên Tố Khởi Nguyên
+              </span>
+              <span className="text-[10px] sm:text-[11px] text-[#9fb2d4] tabular-nums">
+                Mở Ô 3/4/5 tại Cấp 3 · 6 · 10
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Chọn Nguyên Tố Khởi Nguyên">
+              {STARTER_PATH_LIST.map((path) => {
+                const selected = starterElement === path.element;
+                const elMeta = ELEMENTS[path.element];
+                return (
+                  <button
+                    key={path.element}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onSelectStarterElement(path.element)}
+                    className={`rounded-xl px-2.5 py-2 compact-h:py-1.5 border text-left transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-[#1a2644]/95 shadow-[0_0_16px_rgba(230,184,92,0.28)]'
+                        : 'bg-[#0e1527]/85 border-[#2c3a5c] hover:bg-[#16203a]/90'
+                    }`}
+                    style={{
+                      borderColor: selected ? elMeta.colorHex : undefined,
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <ElementSvgIcon element={path.element} className="w-4 h-4 shrink-0" />
+                      <span
+                        className="text-xs font-extrabold whitespace-nowrap"
+                        style={{ color: selected ? elMeta.colorHex : '#f4efe4' }}
+                      >
+                        {elMeta.name}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-bold text-[#e6eefc] truncate mt-0.5">
+                      {path.title}
+                    </div>
+                    <div className="text-[9.5px] text-[#9fb2d4] truncate compact-h:hidden">
+                      {path.reactionHint}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -88,7 +148,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             type="button"
             data-start="true"
             onClick={onStart}
-            className="min-h-[46px] compact-h:min-h-[42px] px-6 sm:px-7 py-2.5 rounded-xl bg-[#e6b85c] hover:bg-[#f0c772] active:scale-[0.97] text-[#101522] font-extrabold text-xs sm:text-sm tracking-wide shadow-[0_6px_24px_rgba(230,184,92,0.38)] transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[46px] compact-h:min-h-[40px] px-6 sm:px-7 py-2.5 rounded-xl bg-[#e6b85c] hover:bg-[#f0c772] active:scale-[0.97] text-[#101522] font-extrabold text-xs sm:text-sm tracking-wide shadow-[0_6px_24px_rgba(230,184,92,0.38)] transition-all cursor-pointer whitespace-nowrap"
           >
             {hasExistingSave ? 'Vào Thánh Điện' : 'Bắt Đầu Hành Trình'}
           </button>
@@ -96,14 +156,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             onClick={onQuickTowerExplore}
-            className="min-h-[46px] compact-h:min-h-[42px] px-4 sm:px-5 py-2.5 rounded-xl bg-[#162038]/92 hover:bg-[#213054] active:scale-[0.97] text-[#f4efe4] border border-[#e6b85c]/55 font-bold text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[46px] compact-h:min-h-[40px] px-4 sm:px-5 py-2.5 rounded-xl bg-[#162038]/92 hover:bg-[#213054] active:scale-[0.97] text-[#f4efe4] border border-[#e6b85c]/55 font-bold text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap"
           >
             Thám Hiểm Tháp Ngục (Tầng {highestTowerFloor})
           </button>
         </div>
 
-        <p className="mt-3 sm:mt-4 compact-h:mt-2 text-[11px] text-[#9fb2d4] whitespace-nowrap">
-          Bản đồ hầm ngục 3D · Farm đồ theo phẩm chất quái · Không reset chỉ số
+        <p className="mt-2.5 sm:mt-3.5 compact-h:mt-1.5 text-[11px] text-[#9fb2d4] whitespace-nowrap">
+          Khởi đầu 2/5 ô phép · Cày cấp mở rộng bộ kỹ năng · Không reset chỉ số
         </p>
       </div>
     </div>

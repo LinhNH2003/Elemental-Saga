@@ -9,14 +9,15 @@ import {
   EnemyTier,
 } from '../../core/types';
 import { FloatingCallout } from '../../scene/GameViewport';
-import { expRequiredForLevel } from '../../sim/characterStats';
+import { expRequiredForLevel, getSpellSlotUnlockLevel } from '../../sim/characterStats';
 import { ENEMY_DROP_RATES } from '../../sim/dungeonMap';
 import {
   computeCooldownRatio,
   computeMobileSkillClusterLayout,
   RadialButtonPlacement,
 } from '../../sim/touchInput';
-import { ElementSvgIcon, SpellBadgeIcon } from '../shared/ElementIcons';
+import { ElementSvgIcon } from '../shared/ElementIcons';
+import { CombatSkillArt, SpellIconFrame } from '../shared/SpellAndResourceArt';
 import { VirtualJoystick } from './VirtualJoystick';
 
 export interface LootFeedEntry {
@@ -38,6 +39,7 @@ interface CombatHudProps {
   screenShakeEnabled?: boolean;
   onMoveVector: (x: number, z: number) => void;
   onCastSlot: (slotIndex: number) => void;
+  onLockedSlotTap?: (slotIndex: number, requiredLevel: number) => void;
   onDodge: () => void;
   onChannelChange: (held: boolean) => void;
   onUltimate: () => void;
@@ -271,6 +273,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
   screenShakeEnabled = true,
   onMoveVector,
   onCastSlot,
+  onLockedSlotTap,
   onDodge,
   onChannelChange,
   onUltimate,
@@ -396,6 +399,56 @@ export const CombatHud: React.FC<CombatHudProps> = ({
   const ultRingDashOffset = ultRingCircumference * (1 - playerRagePct / 100);
 
   const renderSkillMedallion = (slotIdx: number, placement: RadialButtonPlacement, isPrimary: boolean) => {
+    const isLocked = slotIdx >= snapshot.unlockedSpellSlots;
+    if (isLocked) {
+      const reqLv = getSpellSlotUnlockLevel(slotIdx);
+      const btnId = `locked-skill-${slotIdx}`;
+      return (
+        <div
+          key={`locked-${slotIdx}`}
+          className="absolute pointer-events-auto"
+          style={positionStyle(placement)}
+        >
+          <button
+            type="button"
+            tabIndex={-1}
+            data-locked-slot={slotIdx + 1}
+            aria-label={`Ô phép ${slotIdx + 1} bị khóa — Mở khóa ở Cấp ${reqLv}`}
+            title={`Đạt Pháp Sư Cấp ${reqLv} để mở khóa Ô Phép ${slotIdx + 1}`}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.blur();
+              firePointerAction(btnId, () => onLockedSlotTap?.(slotIdx, reqLv));
+            }}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              fireKeyboardClickFallback(btnId, () => onLockedSlotTap?.(slotIdx, reqLv));
+            }}
+            className="relative w-full h-full rounded-full flex flex-col items-center justify-center border-2 border-dashed border-[#3b4c73] bg-[#0a0f1d]/85 text-[#8ea2c7] touch-none select-none cursor-pointer active:scale-95"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={isCompact ? 'w-4 h-4' : 'w-4.5 h-4.5'}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              aria-hidden="true"
+            >
+              <rect x="5" y="11" width="14" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+            <span className="mt-0.5 text-[9px] font-extrabold text-[#cbd8ed] tabular-nums leading-none">
+              Lv.{reqLv}
+            </span>
+            <span className="pointer-events-none absolute -top-1 -left-0.5 w-4 h-4 rounded-full bg-[#0a0f1c] border border-[#3b4c73] text-[9px] font-bold text-[#7c90b5] flex items-center justify-center tabular-nums">
+              {slotIdx + 1}
+            </span>
+          </button>
+        </div>
+      );
+    }
+
     const spellId = equippedSpells[slotIdx];
     const spell = spellId ? SPELL_MAP[spellId] : undefined;
     if (!spell) return null;
@@ -469,31 +522,27 @@ export const CombatHud: React.FC<CombatHudProps> = ({
                 : undefined,
           }}
         >
+          {/* Full-bleed painterly elemental spell icon clipped cleanly inside the circular rim */}
+          <SpellIconFrame
+            element={spell.element}
+            tier={spell.tier}
+            name={spell.name}
+            shape="circle"
+            size="fill"
+            className={`absolute inset-0 pointer-events-none ${disabledLook ? 'brightness-[0.65] saturate-[0.55]' : ''}`}
+          />
+
           {/* Inner arcane metallic ring for primary button */}
           {isPrimary && (
             <span
-              className="pointer-events-none absolute inset-1 rounded-full border border-[#fde047]/35"
+              className="pointer-events-none absolute inset-1 rounded-full border border-[#fde047]/45 z-[5]"
               aria-hidden="true"
             />
           )}
 
-          <SpellBadgeIcon
-            element={spell.element}
-            tier={spell.tier}
-            className={
-              isPrimary
-                ? isCompact
-                  ? 'w-8 h-8'
-                  : 'w-9 h-9'
-                : isCompact
-                  ? 'w-6 h-6'
-                  : 'w-7 h-7'
-            }
-          />
-
-          {/* Short spell caption tucked cleanly inside primary button */}
+          {/* Short spell caption tucked cleanly at bottom of primary button */}
           {isPrimary && (
-            <span className="mt-0.5 text-[9px] font-extrabold text-[#fff4d2] leading-none max-w-[86%] truncate text-stroke-dark">
+            <span className="relative z-10 mt-auto mb-1.5 px-1.5 py-[1px] rounded-full bg-[#090e1c]/82 text-[9px] font-extrabold text-[#fff4d2] leading-tight max-w-[88%] truncate text-stroke-dark">
               {shortSkillName(spell.name)}
             </span>
           )}
@@ -1141,11 +1190,14 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             }`}
             title="Né Tránh [Space]"
           >
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.1">
-              <path d="M4 12h11M11 7l6 5-6 5" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M4 8h5M4 16h6" strokeLinecap="round" strokeOpacity="0.65" />
-            </svg>
-            <span className="text-[9px] font-extrabold leading-none mt-0.5">Né</span>
+            <CombatSkillArt
+              skillId="dodge"
+              active={dodgeFxActive}
+              dimmed={snapshot.playerDodgeCooldown > 0.05}
+            />
+            <span className="relative z-10 mt-auto mb-1 px-1.5 py-[1px] rounded-full bg-[#071915]/85 text-[9px] font-extrabold text-[#ecfdf5] leading-none text-stroke-dark">
+              Né
+            </span>
             <RadialCooldownSweep
               remaining={snapshot.playerDodgeCooldown}
               total={DODGE_BASE_CD}
@@ -1183,11 +1235,11 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             }`}
             title="Giữ để hồi Mana & Khiên [Q]"
           >
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 3c2.5 4 5.5 7 5.5 11a5.5 5.5 0 1 1-11 0C6.5 10 9.5 7 12 3z" />
-              <path d="M12 10v5M9.5 12.5h5" strokeLinecap="round" />
-            </svg>
-            <span className="text-[8px] font-extrabold leading-none mt-0.5">
+            <CombatSkillArt
+              skillId="channel"
+              active={snapshot.playerChanneling}
+            />
+            <span className="relative z-10 mt-auto mb-1 px-1.5 py-[1px] rounded-full bg-[#09152a]/85 text-[8.5px] font-extrabold text-[#e0f2fe] leading-none text-stroke-dark whitespace-nowrap">
               {snapshot.playerChanneling ? 'Đang tụ' : 'Tụ Linh'}
             </span>
           </button>
@@ -1228,12 +1280,18 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             }`}
             title="Tuyệt Kỹ Tam Nguyên [R]"
           >
+            <CombatSkillArt
+              skillId="ultimate"
+              active={ultReady}
+              dimmed={!ultReady}
+            />
+
             {/* Outer circular charge progress ring */}
             <svg
               width={layout.ultimate.size}
               height={layout.ultimate.size}
               viewBox={`0 0 ${layout.ultimate.size} ${layout.ultimate.size}`}
-              className="pointer-events-none absolute inset-0 -rotate-90"
+              className="pointer-events-none absolute inset-0 -rotate-90 z-10"
               aria-hidden="true"
             >
               <circle
@@ -1257,10 +1315,13 @@ export const CombatHud: React.FC<CombatHudProps> = ({
               />
             </svg>
 
-            <svg viewBox="0 0 24 24" className="w-5 h-5 relative z-10" fill="currentColor">
-              <path d="M12 2l2.6 6.8L22 10l-5.6 4.4L18 22l-6-4-6 4 1.6-7.6L2 10l7.4-1.2L12 2z" />
-            </svg>
-            <span className="relative z-10 text-[9px] font-black leading-none mt-0.5 tabular-nums">
+            <span
+              className={`relative z-20 mt-auto mb-1.5 px-1.5 py-[1px] rounded-full text-[8.5px] font-black leading-none tabular-nums text-stroke-dark ${
+                ultReady
+                  ? 'bg-[#2b1a04]/88 text-[#fde047]'
+                  : 'bg-[#0b1020]/85 text-[#e2ebf8]'
+              }`}
+            >
               {ultReady ? 'TUYỆT KỸ' : `${Math.floor(playerRagePct)}%`}
             </span>
           </button>

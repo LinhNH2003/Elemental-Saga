@@ -1,16 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { REACTIONS, findReactionByElements } from '../content/reactions';
 import { SPELLS } from '../content/spells';
 import { ELEMENT_LIST } from '../content/elements';
 import { AREAS, BOSSES } from '../content/areas';
 import { ASPECTS } from '../content/aspects';
+import { RARITY_META, RELICS, SLOT_LABELS } from '../content/equipment';
+import {
+  ARCANE_CHEST_ASSET,
+  EQUIPMENT_SLOT_ASSETS,
+  RELIC_ASSETS,
+  formatRelicBonusValue,
+  getEquipmentAsset,
+  getRarityFrameStyle,
+  getRelicAsset,
+} from '../content/itemAssets';
+import {
+  COMBAT_SKILL_ART,
+  CURRENCY_ASSETS,
+  CURRENCY_LIST,
+  SPELL_ELEMENT_ART,
+  SPELL_TIER_FRAME,
+  getCombatSkillAsset,
+  getCurrencyAsset,
+  getMaterialAsset,
+  getSpellAsset,
+} from '../content/spellAndItemAssets';
 import { ACHIEVEMENTS } from '../content/talents';
 import { SeededRandom } from '../core/random';
 import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
 import {
+  MAX_SPELL_SLOTS,
+  SPELL_SLOT_UNLOCK_LEVELS,
   computePlayerStats,
   computeItemEffectivePower,
+  ensureUnlockedSlotsEquipped,
+  getNewlyUnlockedSpellSlots,
+  getNextSpellSlotUnlock,
+  getUnlockedSpellSlots,
+  isSpellSlotUnlocked,
   spentAttributePoints,
   totalAttributePointsForLevel,
 } from '../sim/characterStats';
@@ -575,4 +605,192 @@ test('timed dodge triggers perfectDodgeCount, emits perfect_dodge VFX, and avoid
   assert.equal(sim.getSnapshot().perfectDodgeCount, 1, 'Same dodge dash must never double-count on impact');
 });
 
+test('progressive spell slot thresholds unlock slots 1-5 at levels [1, 1, 3, 6, 10]', () => {
+  assert.deepEqual([...SPELL_SLOT_UNLOCK_LEVELS], [1, 1, 3, 6, 10]);
+  assert.equal(getUnlockedSpellSlots(1), 2);
+  assert.equal(getUnlockedSpellSlots(2), 2);
+  assert.equal(getUnlockedSpellSlots(3), 3);
+  assert.equal(getUnlockedSpellSlots(5), 3);
+  assert.equal(getUnlockedSpellSlots(6), 4);
+  assert.equal(getUnlockedSpellSlots(9), 4);
+  assert.equal(getUnlockedSpellSlots(10), MAX_SPELL_SLOTS);
+  assert.equal(getUnlockedSpellSlots(50), MAX_SPELL_SLOTS);
+
+  assert.equal(isSpellSlotUnlocked(0, 1), true);
+  assert.equal(isSpellSlotUnlocked(1, 1), true);
+  assert.equal(isSpellSlotUnlocked(2, 1), false);
+  assert.equal(isSpellSlotUnlocked(2, 3), true);
+  assert.equal(isSpellSlotUnlocked(3, 6), true);
+  assert.equal(isSpellSlotUnlocked(4, 10), true);
+
+  assert.deepEqual(getNextSpellSlotUnlock(1), { slotIndex: 2, requiredLevel: 3 });
+  assert.deepEqual(getNextSpellSlotUnlock(3), { slotIndex: 3, requiredLevel: 6 });
+  assert.deepEqual(getNextSpellSlotUnlock(6), { slotIndex: 4, requiredLevel: 10 });
+  assert.equal(getNextSpellSlotUnlock(10), null);
+
+  assert.deepEqual(getNewlyUnlockedSpellSlots(1, 2), []);
+  assert.deepEqual(getNewlyUnlockedSpellSlots(2, 3), [2]);
+  assert.deepEqual(getNewlyUnlockedSpellSlots(1, 10), [2, 3, 4]);
+
+  // ensureUnlockedSlotsEquipped guarantees unlocked slots always hold learned spells
+  const sanitized = ensureUnlockedSlotsEquipped(
+    ['fire_sup', 'water_sup', 'ice_basic', 'lightning_basic', 'earth_basic'],
+    ['fire_basic', 'water_basic', 'ice_basic'],
+    3,
+  );
+  assert.equal(sanitized.length, MAX_SPELL_SLOTS);
+  assert.equal(sanitized[0], 'fire_basic');
+  assert.equal(sanitized[1], 'water_basic');
+  assert.equal(sanitized[2], 'ice_basic');
+});
+
+test('new saves start at Level 1 with chosen starter elemental path and locked progression', () => {
+  const fireSave = createInitialSave(1_700_000_000_000, 'fire');
+  const waterSave = createInitialSave(1_700_000_000_000, 'water');
+  const lightningSave = createInitialSave(1_700_000_000_000, 'lightning');
+
+  for (const s of [fireSave, waterSave, lightningSave]) {
+    assert.equal(s.player.level, 1);
+    assert.equal(s.player.exp, 0);
+    assert.deepEqual(s.progression.unlockedAreas, ['origin_plains']);
+    assert.equal(totalAttributePointsForLevel(s.player.level) - spentAttributePoints(s.player.attributes), 3);
+    assert.equal(s.magic.learnedSpells.length, 3);
+    assert.equal(Object.keys(s.magic.equippedAspects).length, 3);
+  }
+
+  assert.equal(fireSave.player.starterElement, 'fire');
+  assert.equal(fireSave.magic.equippedSpells[0], 'fire_basic');
+  assert.equal(waterSave.player.starterElement, 'water');
+  assert.equal(waterSave.magic.equippedSpells[0], 'water_basic');
+  assert.equal(lightningSave.player.starterElement, 'lightning');
+  assert.equal(lightningSave.magic.equippedSpells[0], 'lightning_basic');
+});
+
+test('CombatSimulation enforces locked spell slots at Lv.1 and unlocks Slot 3 live on level-up to Lv.3', () => {
+  const save = createInitialSave(1_700_000_000_000, 'fire');
+  const stats = computePlayerStats(save);
+
+  const sim = new CombatSimulation({
+    mode: 'boss',
+    areaId: 'inferno_abyss',
+    bossId: 'boss_ignis',
+    playerLevel: 1,
+    seed: 2026,
+    playerStats: stats,
+    equippedSpellIds: ['fire_basic', 'water_basic', 'ice_basic', 'lightning_basic', 'earth_basic'],
+    spellMastery: save.magic.spellMastery,
+    autoEnabled: false,
+    strategy: 'reaction_first',
+  });
+
+  assert.equal(sim.getSnapshot().unlockedSpellSlots, 2);
+  // Locked slots 2, 3, 4 must be rejected
+  assert.equal(sim.tryStartCast(2), false);
+  assert.equal(sim.tryStartCast(3), false);
+  assert.equal(sim.tryStartCast(4), false);
+  // Unlocked slot 0 must cast cleanly
+  assert.equal(sim.tryStartCast(0), true);
+
+  // Let auto-battle run briefly at Lv.1 -> must never cast spells in slots 2..4
+  sim.setAutoEnabled(true);
+  for (let i = 0; i < 80; i++) {
+    sim.step(0.05);
+    sim.drainVfxEvents();
+  }
+  assert.equal(sim.usedSpellCounts['ice_basic'] ?? 0, 0, 'Auto-AI must not cast locked slot 3 at Lv.1');
+  assert.equal(sim.usedSpellCounts['lightning_basic'] ?? 0, 0, 'Auto-AI must not cast locked slot 4 at Lv.1');
+  assert.equal(sim.usedSpellCounts['earth_basic'] ?? 0, 0, 'Auto-AI must not cast locked slot 5 at Lv.1');
+
+  // Level up live to Lv.3 -> Slot 3 (index 2) unlocks immediately!
+  sim.setAutoEnabled(false);
+  sim.playerCasting = null;
+  sim.playerMana = sim.playerMaxMana;
+  sim.hotUpdatePlayerStats(stats, 3, true, save.magic.equippedSpells);
+  assert.equal(sim.getSnapshot().unlockedSpellSlots, 3);
+  assert.equal(sim.tryStartCast(2), true, 'Slot 3 must be castable immediately after reaching Lv.3');
+  assert.equal(sim.tryStartCast(3), false, 'Slot 4 must remain locked until Lv.6');
+});
+
+test('equipment, relic, and arcane chest UI assets exist on disk with valid rarity frames and bonus labels', () => {
+  const cwd = process.cwd();
+
+  for (const slot of Object.keys(SLOT_LABELS) as (keyof typeof SLOT_LABELS)[]) {
+    const asset = getEquipmentAsset(slot);
+    assert.ok(asset.imageUrl.startsWith('/src/assets/images/'), `Invalid asset URL for slot ${slot}`);
+    assert.ok(asset.alt.length > 5, `Missing alt text for slot ${slot}`);
+    const absPath = path.join(cwd, asset.imageUrl.replace(/^\//, ''));
+    assert.equal(fs.existsSync(absPath), true, `Missing image file on disk for slot ${slot}: ${absPath}`);
+  }
+  assert.equal(Object.keys(EQUIPMENT_SLOT_ASSETS).length, 4);
+
+  for (const relic of RELICS) {
+    const asset = getRelicAsset(relic.id);
+    assert.ok(RELIC_ASSETS[relic.id], `Missing dedicated relic asset entry for ${relic.id}`);
+    assert.ok(asset.imageUrl.startsWith('/src/assets/images/'), `Invalid asset URL for relic ${relic.id}`);
+    const absPath = path.join(cwd, asset.imageUrl.replace(/^\//, ''));
+    assert.equal(fs.existsSync(absPath), true, `Missing image file on disk for relic ${relic.id}: ${absPath}`);
+
+    const lv1Text = formatRelicBonusValue(relic, 1);
+    const lv2Text = formatRelicBonusValue(relic, 2);
+    assert.ok(lv1Text.startsWith('+'), `Relic ${relic.id} Lv.1 bonus must start with +`);
+    assert.notEqual(lv1Text, lv2Text, `Relic ${relic.id} bonus must scale between Lv.1 and Lv.2`);
+  }
+
+  const chestAbsPath = path.join(cwd, ARCANE_CHEST_ASSET.imageUrl.replace(/^\//, ''));
+  assert.equal(fs.existsSync(chestAbsPath), true, `Missing arcane chest image file: ${chestAbsPath}`);
+
+  for (const rarity of Object.keys(RARITY_META) as (keyof typeof RARITY_META)[]) {
+    const frame = getRarityFrameStyle(rarity);
+    assert.equal(frame.rarity, rarity);
+    assert.ok(frame.borderHex.startsWith('#'));
+    assert.ok(frame.label.length > 0);
+  }
+});
+
+test('all 27 spells, 3 combat skills, 3 currencies, and 9 elemental materials have valid UI assets on disk', () => {
+  const cwd = process.cwd();
+
+  // 9 elemental spell artworks & all 27 spells
+  assert.equal(Object.keys(SPELL_ELEMENT_ART).length, 9);
+  assert.equal(Object.keys(SPELL_TIER_FRAME).length, 3);
+  for (const spell of SPELLS) {
+    const resolved = getSpellAsset(spell);
+    assert.equal(resolved.spellId, spell.id);
+    assert.ok(resolved.imageUrl.startsWith('/src/assets/images/'), `Invalid spell art URL for ${spell.id}`);
+    assert.ok(resolved.alt.includes(spell.name), `Spell alt must mention spell name for ${spell.id}`);
+    const absPath = path.join(cwd, resolved.imageUrl.replace(/^\//, ''));
+    assert.equal(fs.existsSync(absPath), true, `Missing spell image file on disk for ${spell.id}: ${absPath}`);
+  }
+
+  // 3 core combat skills: channel (Tụ Linh), dodge (Né), ultimate (Tuyệt Kỹ)
+  const skillIds = Object.keys(COMBAT_SKILL_ART) as (keyof typeof COMBAT_SKILL_ART)[];
+  assert.equal(skillIds.length, 3);
+  for (const id of skillIds) {
+    const meta = getCombatSkillAsset(id);
+    assert.ok(meta.imageUrl.startsWith('/src/assets/images/'));
+    assert.ok(meta.alt.length > 5);
+    const absPath = path.join(cwd, meta.imageUrl.replace(/^\//, ''));
+    assert.equal(fs.existsSync(absPath), true, `Missing combat skill image on disk for ${id}: ${absPath}`);
+  }
+
+  // 3 core currencies: essence, holyDust, astralShards
+  assert.equal(CURRENCY_LIST.length, 3);
+  for (const id of Object.keys(CURRENCY_ASSETS) as (keyof typeof CURRENCY_ASSETS)[]) {
+    const meta = getCurrencyAsset(id);
+    assert.ok(meta.imageUrl.startsWith('/src/assets/images/'));
+    assert.ok(meta.name.length > 3);
+    assert.ok(meta.usageHint.length > 5);
+    const absPath = path.join(cwd, meta.imageUrl.replace(/^\//, ''));
+    assert.equal(fs.existsSync(absPath), true, `Missing currency image on disk for ${id}: ${absPath}`);
+  }
+
+  // 9 elemental crafting crystal materials (Hỏa Tinh .. Ám Tinh)
+  for (const el of ELEMENT_LIST) {
+    const mat = getMaterialAsset(el.id);
+    assert.equal(mat.element, el.id);
+    assert.equal(mat.materialName, el.materialName);
+    assert.ok(mat.colorHex.startsWith('#'));
+    assert.ok(mat.usageHint.includes(el.materialName));
+  }
+});
 

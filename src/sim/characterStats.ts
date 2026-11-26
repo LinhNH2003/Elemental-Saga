@@ -49,6 +49,161 @@ export const DEFAULT_PLAYER_ATTRIBUTES: PlayerAttributes = {
   agi: 0,
 };
 
+export const MAX_SPELL_SLOTS = 5;
+
+/**
+ * Progressive Spell Slot unlock levels:
+ * - Slot 1 & 2 (Lv.1): Immediate Dual-Elemental Reaction loop for new mages
+ * - Slot 3 (Lv.3): Unlocks Tri-Elemental combos
+ * - Slot 4 (Lv.6): Unlocks tactical defense/utility slot
+ * - Slot 5 (Lv.10): Full 5-slot Archmage wheel
+ */
+export const SPELL_SLOT_UNLOCK_LEVELS: readonly [number, number, number, number, number] = [
+  1, 1, 3, 6, 10,
+];
+
+export function getSpellSlotUnlockLevel(slotIndex: number): number {
+  if (slotIndex < 0) return 1;
+  if (slotIndex >= SPELL_SLOT_UNLOCK_LEVELS.length) {
+    return SPELL_SLOT_UNLOCK_LEVELS[SPELL_SLOT_UNLOCK_LEVELS.length - 1];
+  }
+  return SPELL_SLOT_UNLOCK_LEVELS[slotIndex];
+}
+
+export function getUnlockedSpellSlots(level: number): number {
+  const safeLevel = Math.max(1, Math.floor(level));
+  let count = 0;
+  for (const req of SPELL_SLOT_UNLOCK_LEVELS) {
+    if (safeLevel >= req) count += 1;
+  }
+  return Math.max(1, Math.min(MAX_SPELL_SLOTS, count));
+}
+
+export function isSpellSlotUnlocked(slotIndex: number, level: number): boolean {
+  if (slotIndex < 0 || slotIndex >= MAX_SPELL_SLOTS) return false;
+  return slotIndex < getUnlockedSpellSlots(level);
+}
+
+export function getNextSpellSlotUnlock(
+  level: number,
+): { slotIndex: number; requiredLevel: number } | null {
+  const safeLevel = Math.max(1, Math.floor(level));
+  for (let i = 0; i < SPELL_SLOT_UNLOCK_LEVELS.length; i++) {
+    if (safeLevel < SPELL_SLOT_UNLOCK_LEVELS[i]) {
+      return { slotIndex: i, requiredLevel: SPELL_SLOT_UNLOCK_LEVELS[i] };
+    }
+  }
+  return null;
+}
+
+export function getNewlyUnlockedSpellSlots(prevLevel: number, nextLevel: number): number[] {
+  if (nextLevel <= prevLevel) return [];
+  const unlocked: number[] = [];
+  for (let i = 0; i < SPELL_SLOT_UNLOCK_LEVELS.length; i++) {
+    const req = SPELL_SLOT_UNLOCK_LEVELS[i];
+    if (prevLevel < req && nextLevel >= req) {
+      unlocked.push(i);
+    }
+  }
+  return unlocked;
+}
+
+export interface StarterElementPath {
+  element: ElementId;
+  title: string;
+  subtitle: string;
+  reactionHint: string;
+  learnedSpells: string[];
+  equippedSpells: string[];
+  equippedAspects: Partial<Record<ElementId, string>>;
+  discoveredReactions: string[];
+}
+
+export const STARTER_PATHS: Record<'fire' | 'water' | 'lightning', StarterElementPath> = {
+  fire: {
+    element: 'fire',
+    title: 'Viêm Thuật Sư',
+    subtitle: 'Hỏa Cầu + Thủy Tiễn · Bùng nổ Bốc Hơi',
+    reactionHint: 'Hỏa + Thủy',
+    learnedSpells: ['fire_basic', 'water_basic', 'ice_basic'],
+    equippedSpells: ['fire_basic', 'water_basic', 'ice_basic', 'lightning_basic', 'earth_basic'],
+    equippedAspects: {
+      fire: 'asp_fire_ember',
+      water: 'asp_water_tide',
+      lightning: 'asp_lightning_arc',
+    },
+    discoveredReactions: ['r_fire_water'],
+  },
+  water: {
+    element: 'water',
+    title: 'Triều Thuật Sư',
+    subtitle: 'Thủy Tiễn + Băng Thương · Hồi phục & Đóng Băng',
+    reactionHint: 'Thủy + Băng',
+    learnedSpells: ['water_basic', 'ice_basic', 'fire_basic'],
+    equippedSpells: ['water_basic', 'ice_basic', 'fire_basic', 'wind_basic', 'earth_basic'],
+    equippedAspects: {
+      water: 'asp_water_tide',
+      ice: 'asp_ice_permafrost',
+      fire: 'asp_fire_wildfire',
+    },
+    discoveredReactions: ['r_water_ice'],
+  },
+  lightning: {
+    element: 'lightning',
+    title: 'Lôi Thuật Sư',
+    subtitle: 'Lôi Tiễn + Phong Nhẫn · Tốc độ & Bão Sét',
+    reactionHint: 'Lôi + Phong',
+    learnedSpells: ['lightning_basic', 'wind_basic', 'water_basic'],
+    equippedSpells: ['lightning_basic', 'wind_basic', 'water_basic', 'fire_basic', 'earth_basic'],
+    equippedAspects: {
+      lightning: 'asp_lightning_arc',
+      wind: 'asp_wind_swirl',
+      water: 'asp_water_catalyst',
+    },
+    discoveredReactions: ['r_lightning_wind'],
+  },
+};
+
+export const STARTER_PATH_LIST: StarterElementPath[] = [
+  STARTER_PATHS.fire,
+  STARTER_PATHS.water,
+  STARTER_PATHS.lightning,
+];
+
+export function getStarterPath(element?: ElementId): StarterElementPath {
+  if (element === 'water') return STARTER_PATHS.water;
+  if (element === 'lightning') return STARTER_PATHS.lightning;
+  return STARTER_PATHS.fire;
+}
+
+/**
+ * Ensures every unlocked spell slot holds a learned spell (auto-filling newly unlocked
+ * slots with an unequipped learned spell whenever possible).
+ */
+export function ensureUnlockedSlotsEquipped(
+  equippedSpells: string[],
+  learnedSpells: string[],
+  level: number,
+): string[] {
+  const learnedSet = new Set(learnedSpells);
+  const fallback = learnedSpells[0] ?? 'fire_basic';
+  const unlockedCount = getUnlockedSpellSlots(level);
+  const next = [...equippedSpells];
+  while (next.length < MAX_SPELL_SLOTS) {
+    next.push(fallback);
+  }
+
+  for (let i = 0; i < unlockedCount; i++) {
+    const cur = next[i];
+    if (!cur || !learnedSet.has(cur)) {
+      const usedInUnlocked = new Set(next.slice(0, unlockedCount).filter((id, idx) => idx !== i));
+      const candidate = learnedSpells.find((id) => !usedInUnlocked.has(id)) ?? fallback;
+      next[i] = candidate;
+    }
+  }
+  return next.slice(0, MAX_SPELL_SLOTS);
+}
+
 export function expRequiredForLevel(level: number): number {
   return Math.round(250 * Math.pow(level, 1.38) + 150 * level);
 }

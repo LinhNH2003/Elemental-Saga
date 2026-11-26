@@ -1,7 +1,7 @@
-import { STARTER_EQUIPPED_ASPECTS } from '../content/aspects';
 import { STARTER_EQUIPMENT } from '../content/equipment';
-import { SPELL_MAP, STARTER_EQUIPPED_SPELLS, STARTER_LEARNED_SPELLS } from '../content/spells';
-import { SaveGame } from '../core/types';
+import { SPELL_MAP } from '../content/spells';
+import { ElementId, SaveGame } from '../core/types';
+import { ensureUnlockedSlotsEquipped, getStarterPath } from '../sim/characterStats';
 import { MAX_ENHANCE_LEVEL } from '../sim/crafting';
 
 export const CURRENT_SAVE_VERSION = 3;
@@ -13,7 +13,8 @@ const IDB_PRE_IMPORT_KEY = 'pre_import_backup';
 const IDB_CORRUPT_KEY = 'corrupt_backup';
 const LS_FALLBACK_KEY = 'elemental_saga_save_v2';
 
-export function createInitialSave(nowMs = Date.now()): SaveGame {
+export function createInitialSave(nowMs = Date.now(), starterElement: ElementId = 'fire'): SaveGame {
+  const starter = getStarterPath(starterElement);
   return {
     metadata: {
       saveVersion: CURRENT_SAVE_VERSION,
@@ -23,38 +24,36 @@ export function createInitialSave(nowMs = Date.now()): SaveGame {
     },
     player: {
       name: 'Pháp Sư Khởi Nguyên',
-      level: 5,
+      level: 1,
       exp: 0,
-      essence: 1250,
-      holyDust: 18,
-      astralShards: 2,
+      essence: 280,
+      holyDust: 5,
+      astralShards: 0,
+      starterElement: starter.element,
       attributes: {
-        int: 2,
-        vit: 2,
-        wis: 1,
-        agi: 1,
+        int: 0,
+        vit: 0,
+        wis: 0,
+        agi: 0,
       },
-      talents: {
-        t_mage_power: 1,
-        t_mage_react: 1,
-      },
+      talents: {},
       activeBuildIndex: 0,
       savedBuilds: [
         {
-          name: 'Cộng Hưởng Thủy Hỏa',
-          equippedSpells: [...STARTER_EQUIPPED_SPELLS],
+          name: `Khởi Nguyên ${starter.title}`,
+          equippedSpells: [...starter.equippedSpells],
           strategy: 'reaction_first',
-          equippedAspects: { ...STARTER_EQUIPPED_ASPECTS },
+          equippedAspects: { ...starter.equippedAspects },
         },
         {
           name: 'Bùng Nổ Lôi Hỏa',
-          equippedSpells: ['fire_basic', 'fire_mid', 'lightning_basic', 'wind_basic', 'earth_basic'],
+          equippedSpells: ['fire_basic', 'lightning_basic', 'wind_basic', 'fire_mid', 'earth_basic'],
           strategy: 'max_dps',
           equippedAspects: { fire: 'asp_fire_detonate', lightning: 'asp_lightning_arc', wind: 'asp_wind_swirl' },
         },
         {
           name: 'Phòng Ngự Băng Thổ',
-          equippedSpells: ['water_basic', 'water_mid', 'ice_basic', 'earth_basic', 'light_basic'],
+          equippedSpells: ['water_basic', 'ice_basic', 'earth_basic', 'water_mid', 'light_basic'],
           strategy: 'survival',
           equippedAspects: { water: 'asp_water_aegis', ice: 'asp_ice_permafrost', earth: 'asp_earth_bastion' },
         },
@@ -73,7 +72,7 @@ export function createInitialSave(nowMs = Date.now()): SaveGame {
       ],
     },
     progression: {
-      unlockedAreas: ['origin_plains', 'life_forest', 'inferno_abyss'],
+      unlockedAreas: ['origin_plains'],
       defeatedBosses: {},
       clearedDungeons: {},
       bestSurvivalWave: 0,
@@ -88,13 +87,13 @@ export function createInitialSave(nowMs = Date.now()): SaveGame {
       totalDismantles: 0,
     },
     magic: {
-      learnedSpells: [...STARTER_LEARNED_SPELLS],
-      equippedSpells: [...STARTER_EQUIPPED_SPELLS],
+      learnedSpells: [...starter.learnedSpells],
+      equippedSpells: [...starter.equippedSpells],
       spellMastery: Object.fromEntries(
-        STARTER_LEARNED_SPELLS.map((id) => [id, { level: 1, exp: 0 }]),
+        starter.learnedSpells.map((id) => [id, { level: 1, exp: 0 }]),
       ),
-      equippedAspects: { ...STARTER_EQUIPPED_ASPECTS },
-      discoveredReactions: ['r_fire_water'],
+      equippedAspects: { ...starter.equippedAspects },
+      discoveredReactions: [...starter.discoveredReactions],
       savedExperiments: [],
     },
     inventory: {
@@ -112,15 +111,15 @@ export function createInitialSave(nowMs = Date.now()): SaveGame {
         relic_prism_heart: 1,
       },
       materials: {
-        fire: 14,
-        water: 12,
-        ice: 8,
-        lightning: 10,
-        wind: 8,
-        earth: 10,
-        nature: 9,
-        light: 4,
-        dark: 4,
+        fire: starter.element === 'fire' ? 10 : 5,
+        water: starter.element === 'water' ? 10 : 5,
+        ice: starter.element === 'water' ? 8 : 4,
+        lightning: starter.element === 'lightning' ? 10 : 5,
+        wind: starter.element === 'lightning' ? 8 : 4,
+        earth: 4,
+        nature: 4,
+        light: 2,
+        dark: 2,
       },
     },
     idle: {
@@ -200,7 +199,7 @@ export function findSaveIntegrityError(save: SaveGame): string | null {
 }
 
 export function migrateSaveGame(raw: SaveGame): SaveGame {
-  const base = createInitialSave(raw.metadata?.createdAt ?? Date.now());
+  const base = createInitialSave(raw.metadata?.createdAt ?? Date.now(), raw.player?.starterElement ?? 'fire');
   const existingBuilds = raw.player?.savedBuilds ?? [];
   const mergedBuilds =
     existingBuilds.length >= 5
@@ -210,6 +209,16 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
   // Migrate legacy combined eclipse_sanctum unlock to split light_sanctuary + dark_realm
   const migratedAreas = (raw.progression?.unlockedAreas ?? base.progression.unlockedAreas).flatMap(
     (id) => (id === 'eclipse_sanctum' ? ['light_sanctuary', 'dark_realm'] : [id]),
+  );
+
+  const playerLevel = Math.max(1, raw.player?.level ?? base.player.level);
+  const learnedSpells = raw.magic?.learnedSpells?.length
+    ? raw.magic.learnedSpells
+    : base.magic.learnedSpells;
+  const equippedSpells = ensureUnlockedSlotsEquipped(
+    raw.magic?.equippedSpells ?? base.magic.equippedSpells,
+    learnedSpells,
+    playerLevel,
   );
 
   return {
@@ -224,6 +233,8 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
     player: {
       ...base.player,
       ...raw.player,
+      level: playerLevel,
+      starterElement: raw.player?.starterElement ?? base.player.starterElement,
       attributes: {
         int: raw.player?.attributes?.int ?? base.player.attributes.int,
         vit: raw.player?.attributes?.vit ?? base.player.attributes.vit,
@@ -244,6 +255,8 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
     magic: {
       ...base.magic,
       ...raw.magic,
+      learnedSpells,
+      equippedSpells,
       equippedAspects: raw.magic?.equippedAspects ?? base.magic.equippedAspects,
       savedExperiments: raw.magic?.savedExperiments ?? [],
     },
@@ -451,8 +464,8 @@ export function parseImportedSave(jsonText: string): { save: SaveGame | null; er
   }
 }
 
-export async function resetSaveGame(): Promise<SaveGame> {
-  const fresh = createInitialSave();
+export async function resetSaveGame(starterElement: ElementId = 'fire'): Promise<SaveGame> {
+  const fresh = createInitialSave(Date.now(), starterElement);
   await persistSaveGame(fresh);
   return fresh;
 }

@@ -6,8 +6,9 @@ Một encounter điển hình gồm khởi tạo trận, lựa chọn/kiểm tra
 
 Manual cho phép người chơi chủ động di chuyển, định vị, né đòn và tung phép theo thời gian thực.
 
-- **Điều khiển Mobile Landscape (2 ngón tay):** Cần gạt ảo (`VirtualJoystick`, có deadzone và giới hạn tròn mượt) ở góc dưới bên trái để di chuyển tự do 360°; cụm kỹ năng hình quạt (`Radial Skill Cluster`) ở góc dưới bên phải gồm 5 ô phép, nút **Tụ Linh** (hồi MP nhanh), nút **Né (Dodge)** và nút **Tuyệt Kỹ (Ultimate)**.
-- **Điều khiển Bàn phím (Desktop):** `WASD` / phím mũi tên để di chuyển, phím `1–5` để tung phép, `Space` / `Shift` để **Né**, `Q` để **Tụ Linh**, `E` để kích hoạt **Tuyệt Kỹ**, `Esc` để tạm dừng.
+- **Điều khiển Mobile Landscape (2 ngón tay):** Cần gạt ảo (`VirtualJoystick`, có deadzone và giới hạn tròn mượt) ở góc dưới bên trái để di chuyển tự do 360°; cụm kỹ năng hình quạt (`Radial Skill Cluster`) ở góc dưới bên phải gồm 5 ô phép (các ô chưa đạt cấp độ yêu cầu hiển thị trạng thái **khóa có biểu tượng ổ khóa + `Lv.3 / Lv.6 / Lv.10`**), nút **Tụ Linh** (hồi MP nhanh), nút **Né (Dodge)** và nút **Tuyệt Kỹ (Ultimate)**.
+- **Điều khiển Bàn phím (Desktop):** `WASD` / phím mũi tên để di chuyển, phím `1–5` để tung phép (bấm phím hoặc chạm vào ô đang khóa sẽ hiện thông báo nhắc cấp độ mở khóa thay vì tung phép), `Space` / `Shift` để **Né**, `Q` để **Tụ Linh**, `E` để kích hoạt **Tuyệt Kỹ**, `Esc` để tạm dừng.
+- **Mở khóa Ô Phép trực tiếp trong trận (`CombatSimulation.hotUpdatePlayerStats`):** Khi nhân vật lên Cấp 3, 6 hoặc 10 ngay giữa hầm ngục, `unlockedSpellSlots` cập nhật tức thời, ô phép mới mở sáng ngay trên cụm kỹ năng và tự nạp phép phù hợp mà không làm gián đoạn trận đấu.
 - Hiển thị rõ năng lượng (MP), vòng đếm hồi chiêu (cooldown overlay), trạng thái không đủ tài nguyên và thông báo Boss Telegraph.
 - **Né Đúng Thời Điểm (Timed Dodge — "Né Hoàn Hảo"):**
   - Kích hoạt khi người chơi nhấn **Né** trong lúc đứng trong vùng cảnh báo đòn đánh (telegraph) của Boss/Quái (`isTimedDodgeInTelegraph`), hoặc khi khung bất tử sau khi Né (`playerInvuln > 0`) hóa giải thành công một cú nện telegraph hoặc đòn cận chiến của quái hầm ngục.
@@ -16,7 +17,7 @@ Manual cho phép người chơi chủ động di chuyển, định vị, né đ�
 
 ### 6.3. Auto Combat
 
-Auto là hệ thống lựa chọn hành động theo ngữ cảnh. AI không nên chỉ sử dụng phép theo thứ tự cố định. Mỗi phép cần metadata để AI ước lượng hiệu quả: damage kỳ vọng, mana cost, cooldown, cast time, trạng thái mục tiêu, khả năng kích reaction, độ nguy hiểm và mục tiêu ưu tiên.
+Auto là hệ thống lựa chọn hành động theo ngữ cảnh. AI không nên chỉ sử dụng phép theo thứ tự cố định và **chỉ đánh giá, thi triển các phép nằm trong phạm vi ô phép đã mở khóa (`slotIdx < unlockedSpellSlots`)**. Mỗi phép cần metadata để AI ước lượng hiệu quả: damage kỳ vọng, mana cost, cooldown, cast time, trạng thái mục tiêu, khả năng kích reaction, độ nguy hiểm và mục tiêu ưu tiên.
 
 | Chiến thuật Auto | Hành vi mong đợi |
 | --- | --- |

@@ -380,6 +380,7 @@ export interface SaveGame {
   };
   player: {
     name: string;
+    starterElement?: ElementId;
     level: number;
     exp: number;
     essence: number; // Tinh Hoa
@@ -697,6 +698,7 @@ export interface CombatSnapshot {
   playerDodgeCooldown: number;
   playerInvuln: number;
   perfectDodgeCount: number;
+  unlockedSpellSlots: number;
   spellCooldowns: Record<string, number>;
   elapsedTime: number;
   enrageRemaining: number;

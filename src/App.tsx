@@ -44,7 +44,12 @@ import { FloatingCallout, GameViewportEngine } from './scene/GameViewport';
 import {
   DEFAULT_PLAYER_ATTRIBUTES,
   computePlayerStats,
+  ensureUnlockedSlotsEquipped,
   expRequiredForLevel,
+  getNewlyUnlockedSpellSlots,
+  getSpellSlotUnlockLevel,
+  getUnlockedSpellSlots,
+  isSpellSlotUnlocked,
   spentAttributePoints,
   spentTalentPoints,
   totalAttributePointsForLevel,
@@ -177,6 +182,11 @@ function applyOfflineReport(
   addMats(report.materials);
   addMats(bag.overflow.materials);
 
+  const nextEquippedSpells =
+    lv.level > save.player.level
+      ? ensureUnlockedSlotsEquipped(save.magic.equippedSpells, save.magic.learnedSpells, lv.level)
+      : save.magic.equippedSpells;
+
   return {
     save: {
       ...save,
@@ -187,6 +197,10 @@ function applyOfflineReport(
         essence: save.player.essence + report.essence + bag.overflow.essence,
         holyDust: save.player.holyDust + report.holyDust + bag.overflow.holyDust,
       },
+      magic: {
+        ...save.magic,
+        equippedSpells: nextEquippedSpells,
+      },
       inventory: { ...save.inventory, materials: nextMats, items: bag.items },
       idle: { ...save.idle, lastLogoutAt: nowMs },
     },
@@ -195,7 +209,8 @@ function applyOfflineReport(
 }
 
 export function App() {
-  const [save, setSave] = useState<SaveGame>(() => createInitialSave());
+  const [starterElement, setStarterElement] = useState<ElementId>('fire');
+  const [save, setSave] = useState<SaveGame>(() => createInitialSave(Date.now(), 'fire'));
   const [hasExistingSave, setHasExistingSave] = useState(false);
   const [shellState, setShellState] = useState<GameShellState>('title');
   const [sceneMode, setSceneMode] = useState<ActiveSceneMode>('sanctum');
@@ -326,6 +341,7 @@ export function App() {
       const lvBefore = prevSnap.player.level;
       const lvAfter = applyExpAndLevelUp(prevSnap.player.level, prevSnap.player.exp, totalExp);
       const leveledUp = lvAfter.level > lvBefore;
+      const newlyUnlockedSlots = getNewlyUnlockedSpellSlots(lvBefore, lvAfter.level);
 
       let updatedSave: SaveGame | null = null;
       commitSave((prev) => {
@@ -368,6 +384,11 @@ export function App() {
           highestClearedFloor > 0 ? highestClearedFloor + 1 : 1,
         );
 
+        const nextEquippedSpells =
+          lv.level > prev.player.level
+            ? ensureUnlockedSlotsEquipped(prev.magic.equippedSpells, prev.magic.learnedSpells, lv.level)
+            : prev.magic.equippedSpells;
+
         const nextSave: SaveGame = {
           ...prev,
           player: {
@@ -388,6 +409,7 @@ export function App() {
           },
           magic: {
             ...prev.magic,
+            equippedSpells: nextEquippedSpells,
             discoveredReactions: Array.from(
               new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
             ),
@@ -406,12 +428,26 @@ export function App() {
         const finalSave = updatedSave ?? {
           ...prevSnap,
           player: { ...prevSnap.player, level: lvAfter.level, exp: lvAfter.exp },
+          magic: {
+            ...prevSnap.magic,
+            equippedSpells: ensureUnlockedSlotsEquipped(
+              prevSnap.magic.equippedSpells,
+              prevSnap.magic.learnedSpells,
+              lvAfter.level,
+            ),
+          },
         };
         const nextStats = computePlayerStats(finalSave);
-        sim.hotUpdatePlayerStats(nextStats, lvAfter.level, true);
+        sim.hotUpdatePlayerStats(nextStats, lvAfter.level, true, finalSave.magic.equippedSpells);
         soundEngine.playVictory();
         pushLootFeed(`★ LÊN CẤP ${lvAfter.level}! +${(lvAfter.level - lvBefore) * 3} Điểm Tiềm Năng`, '#fde047');
-        showToast(`LÊN CẤP ${lvAfter.level}! Mở [Túi / Chỉ Số] để cộng Điểm Tiềm Năng ngay!`);
+        if (newlyUnlockedSlots.length > 0) {
+          const slotList = newlyUnlockedSlots.map((idx) => idx + 1).join(', ');
+          pushLootFeed(`✦ MỞ KHÓA Ô PHÉP ${slotList}! Đã tự động gắn phép`, '#67e8f9');
+          showToast(`LÊN CẤP ${lvAfter.level}! Mở khóa Ô Phép ${slotList} — sẵn sàng thi triển!`);
+        } else {
+          showToast(`LÊN CẤP ${lvAfter.level}! Mở [Túi / Chỉ Số] để cộng Điểm Tiềm Năng ngay!`);
+        }
       }
     },
     [commitSave, pushLootFeed, showToast],
@@ -484,6 +520,7 @@ export function App() {
 
       setSave(loaded);
       saveRef.current = loaded;
+      setStarterElement(loaded.player.starterElement ?? 'fire');
       setHasExistingSave(isExisting);
       soundEngine.setMuted(loaded.settings.muted);
       soundEngine.setVolume(loaded.settings.sfxVolume ?? 0.85);
@@ -550,6 +587,8 @@ export function App() {
       let droppedItem = null as BattleResultSummary['droppedItem'];
       let autoDismantled: BattleResultSummary['autoDismantled'];
       let unlockedAreaName: string | null = null;
+      let levelUpTo: number | undefined;
+      let newlyUnlockedSlots: number[] | undefined;
 
       if (victory || (sim.mode === 'survival' && sim.wave > 1)) {
         const diffMult =
@@ -565,6 +604,12 @@ export function App() {
 
         rewardEssence = Math.round(boss.rewardEssence * diffMult);
         rewardExp = Math.round(boss.rewardExp * diffMult);
+        const previewLv = applyExpAndLevelUp(curSave.player.level, curSave.player.exp, rewardExp);
+        if (previewLv.level > curSave.player.level) {
+          levelUpTo = previewLv.level;
+          const unlockedNow = getNewlyUnlockedSpellSlots(curSave.player.level, previewLv.level);
+          if (unlockedNow.length > 0) newlyUnlockedSlots = unlockedNow;
+        }
         rewardMaterial = {
           element: boss.dropMaterial,
           amount: Math.max(2, Math.round(3 * diffMult)),
@@ -634,6 +679,11 @@ export function App() {
                 }
               : prev.progression.clearedDungeons;
 
+          const nextEquippedSpells =
+            lv.level > prev.player.level
+              ? ensureUnlockedSlotsEquipped(prev.magic.equippedSpells, prev.magic.learnedSpells, lv.level)
+              : prev.magic.equippedSpells;
+
           return {
             ...prev,
             player: {
@@ -662,6 +712,7 @@ export function App() {
             },
             magic: {
               ...prev.magic,
+              equippedSpells: nextEquippedSpells,
               discoveredReactions: nextDiscovered,
               spellMastery: nextMastery,
             },
@@ -706,6 +757,8 @@ export function App() {
         droppedItem,
         autoDismantled,
         unlockedAreaName,
+        levelUpTo,
+        newlyUnlockedSlots,
       };
 
       if (outcomeTimeoutRef.current) window.clearTimeout(outcomeTimeoutRef.current);
@@ -948,16 +1001,36 @@ export function App() {
     setShellState('title');
   }, []);
 
+  const handleSelectStarterElement = useCallback(
+    (element: ElementId) => {
+      setStarterElement(element);
+      if (!hasExistingSave) {
+        const fresh = createInitialSave(Date.now(), element);
+        setSave(fresh);
+        saveRef.current = fresh;
+      }
+    },
+    [hasExistingSave],
+  );
+
   const handleStartFromTitle = useCallback(() => {
     void requestLandscapeLock();
+    if (!hasExistingSave) {
+      void persistSaveGame(saveRef.current);
+      setHasExistingSave(true);
+    }
     document.body.dataset.state = 'playing';
     setShellState('playing');
     setSceneMode('sanctum');
     viewportRef.current?.setSceneMode('sanctum');
-  }, []);
+  }, [hasExistingSave]);
 
   const handleQuickTowerExplore = useCallback(() => {
     void requestLandscapeLock();
+    if (!hasExistingSave) {
+      void persistSaveGame(saveRef.current);
+      setHasExistingSave(true);
+    }
     const floor = Math.max(1, saveRef.current.progression.highestTowerFloor ?? 1);
     const theme = getTowerFloorTheme(floor);
     startCombat({
@@ -966,7 +1039,7 @@ export function App() {
       bossId: theme.boss.id,
       towerFloor: floor,
     });
-  }, [startCombat]);
+  }, [hasExistingSave, startCombat]);
 
   const handleAdvanceTowerFloor = useCallback(() => {
     const sim = combatSimRef.current;
@@ -1173,7 +1246,14 @@ export function App() {
         queuedUltimateRef.current = true;
       } else if (e.code >= 'Digit1' && e.code <= 'Digit5') {
         const slotIdx = Number(e.code.charAt(5)) - 1;
-        queuedCastSlotRef.current = slotIdx;
+        const unlocked = getUnlockedSpellSlots(saveRef.current.player.level);
+        if (slotIdx >= unlocked) {
+          showToast(
+            `Ô phép ${slotIdx + 1} đang khóa — đạt Pháp Sư Cấp ${getSpellSlotUnlockLevel(slotIdx)} để mở!`,
+          );
+        } else {
+          queuedCastSlotRef.current = slotIdx;
+        }
       }
     };
 
@@ -1197,7 +1277,7 @@ export function App() {
       window.removeEventListener('blur', clearHeld);
       document.removeEventListener('visibilitychange', clearHeld);
     };
-  }, [handleStartFromTitle, startCombat, toggleMute]);
+  }, [handleStartFromTitle, showToast, startCombat, toggleMute]);
 
   // Quest & Achievement Progress Evaluators
   const getQuestProgress = useCallback(
@@ -1219,6 +1299,8 @@ export function App() {
           return save.progression.totalDismantles ?? 0;
         case 'equip_aspects':
           return Object.values(save.magic.equippedAspects ?? {}).filter(Boolean).length;
+        case 'reach_level':
+          return save.player.level;
         default:
           return 0;
       }
@@ -1279,13 +1361,23 @@ export function App() {
       const cost = spell.tier === 'supreme' ? 850 : spell.tier === 'intermediate' ? 350 : 120;
       const cur = saveRef.current;
       if (cur.magic.learnedSpells.includes(spellId)) return;
+      if (cur.player.level < spell.unlockLevel) {
+        showToast(`Cần đạt Pháp Sư Cấp ${spell.unlockLevel} để lĩnh hội ${spell.name}.`);
+        return;
+      }
       const missing = describeMissing(cur.player, { essence: cost });
       if (missing) {
         showToast(`${missing} để lĩnh hội ${spell.name}.`);
         return;
       }
       commitSave((prev) => {
-        if (prev.player.essence < cost || prev.magic.learnedSpells.includes(spellId)) return prev;
+        if (
+          prev.player.level < spell.unlockLevel ||
+          prev.player.essence < cost ||
+          prev.magic.learnedSpells.includes(spellId)
+        ) {
+          return prev;
+        }
         soundEngine.playForge();
         return {
           ...prev,
@@ -1307,9 +1399,22 @@ export function App() {
 
   const handleEquipSpell = useCallback(
     (slotIdx: number, spellId: string) => {
+      const cur = saveRef.current;
+      if (!isSpellSlotUnlocked(slotIdx, cur.player.level)) {
+        showToast(
+          `Ô phép ${slotIdx + 1} mở khóa ở Pháp Sư Cấp ${getSpellSlotUnlockLevel(slotIdx)}!`,
+        );
+        return;
+      }
+      if (!cur.magic.learnedSpells.includes(spellId)) {
+        showToast('Hãy lĩnh hội phép này trước khi gắn vào ô phép.');
+        return;
+      }
       commitSave((prev) => {
+        if (!isSpellSlotUnlocked(slotIdx, prev.player.level)) return prev;
+        if (!prev.magic.learnedSpells.includes(spellId)) return prev;
         const nextEq = [...prev.magic.equippedSpells];
-        while (nextEq.length < 5) nextEq.push('fire_basic');
+        while (nextEq.length < 5) nextEq.push(prev.magic.learnedSpells[0] ?? 'fire_basic');
         nextEq[slotIdx] = spellId;
         const nextBuilds = prev.player.savedBuilds.map((b, i) =>
           i === prev.player.activeBuildIndex ? { ...b, equippedSpells: nextEq } : b,
@@ -1321,7 +1426,7 @@ export function App() {
         };
       });
     },
-    [commitSave],
+    [commitSave, showToast],
   );
 
   const handleUpgradeMastery = useCallback(
@@ -1389,12 +1494,17 @@ export function App() {
       commitSave((prev) => {
         const build = prev.player.savedBuilds[buildIdx];
         if (!build) return prev;
+        const sanitizedSpells = ensureUnlockedSlotsEquipped(
+          build.equippedSpells,
+          prev.magic.learnedSpells,
+          prev.player.level,
+        );
         return {
           ...prev,
           player: { ...prev.player, activeBuildIndex: buildIdx },
           magic: {
             ...prev.magic,
-            equippedSpells: [...build.equippedSpells],
+            equippedSpells: sanitizedSpells,
             equippedAspects: build.equippedAspects
               ? { ...build.equippedAspects }
               : prev.magic.equippedAspects,
@@ -1920,6 +2030,9 @@ export function App() {
     (questId: string) => {
       const q = QUESTS.find((item) => item.id === questId);
       if (!q) return;
+      const cur = saveRef.current;
+      const previewLv = applyExpAndLevelUp(cur.player.level, cur.player.exp, q.rewardExp);
+      const newlyUnlocked = getNewlyUnlockedSpellSlots(cur.player.level, previewLv.level);
       commitSave((prev) => {
         if (prev.progression.claimedQuests.includes(questId)) return prev;
         soundEngine.playVictory();
@@ -1928,6 +2041,10 @@ export function App() {
         if (q.rewardRelicId) {
           nextRelics[q.rewardRelicId] = (nextRelics[q.rewardRelicId] ?? 0) + 1;
         }
+        const nextEquippedSpells =
+          lv.level > prev.player.level
+            ? ensureUnlockedSlotsEquipped(prev.magic.equippedSpells, prev.magic.learnedSpells, lv.level)
+            : prev.magic.equippedSpells;
         return {
           ...prev,
           player: {
@@ -1941,13 +2058,23 @@ export function App() {
             ...prev.progression,
             claimedQuests: [...prev.progression.claimedQuests, questId],
           },
+          magic: {
+            ...prev.magic,
+            equippedSpells: nextEquippedSpells,
+          },
           inventory: {
             ...prev.inventory,
             relics: nextRelics,
           },
         };
       });
-      showToast(`Hoàn thành nhiệm vụ: ${q.title}`);
+      if (newlyUnlocked.length > 0) {
+        showToast(
+          `Hoàn thành ${q.title} · Mở khóa Ô Phép ${newlyUnlocked.map((i) => i + 1).join(', ')}!`,
+        );
+      } else {
+        showToast(`Hoàn thành nhiệm vụ: ${q.title}`);
+      }
     },
     [commitSave, showToast],
   );
@@ -2091,12 +2218,13 @@ export function App() {
   }, [corruptSaveRaw, showToast]);
 
   const handleResetSave = useCallback(() => {
-    void resetSaveGame().then((fresh) => {
+    void resetSaveGame('fire').then((fresh) => {
       setSave(fresh);
       saveRef.current = fresh;
+      setStarterElement('fire');
       setHasExistingSave(false);
       setActivePanel('none');
-      showToast('Đã khởi tạo lại tiến trình mới.');
+      showToast('Đã khởi tạo lại tiến trình mới từ Cấp 1.');
     });
   }, [showToast]);
 
@@ -2139,7 +2267,11 @@ export function App() {
 
       {/* Non-intrusive Action Toast */}
       {toastText && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none bg-[#121a2e]/96 border border-[#e6b85c] text-[#fde047] px-3.5 py-2 rounded-lg text-xs font-bold shadow-xl max-w-[92vw] text-center">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none bg-[#121a2e]/96 border border-[#e6b85c] text-[#fde047] px-3.5 py-2 rounded-lg text-xs font-bold shadow-xl max-w-[92vw] text-center ${
+            sceneMode === 'combat' ? 'top-20 sm:top-24' : 'top-3'
+          }`}
+        >
           {toastText}
         </div>
       )}
@@ -2151,6 +2283,8 @@ export function App() {
           playerLevel={save.player.level}
           highestTowerFloor={Math.max(1, save.progression.highestTowerFloor ?? 1)}
           discoveredCount={save.magic.discoveredReactions.length}
+          starterElement={starterElement}
+          onSelectStarterElement={handleSelectStarterElement}
           onStart={handleStartFromTitle}
           onQuickTowerExplore={handleQuickTowerExplore}
         />
@@ -2301,7 +2435,17 @@ export function App() {
               touchMoveRef.current.z = z;
             }}
             onCastSlot={(idx) => {
-              queuedCastSlotRef.current = idx;
+              const unlocked = getUnlockedSpellSlots(saveRef.current.player.level);
+              if (idx >= unlocked) {
+                showToast(
+                  `Ô phép ${idx + 1} đang khóa — đạt Pháp Sư Cấp ${getSpellSlotUnlockLevel(idx)} để mở!`,
+                );
+              } else {
+                queuedCastSlotRef.current = idx;
+              }
+            }}
+            onLockedSlotTap={(idx, reqLv) => {
+              showToast(`Ô phép ${idx + 1} đang khóa — đạt Pháp Sư Cấp ${reqLv} để mở!`);
             }}
             onDodge={() => {
               queuedDodgeRef.current = true;

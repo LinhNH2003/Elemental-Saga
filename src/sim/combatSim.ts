@@ -28,6 +28,11 @@ import {
   ThermalCoreEntity,
   WorldLootDrop,
 } from '../core/types';
+import {
+  MAX_SPELL_SLOTS,
+  getNewlyUnlockedSpellSlots,
+  getUnlockedSpellSlots,
+} from './characterStats';
 import { resolveDamage } from './damageResolver';
 import {
   DungeonEnemySpawn,
@@ -133,6 +138,7 @@ export class CombatSimulation {
   private equippedSpells: SpellDef[];
   private spellMastery: Record<string, { level: number; exp: number }>;
   private playerLevel: number;
+  public unlockedSpellSlots: number;
   private readonly initialForcedAreaId?: string;
   private readonly baseSeed: number;
 
@@ -225,7 +231,9 @@ export class CombatSimulation {
     this.areaId = config.areaId;
     this.dungeonDifficulty = config.dungeonDifficulty;
     this.towerFloor = Math.max(1, config.towerFloor ?? 1);
-    this.playerLevel = Math.max(1, config.playerLevel ?? 5);
+    this.playerLevel = Math.max(1, config.playerLevel ?? 10);
+    this.unlockedSpellSlots =
+      config.playerLevel !== undefined ? getUnlockedSpellSlots(this.playerLevel) : MAX_SPELL_SLOTS;
     this.initialForcedAreaId = config.mode === 'dungeon' ? config.areaId : undefined;
     this.baseSeed = config.seed;
     this.rng = new SeededRandom(config.seed);
@@ -274,28 +282,60 @@ export class CombatSimulation {
    * Live zero-reset stat hot-update when leveling up, spending INT/VIT/WIS/AGI points,
    * or equipping freshly farmed gear inside the dungeon!
    */
-  public hotUpdatePlayerStats(newStats: ComputedPlayerStats, newLevel: number, leveledUp = false) {
+  public hotUpdatePlayerStats(
+    newStats: ComputedPlayerStats,
+    newLevel: number,
+    leveledUp = false,
+    updatedEquippedSpellIds?: string[],
+  ) {
     const prevMaxHp = this.playerMaxHp;
     const prevMaxMana = this.playerMaxMana;
+    const prevLevel = this.playerLevel;
     this.stats = { ...newStats, elementDamage: { ...newStats.elementDamage } };
     this.playerLevel = Math.max(1, newLevel);
+    this.unlockedSpellSlots = getUnlockedSpellSlots(this.playerLevel);
     this.playerMaxHp = this.stats.maxHp;
     this.playerMaxMana = this.stats.maxMana;
+
+    if (updatedEquippedSpellIds && updatedEquippedSpellIds.length > 0) {
+      const nextSpells = updatedEquippedSpellIds
+        .map((id) => SPELL_MAP[id])
+        .filter((s): s is SpellDef => Boolean(s));
+      if (nextSpells.length > 0) {
+        this.equippedSpells = nextSpells;
+        for (const sp of nextSpells) {
+          if (this.spellCooldowns[sp.id] === undefined) {
+            this.spellCooldowns[sp.id] = 0;
+          }
+        }
+      }
+    }
 
     if (leveledUp) {
       // Generous level-up restoration + celebratory burst VFX without resetting dungeon progress
       this.playerHp = Math.min(this.playerMaxHp, Math.round(this.playerHp + this.playerMaxHp * 0.45));
       this.playerMana = Math.min(this.playerMaxMana, Math.round(this.playerMana + this.playerMaxMana * 0.6));
       this.playerShield = Math.min(this.playerMaxHp * 0.5, this.playerShield + Math.round(this.playerMaxHp * 0.18));
+      const newlyUnlocked = getNewlyUnlockedSpellSlots(prevLevel, this.playerLevel);
       this.emitVfx({
         type: 'level_up',
         element: 'light',
         toX: this.playerX,
         toZ: this.playerZ,
-        label: `LÊN CẤP ${this.playerLevel}!`,
+        label:
+          newlyUnlocked.length > 0
+            ? `LÊN CẤP ${this.playerLevel}! +Ô PHÉP ${newlyUnlocked.map((i) => i + 1).join(', ')}`
+            : `LÊN CẤP ${this.playerLevel}!`,
         colorHex: '#fde047',
       });
       this.pushLog(`★ LÊN CẤP ${this.playerLevel}! Chỉ số tăng mạnh và nhận +3 Điểm Tiềm Năng!`, '#fde047', true);
+      if (newlyUnlocked.length > 0) {
+        this.pushLog(
+          `✦ MỞ KHÓA Ô PHÉP ${newlyUnlocked.map((i) => i + 1).join(', ')}! Phép mới đã sẵn sàng chiến đấu!`,
+          '#67e8f9',
+          true,
+        );
+      }
     } else {
       const hpDelta = Math.max(0, this.playerMaxHp - prevMaxHp);
       const mpDelta = Math.max(0, this.playerMaxMana - prevMaxMana);
@@ -1044,6 +1084,7 @@ export class CombatSimulation {
 
   public tryStartCast(slotIndex: number): boolean {
     if (this.playerCasting || this.outcome !== 'ongoing') return false;
+    if (slotIndex < 0 || slotIndex >= this.unlockedSpellSlots) return false;
     const spell = this.equippedSpells[slotIndex];
     if (!spell) return false;
     if ((this.spellCooldowns[spell.id] ?? 0) > 0) return false;
@@ -2191,7 +2232,8 @@ export class CombatSimulation {
     }
 
     const readySlots: { idx: number; spell: SpellDef; score: number }[] = [];
-    for (let i = 0; i < this.equippedSpells.length; i++) {
+    const activeSlotCount = Math.min(this.equippedSpells.length, this.unlockedSpellSlots);
+    for (let i = 0; i < activeSlotCount; i++) {
       const spell = this.equippedSpells[i];
       if ((this.spellCooldowns[spell.id] ?? 0) > 0) continue;
       const cost = Math.max(1, Math.round(spell.manaCost * (1 - this.stats.manaCostReduction)));
@@ -2356,6 +2398,7 @@ export class CombatSimulation {
       playerInvuln: this.playerInvuln,
       perfectDodgeCount: this.perfectDodgeCount,
       spellCooldowns: { ...this.spellCooldowns },
+      unlockedSpellSlots: this.unlockedSpellSlots,
       elapsedTime: this.elapsedTime,
       enrageRemaining: Math.max(0, this.baseBoss.enrageTime - this.elapsedTime),
       totalDamageDealt: Math.round(this.totalDamageDealt),

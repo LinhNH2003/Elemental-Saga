@@ -1,7 +1,10 @@
 import React from 'react';
 import { ELEMENTS } from '../../content/elements';
+import { EQUIPMENT_SETS, RARITY_META, SLOT_LABELS } from '../../content/equipment';
 import { AutoDismantleSummary, EquipmentItem, OfflineReport } from '../../core/types';
 import { ConfirmButton } from '../shared/ConfirmButton';
+import { EquipmentIconFrame } from '../shared/ItemArtwork';
+import { CurrencyIcon, ElementMaterialTile } from '../shared/SpellAndResourceArt';
 
 /** Shows drops that did not fit the full bag and were converted into resources. */
 const AutoDismantleNotice: React.FC<{ summary: AutoDismantleSummary }> = ({ summary }) => (
@@ -100,6 +103,8 @@ export interface BattleResultSummary {
   /** Set when the bag was full and the drop was auto-dismantled. */
   autoDismantled?: AutoDismantleSummary;
   unlockedAreaName?: string | null;
+  levelUpTo?: number;
+  newlyUnlockedSlots?: number[];
   /** Dungeon/Tower zero-reset revive metadata */
   isDungeonRevive?: boolean;
   floorNumber?: number;
@@ -176,29 +181,64 @@ export const BattleOutcomeModal: React.FC<{
           <div className="font-bold text-[#e6b85c] uppercase tracking-wider text-[11px]">
             Chiến Lợi Phẩm
           </div>
-          <div className="flex justify-between">
-            <span className="text-[#b8c8e2]">Tinh Hoa</span>
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[#b8c8e2]">
+              <CurrencyIcon currency="essence" size="xs" />
+              Tinh Hoa
+            </span>
             <span className="font-bold text-[#fde047]">+{summary.rewardEssence.toLocaleString()}</span>
           </div>
-          <div className="flex justify-between">
+          <div className="flex items-center justify-between">
             <span className="text-[#b8c8e2]">Kinh Nghiệm</span>
             <span className="font-bold text-[#67e8f9]">+{summary.rewardExp.toLocaleString()} EXP</span>
           </div>
           {summary.rewardMaterial && (
-            <div className="flex justify-between">
-              <span className="text-[#b8c8e2]">{ELEMENTS[summary.rewardMaterial.element].materialName}</span>
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[#b8c8e2]">
+                <ElementMaterialTile element={summary.rewardMaterial.element} size="xs" />
+                {ELEMENTS[summary.rewardMaterial.element].materialName}
+              </span>
               <span className="font-bold text-[#4ade80]">+{summary.rewardMaterial.amount}</span>
             </div>
           )}
           {summary.droppedItem && !summary.autoDismantled && (
-            <div className="pt-1 border-t border-[#293554] text-[#f59e0b] font-bold">
-              Rơi trang bị: {summary.droppedItem.name} (Cấp {summary.droppedItem.itemLevel})
+            <div className="pt-2 mt-1 border-t border-[#293554] flex items-center gap-2.5">
+              <EquipmentIconFrame
+                slot={summary.droppedItem.slot}
+                rarity={summary.droppedItem.rarity}
+                enhanceLevel={summary.droppedItem.enhanceLevel}
+                elementAccent={summary.droppedItem.engraving?.element ?? summary.droppedItem.elementBias}
+                setId={summary.droppedItem.setId}
+                size="sm"
+                name={summary.droppedItem.name}
+              />
+              <div className="min-w-0 flex-1">
+                <div
+                  className="font-bold text-xs truncate"
+                  style={{ color: RARITY_META[summary.droppedItem.rarity].colorHex }}
+                >
+                  {summary.droppedItem.name}
+                </div>
+                <div className="text-[10.5px] text-[#9cb0cf] truncate">
+                  {RARITY_META[summary.droppedItem.rarity].label} · {SLOT_LABELS[summary.droppedItem.slot]} · Lv.{summary.droppedItem.itemLevel} · {EQUIPMENT_SETS[summary.droppedItem.setId].name}
+                </div>
+              </div>
             </div>
           )}
           {summary.autoDismantled && <AutoDismantleNotice summary={summary.autoDismantled} />}
           {summary.unlockedAreaName && (
             <div className="pt-1 border-t border-[#293554] text-[#4ade80] font-bold">
               Mở khóa khu vực mới: {summary.unlockedAreaName}!
+            </div>
+          )}
+          {summary.levelUpTo && (
+            <div className="pt-1 border-t border-[#293554] text-[#fde047] font-bold">
+              ★ Lên Cấp {summary.levelUpTo}! Nhận thêm Điểm Tiềm Năng & Thiên Phú.
+            </div>
+          )}
+          {summary.newlyUnlockedSlots && summary.newlyUnlockedSlots.length > 0 && (
+            <div className="text-[#67e8f9] font-extrabold">
+              ✦ Mở khóa Ô Phép {summary.newlyUnlockedSlots.map((idx) => idx + 1).join(', ')}! Đã tự động gắn phép mới.
             </div>
           )}
         </div>
@@ -274,29 +314,63 @@ export const OfflineReportModal: React.FC<{
 
         <div className="grid grid-cols-2 gap-2.5 my-4 tabular-nums">
           <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
-            <div className="text-[11px] text-[#9cb0cf]">Tinh Hoa</div>
-            <div className="text-lg font-extrabold text-[#fde047]">+{report.essence.toLocaleString()}</div>
+            <div className="flex items-center gap-1.5 text-[11px] text-[#9cb0cf]">
+              <CurrencyIcon currency="essence" size="xs" />
+              <span>Tinh Hoa</span>
+            </div>
+            <div className="text-lg font-extrabold text-[#fde047] mt-0.5">+{report.essence.toLocaleString()}</div>
           </div>
           <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
             <div className="text-[11px] text-[#9cb0cf]">Kinh Nghiệm</div>
-            <div className="text-lg font-extrabold text-[#67e8f9]">+{report.exp.toLocaleString()}</div>
+            <div className="text-lg font-extrabold text-[#67e8f9] mt-0.5">+{report.exp.toLocaleString()}</div>
           </div>
           <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
-            <div className="text-[11px] text-[#9cb0cf]">Bụi Thánh Quang</div>
-            <div className="text-lg font-extrabold text-[#f5d0fe]">+{report.holyDust}</div>
+            <div className="flex items-center gap-1.5 text-[11px] text-[#9cb0cf]">
+              <CurrencyIcon currency="holyDust" size="xs" />
+              <span>Bụi Thánh Quang</span>
+            </div>
+            <div className="text-lg font-extrabold text-[#f5d0fe] mt-0.5">+{report.holyDust}</div>
           </div>
           <div className="bg-[#172038] rounded-lg p-3 border border-[#2c3959]">
             <div className="text-[11px] text-[#9cb0cf]">Trang Bị</div>
-            <div className="text-lg font-extrabold text-[#f59e0b]">{report.droppedItems.length} món</div>
+            <div className="text-lg font-extrabold text-[#f59e0b] mt-0.5">{report.droppedItems.length} món</div>
           </div>
         </div>
+
+        {report.droppedItems.length > 0 && (
+          <div className="mb-4">
+            <div className="text-[11px] font-bold text-[#e6b85c] mb-1.5">
+              Trang Bị Thu Hoạch ({report.droppedItems.length})
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {report.droppedItems.slice(0, 6).map((item) => (
+                <EquipmentIconFrame
+                  key={item.uid}
+                  slot={item.slot}
+                  rarity={item.rarity}
+                  enhanceLevel={item.enhanceLevel}
+                  elementAccent={item.engraving?.element ?? item.elementBias}
+                  setId={item.setId}
+                  size="sm"
+                  name={item.name}
+                />
+              ))}
+              {report.droppedItems.length > 6 && (
+                <span className="text-xs font-bold text-[#9cb0cf] tabular-nums">
+                  +{report.droppedItems.length - 6} món khác
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-1.5 mb-5">
           {Object.entries(report.materials).map(([el, amt]) => (
             <span
               key={el}
-              className="px-2.5 py-1 rounded bg-[#151e34] border border-[#2f3d61] text-xs font-semibold text-[#4ade80] tabular-nums"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#151e34] border border-[#2f3d61] text-xs font-semibold text-[#4ade80] tabular-nums"
             >
+              <ElementMaterialTile element={el as keyof typeof ELEMENTS} size="xs" />
               {ELEMENTS[el as keyof typeof ELEMENTS].materialName} +{amt}
             </span>
           ))}
