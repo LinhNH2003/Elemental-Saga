@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getTalentBranchNodes } from '../content/talents';
 import { createInitialSave } from '../persistence/saveManager';
+import { createDefaultBreakthroughCores } from './talentTree';
 import {
   getNodeItemRequirements,
   getNodePathEdgeIds,
@@ -9,9 +10,9 @@ import {
 } from './talentTreeViewModel';
 
 test('getNodeItemRequirements surfaces live crystal, core, and astral shard ownership and permanent unlock bypass', () => {
-  const save = createInitialSave('fire');
+  const save = createInitialSave(Date.now(), 'fire');
   save.inventory.materials.fire = 3;
-  save.inventory.breakthroughCores.fire = 1;
+  save.inventory.breakthroughCores = createDefaultBreakthroughCores('fire');
   save.player.astralShards = 1;
 
   // Tier 4 Fire breakthrough requires 1 Fire Core + Fire Crystals
@@ -29,7 +30,7 @@ test('getNodeItemRequirements surfaces live crystal, core, and astral shard owne
   assert.equal(summary.allSatisfied, false);
 
   // Marking node permanently unlocked satisfies all item checks regardless of stock
-  save.player.unlockedTalentNodes.push(t4Node.id);
+  save.player.unlockedTalentNodes = [...(save.player.unlockedTalentNodes ?? []), t4Node.id];
   const unlockedSummary = getNodeItemRequirements(save, t4Node.id);
   assert.equal(unlockedSummary.permanentlyUnlocked, true);
   assert.equal(unlockedSummary.allSatisfied, true);
@@ -37,7 +38,7 @@ test('getNodeItemRequirements surfaces live crystal, core, and astral shard owne
 });
 
 test('getTierProgressSummary returns accurate 5-tier breakdown for every elemental branch', () => {
-  const save = createInitialSave('fire');
+  const save = createInitialSave(Date.now(), 'fire');
   save.player.level = 10;
   save.inventory.materials.fire = 20;
 

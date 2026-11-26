@@ -620,11 +620,11 @@ export const TalentTreeView: React.FC<TalentTreeViewProps> = ({
         {/* Right: Detailed Breakthrough & Item Requirement Inspector */}
         {selectedNode && selectedEval && selectedItems && (
           <div
-            className="lg:col-span-5 bg-[#121a2e] border border-[#2c3a5c] rounded-xl p-4 space-y-3"
+            className="lg:col-span-5 bg-[#121a2e] border border-[#2c3a5c] rounded-xl p-3.5 space-y-2.5"
             data-testid="talent-detail-inspector"
           >
             {/* Header (Unboxed Typographic Metadata) */}
-            <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#22304f]">
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#22304f]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#9cb0cf]">
                   <span style={{ color: branchMeta.colorHex }} className="font-bold">
