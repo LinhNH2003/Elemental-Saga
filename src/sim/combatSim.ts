@@ -132,6 +132,8 @@ interface DungeonEnemyRuntime {
   attackRange: number;
   attackInterval: number;
   attackTimer: number;
+  attackSequence: number;
+  hitSequence: number;
   auras: ActiveAura[];
   icd: number;
   dots: ActiveDot[];
@@ -510,6 +512,8 @@ export class CombatSimulation {
         attackRange: sp.attackRange,
         attackInterval: sp.attackInterval,
         attackTimer: 1.2 + this.rng.range(0, 1.1),
+        attackSequence: 0,
+        hitSequence: 0,
         auras: [],
         icd: 0,
         dots: [],
@@ -3133,6 +3137,7 @@ export class CombatSimulation {
 
   private damageDungeonEnemy(enemy: DungeonEnemyRuntime, amount: number) {
     if (!enemy.isAlive) return;
+    if (amount > 0) enemy.hitSequence += 1;
     enemy.hp = Math.max(0, enemy.hp - amount);
     this.totalDamageDealt += amount;
 
@@ -3551,6 +3556,8 @@ export class CombatSimulation {
               attackRange: 2.1,
               attackInterval: 1.9,
               attackTimer: 1.2,
+              attackSequence: 0,
+              hitSequence: 0,
               auras: [],
               icd: 0,
               dots: [],
@@ -3679,6 +3686,7 @@ export class CombatSimulation {
       enemy.attackTimer -= dt * speedFactor * atkSpeedMult;
       if (enemy.attackTimer <= 0 && dist <= enemy.attackRange + 1.4) {
         enemy.attackTimer = enemy.attackInterval;
+        enemy.attackSequence += 1;
         const enemyAtkMult =
           (1 - enemy.dmgReduction) *
           (enemy.auras.some((a) => a.element === 'water') && this.hasKeystone('water_abyss_suppress') ? 0.82 : 1.0) *
@@ -4841,6 +4849,8 @@ export class CombatSimulation {
           x: e.x,
           z: e.z,
           facing: e.facing,
+          attackSequence: e.attackSequence,
+          hitSequence: e.hitSequence,
           radius: e.radius,
           hp: Math.round(e.hp),
           maxHp: e.maxHp,

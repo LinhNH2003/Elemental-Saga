@@ -219,6 +219,184 @@
       "status": "approved",
       "source": { "kind": "procedural-python", "url_or_tool": "Python/Pillow high-res rune generator", "license": "project-owned" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
+    },
+    {
+      "id": "enemy_swarmer",
+      "role": "Dungeon swarmer: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_swarmer.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "enemy_ranged",
+      "role": "Dungeon ranged: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_ranged.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "enemy_brute",
+      "role": "Dungeon brute: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_brute.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "enemy_warden",
+      "role": "Dungeon warden: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_warden.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "enemy_shielder",
+      "role": "Dungeon shielder: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_shielder.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "enemy_trapper",
+      "role": "Dungeon trapper: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_trapper.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "enemy_bomber",
+      "role": "Dungeon bomber: skinned character with Idle, Walk, Attack, Hit and Death; Blender-grounded locomotion",
+      "path": "public/assets/models/enemy_bomber.glb",
+      "status": "approved",
+      "source": {
+        "kind": "cc0-adapted",
+        "url_or_tool": "KayKit + art/scripts/build-enemy-assets.mjs + Blender MCP 5.3",
+        "license": "CC0-1.0",
+        "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+        "provenance": "art/cc0_sources/enemies/source.json"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "motion_report": "art/previews/enemy_motion_checks.json"
+      }
+    },
+    {
+      "id": "loot_props",
+      "role": "10 loot resource models; runtime also uses existing 4 gear and 9 elemental crystal models",
+      "source": {
+        "kind": "blender-authored",
+        "url_or_tool": "Blender MCP 5.3; art/scripts/build-world-assets.py",
+        "license": "project-owned"
+      },
+      "path": "public/assets/models/loot_props.glb",
+      "status": "approved",
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "report": "art/previews/world_runtime_checks.json"
+      }
+    },
+    {
+      "id": "vfx_fields",
+      "role": "9 environmental spell field models; runtime shader surfaces, motion, boundaries and lifetime fade",
+      "source": {
+        "kind": "blender-authored",
+        "url_or_tool": "Blender MCP 5.3; art/scripts/build-world-assets.py",
+        "license": "project-owned"
+      },
+      "path": "public/assets/models/vfx_fields.glb",
+      "status": "approved",
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "report": "art/previews/world_runtime_checks.json"
+      }
+    },
+    {
+      "id": "dungeon_scenery",
+      "role": "16 scenery props for 11 dungeon themes; 11 adapted artist-made props from official CC0 sources",
+      "source": {
+        "kind": "cc0-adapted-and-project-authored",
+        "url_or_tool": "KayKit Dungeon Remastered + Kenney Nature Kit + Blender MCP 5.3",
+        "license": "CC0-1.0 and project-owned",
+        "provenance": [
+          "art/cc0_sources/dungeon/source.json",
+          "art/cc0_sources/nature/source.json"
+        ]
+      },
+      "path": "public/assets/models/dungeon_scenery.glb",
+      "status": "approved",
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "report": "art/previews/world_runtime_checks.json"
+      }
     }
   ]
 }

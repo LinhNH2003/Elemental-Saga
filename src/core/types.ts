@@ -1171,6 +1171,9 @@ export interface DungeonEnemySnapshot {
   x: number;
   z: number;
   facing: number;
+  /** Monotonic visual signals; independent of damage, loot and simulation timing. */
+  attackSequence?: number;
+  hitSequence?: number;
   radius: number;
   hp: number;
   maxHp: number;

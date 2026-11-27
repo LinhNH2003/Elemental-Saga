@@ -1,0 +1,43 @@
+{
+  "loot_props": [
+    "Loot_Essence",
+    "Loot_Dust",
+    "Loot_AstralShard",
+    "Loot_Tome_support",
+    "Loot_Tome_control",
+    "Loot_Tome_environment",
+    "Loot_Core",
+    "Loot_Rune",
+    "Loot_Hammer",
+    "Loot_RestoreStone"
+  ],
+  "vfx_fields": [
+    "Field_lava",
+    "Field_spring",
+    "Field_frost",
+    "Field_totem",
+    "Field_tailwind",
+    "Field_bulwark",
+    "Field_briar",
+    "Field_sanctuary",
+    "Field_gravity"
+  ],
+  "dungeon_scenery": [
+    "Scenery_Pillar",
+    "Scenery_Arch",
+    "Scenery_Rubble",
+    "Scenery_Barrels",
+    "Scenery_Crates",
+    "Scenery_Column",
+    "Scenery_Rocks",
+    "Scenery_Basalt",
+    "Scenery_Ice",
+    "Scenery_Tree",
+    "Scenery_Fern",
+    "Scenery_Mushrooms",
+    "Scenery_Coral",
+    "Scenery_Obelisk",
+    "Scenery_BonePile",
+    "Scenery_FloatingRock"
+  ]
+}

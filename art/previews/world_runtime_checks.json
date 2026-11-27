@@ -1,0 +1,199 @@
+{
+  "biomes": [
+    {
+      "id": "origin_plains",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 265
+    },
+    {
+      "id": "life_forest",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 277
+    },
+    {
+      "id": "inferno_abyss",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 298
+    },
+    {
+      "id": "water_palace",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 298
+    },
+    {
+      "id": "frost_rift",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 298
+    },
+    {
+      "id": "thunder_peak",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 280
+    },
+    {
+      "id": "sky_gale",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 315
+    },
+    {
+      "id": "earth_domain",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 265
+    },
+    {
+      "id": "light_sanctuary",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 265
+    },
+    {
+      "id": "dark_realm",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 310
+    },
+    {
+      "id": "chaos_abyss",
+      "planned": 19,
+      "loaded": 19,
+      "sceneryRoots": 1,
+      "calls": 392
+    }
+  ],
+  "loot": [
+    "Loot_Essence",
+    "Loot_Dust",
+    "Loot_AstralShard",
+    "Loot_Core",
+    "Loot_Rune",
+    "Loot_Hammer",
+    "Loot_RestoreStone",
+    "Loot_Tome_support",
+    "Loot_Tome_control",
+    "Loot_Tome_environment",
+    "Mat_fire",
+    "Mat_water",
+    "Mat_ice",
+    "Mat_lightning",
+    "Mat_wind",
+    "Mat_earth",
+    "Mat_nature",
+    "Mat_light",
+    "Mat_dark",
+    "Gear_Staff",
+    "Gear_Robe",
+    "Gear_Ring",
+    "Gear_Core"
+  ],
+  "fields": [
+    {
+      "kind": "lava",
+      "loaded": true,
+      "movingParts": 7
+    },
+    {
+      "kind": "spring",
+      "loaded": true,
+      "movingParts": 3
+    },
+    {
+      "kind": "frost",
+      "loaded": true,
+      "movingParts": 18
+    },
+    {
+      "kind": "totem",
+      "loaded": true,
+      "movingParts": 7
+    },
+    {
+      "kind": "tailwind",
+      "loaded": true,
+      "movingParts": 6
+    },
+    {
+      "kind": "bulwark",
+      "loaded": true,
+      "movingParts": 8
+    },
+    {
+      "kind": "briar",
+      "loaded": true,
+      "movingParts": 12
+    },
+    {
+      "kind": "sanctuary",
+      "loaded": true,
+      "movingParts": 9
+    },
+    {
+      "kind": "gravity",
+      "loaded": true,
+      "movingParts": 9
+    }
+  ],
+  "cleanup": {
+    "loot": 0,
+    "fields": 0,
+    "sceneryRoots": 0
+  },
+  "fieldMotion": [
+    {
+      "kind": "lava",
+      "animated": true
+    },
+    {
+      "kind": "spring",
+      "animated": true
+    },
+    {
+      "kind": "frost",
+      "animated": true
+    },
+    {
+      "kind": "totem",
+      "animated": true
+    },
+    {
+      "kind": "tailwind",
+      "animated": true
+    },
+    {
+      "kind": "bulwark",
+      "animated": true
+    },
+    {
+      "kind": "briar",
+      "animated": true
+    },
+    {
+      "kind": "sanctuary",
+      "animated": true
+    },
+    {
+      "kind": "gravity",
+      "animated": true
+    }
+  ],
+  "performanceMode": true,
+  "pickupHeld": true,
+  "pickupRetired": true
+}

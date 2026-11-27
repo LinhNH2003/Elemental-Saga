@@ -1,0 +1,7 @@
+[mcp_servers.blender]
+command = "uvx"
+args = ["mcp-for-blender"]
+startup_timeout_sec = 120
+
+[mcp_servers.blender.env]
+PYTHONUTF8 = "1"

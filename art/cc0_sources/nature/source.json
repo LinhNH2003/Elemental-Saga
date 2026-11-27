@@ -1,0 +1,13 @@
+{
+  "files": [
+    "tree_oak_dark.glb",
+    "plant_bushDetailed.glb",
+    "mushroom_redGroup.glb",
+    "rock_largeA.glb",
+    "rock_largeD.glb"
+  ],
+  "archive_sha256": "FA7974A0D342BFE63C38664BA9F8EC1A4AAB8EA25F099BDC56870E33588C4D9D",
+  "license": "CC0-1.0",
+  "publisher": "Kenney",
+  "source": "https://kenney.nl/assets/nature-kit"
+}

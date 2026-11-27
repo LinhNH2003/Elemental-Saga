@@ -29,13 +29,18 @@ import {
   buildThermalCoreMesh,
 } from './meshes';
 import {
+  disposeDungeonEnemyRig,
+  preloadDungeonEnemyAssets,
   upgradeArenaPylonsFromGlb,
   upgradeBossFromGlb,
+  upgradeDungeonEnemyFromGlb,
   upgradeMageFromGlb,
   upgradeSanctumFromGlb,
   upgradeThermalCoreFromGlb,
 } from './assetLoader';
 import { SpellVfxSystem } from './vfx';
+import { animateLootPickup, disposeLootRig, updateLootRig, upgradeLootArt } from './lootVisuals';
+import { DungeonScenery } from './dungeonScenery';
 
 export interface FloatingCallout {
   id: number;
@@ -98,6 +103,7 @@ export class GameViewportEngine {
   private arenaGroup: THREE.Group | null = null;
   private currentArenaAreaId: string | null = null;
   private dungeonWorldRig: DungeonWorldRig | null = null;
+  private dungeonScenery: DungeonScenery | null = null;
   private currentDungeonKey: string | null = null;
   private dungeonEnemyRigs: Map<string, DungeonEnemyRig> = new Map();
   private lootDropRigs: Map<string, LootDropRig> = new Map();
@@ -364,6 +370,8 @@ export class GameViewportEngine {
   }
 
   public setSceneMode(mode: ActiveSceneMode, areaId?: string, bossId?: string, isDungeon = false) {
+    this.dungeonScenery?.dispose();
+    this.dungeonScenery = null;
     this.sceneMode = mode;
     this.vfx.clearAll();
     this.clearCoreMeshes();
@@ -410,6 +418,7 @@ export class GameViewportEngine {
       const area = AREA_MAP[areaId ?? 'origin_plains'] ?? AREA_MAP['origin_plains'];
 
       if (isDungeon) {
+        preloadDungeonEnemyAssets();
         if (this.arenaGroup) this.arenaGroup.visible = false;
         if (this.bossRig) this.bossRig.root.visible = false;
         this.currentDungeonKey = '';
@@ -477,11 +486,11 @@ export class GameViewportEngine {
 
   private clearDungeonRuntimeMeshes() {
     for (const rig of this.dungeonEnemyRigs.values()) {
-      this.scene.remove(rig.root);
+      disposeDungeonEnemyRig(rig);
     }
     this.dungeonEnemyRigs.clear();
     for (const drop of this.lootDropRigs.values()) {
-      this.scene.remove(drop.root);
+      disposeLootRig(drop);
     }
     this.lootDropRigs.clear();
     this.targetReticle.visible = false;
@@ -862,6 +871,7 @@ export class GameViewportEngine {
           if (this.dungeonWorldRig) {
             this.scene.remove(this.dungeonWorldRig.root);
           }
+          this.dungeonScenery?.dispose();
           this.clearDungeonRuntimeMeshes();
           const area = AREA_MAP[dSnap.areaId] ?? AREA_MAP['origin_plains'];
           this.dungeonWorldRig = buildDungeonFloorWorld(
@@ -871,6 +881,8 @@ export class GameViewportEngine {
             this.isSoftwareGl,
           );
           this.scene.add(this.dungeonWorldRig.root);
+          this.dungeonScenery = new DungeonScenery(dSnap.layout, area);
+          this.scene.add(this.dungeonScenery.root);
           this.applyBiomeAtmosphere(dSnap.areaId);
           this.currentDungeonKey = floorKey;
           // Snap isometric follow camera immediately on floor entry / transition
@@ -891,48 +903,83 @@ export class GameViewportEngine {
             f.scale.set(0.85 * pulse, 1.45 * pulse, 0.85 * pulse);
           }
         }
+        this.dungeonScenery?.update(this.elapsed, this.vfx.quality === 'performance');
 
         // Sync live enemy rigs (Small Mobs, Big Elites, Floor Boss)
         const aliveIds = new Set<string>();
         let targetedEnemy: typeof dSnap.enemies[number] | null = null;
         for (const e of dSnap.enemies) {
-          if (!e.isAlive) continue;
-          aliveIds.add(e.id);
-          if (e.id === dSnap.targetEnemyId) targetedEnemy = e;
-
           let rig = this.dungeonEnemyRigs.get(e.id);
+          if (!rig && !e.isAlive) continue;
+          aliveIds.add(e.id);
+          if (e.isAlive && e.id === dSnap.targetEnemyId) targetedEnemy = e;
           if (!rig) {
             rig = buildDungeonEnemyRig(e, this.maxAnisotropy, this.isSoftwareGl);
             this.scene.add(rig.root);
+            rig.lastSnapshot = e;
             if (rig.bossRig && e.bossId && e.bossArchetype) {
               void upgradeBossFromGlb(rig.bossRig, e.bossId, e.bossArchetype, e.element);
+            } else {
+              void upgradeDungeonEnemyFromGlb(rig, e);
             }
             this.dungeonEnemyRigs.set(e.id, rig);
           }
-
+          rig.lastSnapshot = e;
           rig.root.position.set(e.x, 0, e.z);
           rig.root.rotation.y = e.facing;
-          rig.coreMesh.rotation.y += dt * (e.tier === 'boss' ? 2.6 : 2.0);
-          if (rig.auraRing) rig.auraRing.rotation.y -= dt * 0.9;
-          for (let idx = 0; idx < rig.orbitParts.length; idx++) {
-            rig.orbitParts[idx].rotation.y += dt * (idx % 2 === 0 ? 1.5 : -1.2);
-          }
-          if (rig.bossRig?.animator) {
-            rig.bossRig.animator.update(dt);
+          if (rig.enemyAnimator) {
+            rig.enemyAnimator.update(e, dt);
+            rig.root.rotation.y = rig.enemyAnimator.facing;
+            if (rig.enemyAnimator.finished) {
+              disposeDungeonEnemyRig(rig);
+              this.dungeonEnemyRigs.delete(e.id);
+              continue;
+            }
+            for (const mat of rig.hitFlashMaterials) {
+              const rest = mat.userData.restEmissive as THREE.Color;
+              mat.emissive.copy(rest);
+              if (rig.enemyAnimator.hitFlashRemaining > 0) mat.emissive.lerp(new THREE.Color(0xffffff), 0.6);
+              if (!e.isAlive) {
+                mat.transparent = true;
+                mat.opacity = (mat.userData.restOpacity as number) * rig.enemyAnimator.opacity;
+              }
+            }
+          } else if (!e.isAlive) {
+            // Preserve a death beat even when a model has not arrived or could not load.
+            rig.deathElapsed = (rig.deathElapsed ?? 0) + dt;
+            if (rig.deathElapsed >= 0.8) {
+              disposeDungeonEnemyRig(rig);
+              this.dungeonEnemyRigs.delete(e.id);
+              continue;
+            }
+            rig.bodyGroup.rotation.z = Math.min(Math.PI / 2, rig.deathElapsed * 3);
+            rig.bodyGroup.scale.setScalar(Math.max(0.02, 1 - rig.deathElapsed / 0.8));
           } else {
-            rig.bodyGroup.position.y = Math.sin(this.elapsed * 3.0 + e.x) * (e.tier === 'normal' ? 0.08 : 0.12);
+            rig.coreMesh.rotation.y += dt * (e.tier === 'boss' ? 2.6 : 2.0);
+          }
+          if (rig.auraRing) rig.auraRing.rotation.y -= dt * 0.9;
+          if (!rig.enemyAnimator) {
+            for (let idx = 0; idx < rig.orbitParts.length; idx++) {
+              rig.orbitParts[idx].rotation.y += dt * (idx % 2 === 0 ? 1.5 : -1.2);
+            }
+            if (rig.bossRig?.animator) {
+              rig.bossRig.animator.update(dt);
+            } else if (e.isAlive) {
+              rig.bodyGroup.position.y = Math.sin(this.elapsed * 3.0 + e.x) * (e.tier === 'normal' ? 0.08 : 0.12);
+            }
           }
 
           // Overhead 3D HP bar facing camera
           const hpRatio = Math.max(0.001, Math.min(1, e.hp / Math.max(1, e.maxHp)));
           rig.hpBarFill.scale.x = hpRatio;
-          rig.hpBarGroup.visible = e.hp < e.maxHp || e.id === dSnap.targetEnemyId || e.tier !== 'normal';
+          rig.hpBarGroup.visible = e.isAlive && (e.hp < e.maxHp || e.id === dSnap.targetEnemyId || e.tier !== 'normal');
+          if (rig.auraRing) rig.auraRing.visible = e.isAlive;
           rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
         }
 
         for (const [id, rig] of this.dungeonEnemyRigs.entries()) {
           if (!aliveIds.has(id)) {
-            this.scene.remove(rig.root);
+            disposeDungeonEnemyRig(rig);
             this.dungeonEnemyRigs.delete(id);
           }
         }
@@ -957,16 +1004,16 @@ export class GameViewportEngine {
             rig = buildLootDropRig(drop);
             this.scene.add(rig.root);
             this.lootDropRigs.set(drop.id, rig);
+            void upgradeLootArt(rig, drop);
           }
-          rig.root.position.set(drop.x, 0, drop.z);
-          rig.gemMesh.rotation.y += dt * 2.8;
-          rig.gemMesh.position.y = (drop.kind === 'equipment' ? 0.85 : 0.6) + Math.sin(this.elapsed * 4.2 + drop.x) * 0.14;
-          rig.ringMesh.rotation.z += dt * 1.2;
+          updateLootRig(rig, drop, this.elapsed, dt);
         }
         for (const [id, rig] of this.lootDropRigs.entries()) {
           if (!activeLootIds.has(id)) {
-            this.scene.remove(rig.root);
-            this.lootDropRigs.delete(id);
+            if (animateLootPickup(rig, dt, snapshot.playerX, snapshot.playerZ)) {
+              disposeLootRig(rig);
+              this.lootDropRigs.delete(id);
+            }
           }
         }
 
@@ -974,6 +1021,7 @@ export class GameViewportEngine {
         this.accentLight.position.set(snapshot.playerX, 6.2, snapshot.playerZ - 1.5);
       } else {
         if (this.dungeonWorldRig) this.dungeonWorldRig.root.visible = false;
+        if (this.dungeonScenery) this.dungeonScenery.root.visible = false;
         this.targetReticle.visible = false;
         if (this.arenaGroup) this.arenaGroup.visible = true;
         if (this.bossRig) this.bossRig.root.visible = true;
@@ -1206,6 +1254,8 @@ export class GameViewportEngine {
 
   public dispose() {
     this.destroyed = true;
+    this.dungeonScenery?.dispose();
+    this.clearDungeonRuntimeMeshes();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();

@@ -1,0 +1,1192 @@
+[
+  {
+    "role": "Enemy_swarmer.002",
+    "clip": "Death",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.6502,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      },
+      {
+        "frame": 12.0,
+        "min_z": -0.0375,
+        "height": 1.2274,
+        "feet_z": {
+          "foot.l": 0.0965,
+          "foot.r": 0.1052
+        }
+      },
+      {
+        "frame": 23.99,
+        "min_z": -0.0992,
+        "height": 0.7511,
+        "feet_z": {
+          "foot.l": 0.0489,
+          "foot.r": 0.0466
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_swarmer.002",
+    "clip": "Hit",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.6502,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      },
+      {
+        "frame": 10.0,
+        "min_z": -0.0,
+        "height": 1.6435,
+        "feet_z": {
+          "foot.l": 0.1117,
+          "foot.r": 0.1117
+        }
+      },
+      {
+        "frame": 19.99,
+        "min_z": -0.0,
+        "height": 1.6502,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_swarmer.002",
+    "clip": "Attack",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0001,
+        "height": 1.6396,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      },
+      {
+        "frame": 22.0,
+        "min_z": -0.0,
+        "height": 1.6317,
+        "feet_z": {
+          "foot.l": 0.1212,
+          "foot.r": 0.1245
+        }
+      },
+      {
+        "frame": 43.99,
+        "min_z": 0.0001,
+        "height": 1.6396,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_swarmer.002",
+    "clip": "Walk",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.667,
+        "feet_z": {
+          "foot.l": 0.1547,
+          "foot.r": 0.217
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": -0.0,
+        "height": 1.667,
+        "feet_z": {
+          "foot.l": 0.217,
+          "foot.r": 0.1547
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.667,
+        "feet_z": {
+          "foot.l": 0.1548,
+          "foot.r": 0.2169
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_swarmer.002",
+    "clip": "Idle",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.6502,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0002,
+        "height": 1.6316,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.6502,
+        "feet_z": {
+          "foot.l": 0.1116,
+          "foot.r": 0.1116
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_ranged.002",
+    "clip": "Death",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      },
+      {
+        "frame": 12.0,
+        "min_z": -0.0383,
+        "height": 1.3999,
+        "feet_z": {
+          "foot.l": 0.0986,
+          "foot.r": 0.1076
+        }
+      },
+      {
+        "frame": 23.99,
+        "min_z": -0.4236,
+        "height": 1.4097,
+        "feet_z": {
+          "foot.l": 0.05,
+          "foot.r": 0.0477
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_ranged.002",
+    "clip": "Hit",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      },
+      {
+        "frame": 10.0,
+        "min_z": -0.0,
+        "height": 2.0098,
+        "feet_z": {
+          "foot.l": 0.1142,
+          "foot.r": 0.1142
+        }
+      },
+      {
+        "frame": 19.99,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_ranged.002",
+    "clip": "Attack",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      },
+      {
+        "frame": 14.0,
+        "min_z": 0.0002,
+        "height": 2.0421,
+        "feet_z": {
+          "foot.l": 0.1157,
+          "foot.r": 0.1141
+        }
+      },
+      {
+        "frame": 27.99,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_ranged.002",
+    "clip": "Walk",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.0674,
+        "feet_z": {
+          "foot.l": 0.1581,
+          "foot.r": 0.2218
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": -0.0,
+        "height": 2.0674,
+        "feet_z": {
+          "foot.l": 0.2218,
+          "foot.r": 0.1581
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 2.0674,
+        "feet_z": {
+          "foot.l": 0.1582,
+          "foot.r": 0.2216
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_ranged.002",
+    "clip": "Idle",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0002,
+        "height": 2.0312,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 2.0502,
+        "feet_z": {
+          "foot.l": 0.1141,
+          "foot.r": 0.1141
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_brute.002",
+    "clip": "Death",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.6511,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      },
+      {
+        "frame": 25.0,
+        "min_z": -0.0925,
+        "height": 2.2852,
+        "feet_z": {
+          "foot.l": 0.1503,
+          "foot.r": 0.1467
+        }
+      },
+      {
+        "frame": 49.99,
+        "min_z": -0.0674,
+        "height": 0.9634,
+        "feet_z": {
+          "foot.l": 0.1601,
+          "foot.r": 0.16
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_brute.002",
+    "clip": "Hit",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.6511,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      },
+      {
+        "frame": 10.5,
+        "min_z": -0.0001,
+        "height": 2.575,
+        "feet_z": {
+          "foot.l": 0.2039,
+          "foot.r": 0.204
+        }
+      },
+      {
+        "frame": 20.99,
+        "min_z": 0.0,
+        "height": 2.6067,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_brute.002",
+    "clip": "Attack",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.5818,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      },
+      {
+        "frame": 52.0,
+        "min_z": 0.0,
+        "height": 1.1728,
+        "feet_z": {
+          "foot.l": 0.3351,
+          "foot.r": 0.3351
+        }
+      },
+      {
+        "frame": 103.99,
+        "min_z": 0.0,
+        "height": 2.5818,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_brute.002",
+    "clip": "Walk",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.6981,
+        "feet_z": {
+          "foot.l": 0.2313,
+          "foot.r": 0.4131
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0,
+        "height": 2.6989,
+        "feet_z": {
+          "foot.l": 0.413,
+          "foot.r": 0.2312
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": 0.0002,
+        "height": 2.6978,
+        "feet_z": {
+          "foot.l": 0.2314,
+          "foot.r": 0.4127
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_brute.002",
+    "clip": "Idle",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.6511,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      },
+      {
+        "frame": 29.5,
+        "min_z": 0.0,
+        "height": 2.6072,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      },
+      {
+        "frame": 58.99,
+        "min_z": 0.0,
+        "height": 2.6511,
+        "feet_z": {
+          "foot.l": 0.2041,
+          "foot.r": 0.2041
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_warden.002",
+    "clip": "Death",
+    "bones": 21,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.8512,
+        "feet_z": {
+          "foot.l": 0.2026,
+          "foot.r": 0.2026
+        }
+      },
+      {
+        "frame": 25.0,
+        "min_z": -0.0887,
+        "height": 2.4378,
+        "feet_z": {
+          "foot.l": 0.1478,
+          "foot.r": 0.1442
+        }
+      },
+      {
+        "frame": 49.99,
+        "min_z": -0.4333,
+        "height": 1.343,
+        "feet_z": {
+          "foot.l": 0.1578,
+          "foot.r": 0.1578
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_warden.002",
+    "clip": "Hit",
+    "bones": 21,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.8512,
+        "feet_z": {
+          "foot.l": 0.2026,
+          "foot.r": 0.2026
+        }
+      },
+      {
+        "frame": 10.5,
+        "min_z": -0.0001,
+        "height": 2.8504,
+        "feet_z": {
+          "foot.l": 0.2024,
+          "foot.r": 0.2024
+        }
+      },
+      {
+        "frame": 20.99,
+        "min_z": 0.0,
+        "height": 2.7925,
+        "feet_z": {
+          "foot.l": 0.2026,
+          "foot.r": 0.2026
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_warden.002",
+    "clip": "Attack",
+    "bones": 21,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.7854,
+        "feet_z": {
+          "foot.l": 0.2039,
+          "foot.r": 0.2039
+        }
+      },
+      {
+        "frame": 52.0,
+        "min_z": 0.0,
+        "height": 1.4824,
+        "feet_z": {
+          "foot.l": 0.3824,
+          "foot.r": 0.3824
+        }
+      },
+      {
+        "frame": 103.99,
+        "min_z": 0.0,
+        "height": 2.7855,
+        "feet_z": {
+          "foot.l": 0.2039,
+          "foot.r": 0.2039
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_warden.002",
+    "clip": "Walk",
+    "bones": 21,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.8551,
+        "feet_z": {
+          "foot.l": 0.2364,
+          "foot.r": 0.4214
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0,
+        "height": 2.8551,
+        "feet_z": {
+          "foot.l": 0.4214,
+          "foot.r": 0.2364
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": 0.0,
+        "height": 2.8549,
+        "feet_z": {
+          "foot.l": 0.2364,
+          "foot.r": 0.4209
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_warden.002",
+    "clip": "Idle",
+    "bones": 21,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0,
+        "height": 2.8512,
+        "feet_z": {
+          "foot.l": 0.2026,
+          "foot.r": 0.2026
+        }
+      },
+      {
+        "frame": 29.5,
+        "min_z": 0.0,
+        "height": 2.7921,
+        "feet_z": {
+          "foot.l": 0.2026,
+          "foot.r": 0.2026
+        }
+      },
+      {
+        "frame": 58.99,
+        "min_z": 0.0,
+        "height": 2.8512,
+        "feet_z": {
+          "foot.l": 0.2026,
+          "foot.r": 0.2026
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_shielder.002",
+    "clip": "Death",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.1002,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      },
+      {
+        "frame": 12.0,
+        "min_z": -0.0374,
+        "height": 1.5343,
+        "feet_z": {
+          "foot.l": 0.1028,
+          "foot.r": 0.1122
+        }
+      },
+      {
+        "frame": 23.99,
+        "min_z": -0.2054,
+        "height": 0.9863,
+        "feet_z": {
+          "foot.l": 0.0523,
+          "foot.r": 0.0499
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_shielder.002",
+    "clip": "Hit",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.1002,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      },
+      {
+        "frame": 10.0,
+        "min_z": -0.0,
+        "height": 2.0733,
+        "feet_z": {
+          "foot.l": 0.1191,
+          "foot.r": 0.1191
+        }
+      },
+      {
+        "frame": 19.99,
+        "min_z": -0.0,
+        "height": 2.1002,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_shielder.002",
+    "clip": "Attack",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": 0.0002,
+        "height": 2.1,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0002,
+        "height": 2.1315,
+        "feet_z": {
+          "foot.l": 0.1514,
+          "foot.r": 0.1189
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": 0.0002,
+        "height": 2.1,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_shielder.002",
+    "clip": "Walk",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.1563,
+        "feet_z": {
+          "foot.l": 0.2029,
+          "foot.r": 0.2691
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": -0.0,
+        "height": 2.1563,
+        "feet_z": {
+          "foot.l": 0.2691,
+          "foot.r": 0.2029
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 2.1562,
+        "feet_z": {
+          "foot.l": 0.203,
+          "foot.r": 0.2689
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_shielder.002",
+    "clip": "Idle",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 2.1002,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0,
+        "height": 2.0806,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 2.1002,
+        "feet_z": {
+          "foot.l": 0.1189,
+          "foot.r": 0.1189
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_trapper.002",
+    "clip": "Death",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      },
+      {
+        "frame": 12.0,
+        "min_z": -0.527,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1017,
+          "foot.r": 0.111
+        }
+      },
+      {
+        "frame": 23.99,
+        "min_z": -0.7123,
+        "height": 1.4613,
+        "feet_z": {
+          "foot.l": 0.0517,
+          "foot.r": 0.0493
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_trapper.002",
+    "clip": "Hit",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      },
+      {
+        "frame": 10.0,
+        "min_z": -0.0,
+        "height": 1.8342,
+        "feet_z": {
+          "foot.l": 0.1179,
+          "foot.r": 0.1179
+        }
+      },
+      {
+        "frame": 19.99,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_trapper.002",
+    "clip": "Attack",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": -0.0,
+        "height": 1.8453,
+        "feet_z": {
+          "foot.l": 0.1204,
+          "foot.r": 0.1188
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_trapper.002",
+    "clip": "Walk",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.9057,
+        "feet_z": {
+          "foot.l": 0.2007,
+          "foot.r": 0.2663
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": -0.0,
+        "height": 1.9057,
+        "feet_z": {
+          "foot.l": 0.2663,
+          "foot.r": 0.2007
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.9056,
+        "feet_z": {
+          "foot.l": 0.2008,
+          "foot.r": 0.2661
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_trapper.002",
+    "clip": "Idle",
+    "bones": 41,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0,
+        "height": 1.8308,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.8502,
+        "feet_z": {
+          "foot.l": 0.1177,
+          "foot.r": 0.1177
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_bomber.002",
+    "clip": "Death",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0002,
+        "height": 1.7998,
+        "feet_z": {
+          "foot.l": 0.1134,
+          "foot.r": 0.1134
+        }
+      },
+      {
+        "frame": 12.0,
+        "min_z": -0.0326,
+        "height": 1.3473,
+        "feet_z": {
+          "foot.l": 0.0981,
+          "foot.r": 0.1069
+        }
+      },
+      {
+        "frame": 23.99,
+        "min_z": -0.1774,
+        "height": 0.9175,
+        "feet_z": {
+          "foot.l": 0.05,
+          "foot.r": 0.0477
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_bomber.002",
+    "clip": "Hit",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.7998,
+        "feet_z": {
+          "foot.l": 0.1136,
+          "foot.r": 0.1136
+        }
+      },
+      {
+        "frame": 10.0,
+        "min_z": -0.0,
+        "height": 1.7751,
+        "feet_z": {
+          "foot.l": 0.1137,
+          "foot.r": 0.1137
+        }
+      },
+      {
+        "frame": 19.99,
+        "min_z": -0.0,
+        "height": 1.7998,
+        "feet_z": {
+          "foot.l": 0.1136,
+          "foot.r": 0.1136
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_bomber.002",
+    "clip": "Attack",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.7998,
+        "feet_z": {
+          "foot.l": 0.1136,
+          "foot.r": 0.1136
+        }
+      },
+      {
+        "frame": 31.5,
+        "min_z": 0.0005,
+        "height": 1.781,
+        "feet_z": {
+          "foot.l": 0.1214,
+          "foot.r": 0.1134
+        }
+      },
+      {
+        "frame": 62.99,
+        "min_z": -0.0,
+        "height": 1.7998,
+        "feet_z": {
+          "foot.l": 0.1136,
+          "foot.r": 0.1136
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_bomber.002",
+    "clip": "Walk",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.8338,
+        "feet_z": {
+          "foot.l": 0.1741,
+          "foot.r": 0.2371
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": -0.0,
+        "height": 1.8338,
+        "feet_z": {
+          "foot.l": 0.2371,
+          "foot.r": 0.1741
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.8338,
+        "feet_z": {
+          "foot.l": 0.1743,
+          "foot.r": 0.237
+        }
+      }
+    ]
+  },
+  {
+    "role": "Enemy_bomber.002",
+    "clip": "Idle",
+    "bones": 23,
+    "samples": [
+      {
+        "frame": 0.0,
+        "min_z": -0.0,
+        "height": 1.8002,
+        "feet_z": {
+          "foot.l": 0.1134,
+          "foot.r": 0.1134
+        }
+      },
+      {
+        "frame": 16.0,
+        "min_z": 0.0001,
+        "height": 1.7918,
+        "feet_z": {
+          "foot.l": 0.1134,
+          "foot.r": 0.1134
+        }
+      },
+      {
+        "frame": 31.99,
+        "min_z": -0.0,
+        "height": 1.8002,
+        "feet_z": {
+          "foot.l": 0.1134,
+          "foot.r": 0.1134
+        }
+      }
+    ]
+  }
+]

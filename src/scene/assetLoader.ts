@@ -3,8 +3,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { ELEMENTS } from '../content/elements';
-import { BossArchetype, ElementId } from '../core/types';
-import type { AnimatorHandle, BossRig, MageRig, SanctumWorldRig } from './meshes';
+import { ENEMY_MODEL_ASSETS, type EnemyModelId } from '../content/enemyAssets';
+import { BossArchetype, DungeonEnemySnapshot, ElementId } from '../core/types';
+import type { AnimatorHandle, BossRig, DungeonEnemyRig, MageRig, SanctumWorldRig } from './meshes';
+import { EnemyAnimationController } from './enemyAnimation';
 
 const MODEL_BASE = '/assets/models/';
 
@@ -97,6 +99,27 @@ function cloneWithUniqueMaterials(template: THREE.Object3D): THREE.Group {
   return clone;
 }
 
+/** Cached geometry/textures remain owned by the template; materials belong to this clone. */
+export async function loadWorldArtPart(filename: string, part: string, uniqueMaterials = true): Promise<THREE.Group | null> {
+  const tpl = await loadGlbTemplate(filename);
+  const source = tpl?.scene.children.find((node) => stripBlenderSuffix(node.name) === part || node.userData.asset_key === part);
+  if (!source) return null;
+  return uniqueMaterials ? cloneWithUniqueMaterials(source) : source.clone(true) as THREE.Group;
+}
+
+export function disposeWorldArt(model: THREE.Object3D, ownsMaterials = true): void {
+  if (ownsMaterials) {
+    const materials = new Set<THREE.Material>();
+    model.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mat = (obj as THREE.Mesh).material;
+      for (const m of Array.isArray(mat) ? mat : [mat]) materials.add(m);
+    });
+    for (const m of materials) m.dispose();
+  }
+  model.removeFromParent();
+}
+
 function replaceGroupChildren(target: THREE.Group, nextChildren: THREE.Object3D[]) {
   while (target.children.length > 0) {
     target.remove(target.children[0]);
@@ -104,6 +127,87 @@ function replaceGroupChildren(target: THREE.Group, nextChildren: THREE.Object3D[
   for (const child of nextChildren) {
     target.add(child);
   }
+}
+
+export function preloadDungeonEnemyAssets(): void {
+  for (const asset of Object.values(ENEMY_MODEL_ASSETS)) void loadGlbTemplate(asset.file);
+}
+
+export async function upgradeDungeonEnemyFromGlb(rig: DungeonEnemyRig, enemy: DungeonEnemySnapshot): Promise<void> {
+  if (enemy.tier === 'boss' || enemy.archetype === 'boss') return;
+  const asset = ENEMY_MODEL_ASSETS[enemy.archetype as EnemyModelId];
+  const tpl = await loadGlbTemplate(asset.file);
+  if (!tpl || rig.disposed) return;
+
+  const model = cloneWithUniqueMaterials(tpl.scene);
+  model.name = `EnemyModel_${enemy.archetype}`;
+  const animator = new EnemyAnimationController(model, tpl.animations, rig.lastSnapshot ?? enemy);
+  animator.mixer.update(0);
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const height = asset.height * (enemy.tier === 'elite' && !['brute', 'warden'].includes(enemy.archetype) ? 1.25 : 1);
+  const scale = height / Math.max(0.1, bounds.max.y - bounds.min.y);
+  model.scale.multiplyScalar(scale);
+  model.position.set(-(bounds.min.x + bounds.max.x) * 0.5 * scale, -bounds.min.y * scale, -(bounds.min.z + bounds.max.z) * 0.5 * scale);
+  const materials = new Set<THREE.MeshStandardMaterial>();
+  model.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        if (mat.name === 'Enemy_Element_Core') {
+          mat.color.setHex(ELEMENTS[enemy.element].colorInt);
+          mat.emissive.copy(mat.color);
+        } else {
+          mat.color.lerp(new THREE.Color(ELEMENTS[enemy.element].colorInt), 0.1);
+        }
+        mat.userData.restEmissive = mat.emissive.clone();
+        mat.userData.restOpacity = mat.opacity;
+        materials.add(mat);
+      }
+    }
+  });
+  // These geometries belong to this procedural placeholder; GLB geometry/textures stay cached.
+  rig.bodyGroup.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    mesh.geometry.dispose();
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.dispose();
+  });
+  replaceGroupChildren(rig.bodyGroup, [model]);
+  rig.bodyGroup.position.y = 0;
+  rig.bodyGroup.rotation.set(0, 0, 0);
+  rig.bodyGroup.scale.setScalar(1);
+  rig.enemyAnimator = animator;
+  rig.hitFlashMaterials = [...materials];
+  rig.hpBarGroup.position.y = height + 0.5;
+  rig.disposeModel = () => {
+    animator.dispose();
+    for (const mat of materials) mat.dispose();
+    model.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) (obj as THREE.SkinnedMesh).skeleton.dispose();
+    });
+    model.removeFromParent();
+  };
+}
+
+export function disposeDungeonEnemyRig(rig: DungeonEnemyRig): void {
+  if (rig.disposed) return;
+  rig.disposed = true;
+  rig.disposeModel?.();
+  rig.bossRig?.animator?.mixer.stopAllAction();
+  if (rig.bossRig) {
+    rig.bossRig.root.userData.bossKey = '';
+  } else {
+    // The imported model has been detached; only owned placeholder/HP/shadow geometry remains.
+    rig.root.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry.dispose();
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.dispose();
+    });
+  }
+  rig.root.removeFromParent();
 }
 
 function createAnimatorHandle(root: THREE.Object3D, clips: THREE.AnimationClip[]): AnimatorHandle | undefined {

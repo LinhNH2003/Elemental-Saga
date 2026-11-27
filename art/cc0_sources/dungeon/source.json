@@ -1,0 +1,13 @@
+{
+  "files": [
+    "pillar_decorated.gltf.glb",
+    "wall_arched.gltf.glb",
+    "rubble_large.gltf.glb",
+    "barrel_large_decorated.gltf.glb",
+    "crates_stacked.gltf.glb",
+    "column.gltf.glb"
+  ],
+  "repository": "https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0",
+  "license": "CC0-1.0",
+  "commit": "b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07"
+}

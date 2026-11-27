@@ -1,0 +1,102 @@
+{
+  "loaded": [
+    {
+      "role": "swarmer",
+      "model": "EnemyModel_swarmer",
+      "skinned": true
+    },
+    {
+      "role": "ranged",
+      "model": "EnemyModel_ranged",
+      "skinned": true
+    },
+    {
+      "role": "brute",
+      "model": "EnemyModel_brute",
+      "skinned": true
+    },
+    {
+      "role": "warden",
+      "model": "EnemyModel_warden",
+      "skinned": true
+    },
+    {
+      "role": "shielder",
+      "model": "EnemyModel_shielder",
+      "skinned": true
+    },
+    {
+      "role": "trapper",
+      "model": "EnemyModel_trapper",
+      "skinned": true
+    },
+    {
+      "role": "bomber",
+      "model": "EnemyModel_bomber",
+      "skinned": true
+    }
+  ],
+  "states": {
+    "swarmer": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    },
+    "ranged": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    },
+    "brute": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    },
+    "warden": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    },
+    "shielder": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    },
+    "trapper": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    },
+    "bomber": {
+      "Idle": true,
+      "Walk": true,
+      "Attack": true,
+      "Hit": true,
+      "Death": true
+    }
+  },
+  "retainedDuringDeath": 7,
+  "retiredAfterDeath": true,
+  "firstRetirementPassed": true,
+  "attackJointAngleRadians": {
+    "swarmer": 1.1028023894463552,
+    "ranged": 0.5953034379687226,
+    "brute": 1.6174367321201628,
+    "warden": 1.617436732120162,
+    "shielder": 1.4124759808309657,
+    "trapper": 1.5408467748201624,
+    "bomber": 1.1561780481617
+  }
+}

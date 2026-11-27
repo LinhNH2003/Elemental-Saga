@@ -1,0 +1,15 @@
+{
+  "commit": "15b62b9bad122f72926c10fb14d622c73819fa54",
+  "license": "CC0-1.0",
+  "repository": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+  "files": [
+    "LICENSE.txt",
+    "addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Minion.glb",
+    "addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Rogue.glb",
+    "addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Warrior.glb",
+    "addons/kaykit_character_pack_skeletons/Assets/gltf/Skeleton_Shield_Large_A.gltf",
+    "addons/kaykit_character_pack_skeletons/Assets/gltf/Skeleton_Crossbow.gltf",
+    "addons/kaykit_character_pack_skeletons/Assets/gltf/Skeleton_Staff.gltf",
+    "addons/kaykit_character_pack_skeletons/Assets/gltf/Skeleton_Blade.gltf"
+  ]
+}

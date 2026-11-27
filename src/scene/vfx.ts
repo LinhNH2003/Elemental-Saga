@@ -4,6 +4,7 @@ import { AnimationQuality, BossTelegraph, CombatVfxEvent, ElementId, HazardZone,
 import { cloneVfxPart, preloadVfxAssets } from './assetLoader';
 import { createMagicCircleTexture } from './materials';
 import { VfxShaderBank } from './vfxShaders';
+import { EnvironmentFieldVisual } from './environmentFieldVisuals';
 
 export type MagicCircleKind = ElementId | 'reaction' | 'tri';
 export type ReactionBurstKind = 'React_Dual' | 'React_Control' | 'React_Break' | 'React_Tri';
@@ -132,6 +133,7 @@ export class SpellVfxSystem {
   private telegraphOuter: THREE.Mesh;
   private telegraphFill: THREE.Mesh;
   private hazardMeshes: Map<string, THREE.Group> = new Map();
+  private environmentalFields = new Map<string, EnvironmentFieldVisual>();
   private totemGeo: THREE.OctahedronGeometry;
   private fieldHaloGeo: THREE.RingGeometry;
 
@@ -674,6 +676,8 @@ export class SpellVfxSystem {
     const activeIds = new Set(hazards.map((h) => h.id));
     for (const [id, group] of this.hazardMeshes.entries()) {
       if (!activeIds.has(id)) {
+        this.environmentalFields.get(id)?.dispose();
+        this.environmentalFields.delete(id);
         this.root.remove(group);
         disposeObjectMaterials(group);
         this.hazardMeshes.delete(id);
@@ -741,10 +745,24 @@ export class SpellVfxSystem {
       }
       group.position.set(hz.x, 0.068, hz.z);
       group.scale.setScalar(hz.radius);
+      let field = this.environmentalFields.get(hz.id);
+      if (field && field.kind !== hz.fieldKind) {
+        field.dispose(); this.environmentalFields.delete(hz.id); field = undefined;
+      }
+      if (hz.fieldKind && !field) {
+        field = new EnvironmentFieldVisual(hz);
+        group.add(field.root);
+        this.environmentalFields.set(hz.id, field);
+        const oldTotem = group.getObjectByName('totem_crystal');
+        if (oldTotem) { oldTotem.removeFromParent(); disposeObjectMaterials(oldTotem); }
+      }
+      field?.update(hz, this.elapsed, this.quality);
       const baseRing = group.getObjectByName('base_ring') as THREE.Mesh | undefined;
       if (baseRing) {
-        baseRing.rotation.y += hz.fieldKind === 'gravity' ? -0.05 : hz.friendly ? 0.018 : 0.028;
+        baseRing.rotation.y = this.elapsed * (hz.fieldKind === 'gravity' ? -0.4 : hz.friendly ? 0.15 : 0.25);
         const baseMat = baseRing.material as THREE.MeshBasicMaterial;
+        baseMat.color.setHex(ELEMENTS[hz.element].colorInt);
+        baseMat.opacity = hz.fieldKind ? 0.25 : hz.friendly ? 0.72 : hz.isPlayerOwned ? 0.62 : 0.74;
         if (hz.mutation?.color) {
           baseMat.color.set(hz.mutation.color);
           baseMat.opacity = 0.85;
@@ -789,6 +807,8 @@ export class SpellVfxSystem {
       disposeObjectMaterials(b.obj);
     }
     this.activeBursts = [];
+    for (const field of this.environmentalFields.values()) field.dispose();
+    this.environmentalFields.clear();
     for (const group of this.hazardMeshes.values()) {
       this.root.remove(group);
       disposeObjectMaterials(group);

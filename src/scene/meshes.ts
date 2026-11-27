@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type { EnemyAnimationController } from './enemyAnimation';
 import { ELEMENTS } from '../content/elements';
+import { getDungeonVisualTheme } from '../content/worldVisualAssets';
 import {
   AreaDef,
   BossArchetype,
@@ -1277,13 +1279,22 @@ export interface DungeonEnemyRig {
   tier: EnemyTier;
   hitFlashTimer: number;
   bossRig?: BossRig;
+  enemyAnimator?: EnemyAnimationController;
+  disposed?: boolean;
+  disposeModel?: () => void;
+  lastSnapshot?: DungeonEnemySnapshot;
+  deathElapsed?: number;
 }
 
 export interface LootDropRig {
   root: THREE.Group;
+  visualRoot: THREE.Group;
   gemMesh: THREE.Mesh;
   beamMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
+  artModel?: THREE.Group;
+  disposed?: boolean;
+  pickupElapsed?: number;
 }
 
 function isInsideAnyDungeonRoom(x: number, z: number, layout: DungeonFloorLayout): boolean {
@@ -1337,7 +1348,7 @@ function createDungeonFlagstoneTexture(
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const base = new THREE.Color(baseHex).lerp(new THREE.Color('#182032'), 0.65);
+    const base = new THREE.Color(baseHex).lerp(new THREE.Color('#182032'), 0.24);
     const mortar = base.clone().multiplyScalar(0.45);
     ctx.fillStyle = `#${mortar.getHexString()}`;
     ctx.fillRect(0, 0, size, size);
@@ -1383,7 +1394,7 @@ function createDungeonFlagstoneTexture(
   const trimGoldMat = createBrushedGoldMaterial();
   const crystalMat = createHeroCrystalMaterial(accentHex, accentHex, 1.55, isSoftwareGl);
   const flagstoneTex = createDungeonFlagstoneTexture(
-    area.groundColorHex,
+    getDungeonVisualTheme(area).floor,
     area.accentColorHex,
     maxAnisotropy,
   );
@@ -1827,6 +1838,8 @@ export function buildDungeonEnemyRig(
  */
 export function buildLootDropRig(drop: WorldLootDrop): LootDropRig {
   const root = new THREE.Group();
+  const visualRoot = new THREE.Group();
+  root.add(visualRoot);
   const colorInt = new THREE.Color(drop.colorHex).getHex();
   const isGear = drop.kind === 'equipment';
 
@@ -1839,9 +1852,9 @@ export function buildLootDropRig(drop: WorldLootDrop): LootDropRig {
   });
   const gemGeo = isGear ? new THREE.OctahedronGeometry(0.36, 0) : new THREE.OctahedronGeometry(0.24, 0);
   const gemMesh = new THREE.Mesh(gemGeo, gemMat);
-  gemMesh.position.y = isGear ? 0.82 : 0.58;
   gemMesh.scale.set(0.85, 1.35, 0.85);
-  root.add(gemMesh);
+  visualRoot.position.y = 0.72;
+  visualRoot.add(gemMesh);
 
   const beamHeight = isGear
     ? drop.rarity === 'mythic' || drop.rarity === 'legendary'
@@ -1853,7 +1866,7 @@ export function buildLootDropRig(drop: WorldLootDrop): LootDropRig {
   const beamMat = new THREE.MeshBasicMaterial({
     color: colorInt,
     transparent: true,
-    opacity: isGear ? 0.42 : 0.24,
+    opacity: isGear ? 0.17 : 0.065,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
@@ -1881,7 +1894,7 @@ export function buildLootDropRig(drop: WorldLootDrop): LootDropRig {
   ringMesh.position.y = 0.04;
   root.add(ringMesh);
 
-  return { root, gemMesh, beamMesh, ringMesh };
+  return { root, visualRoot, gemMesh, beamMesh, ringMesh };
 }
 
 /**
