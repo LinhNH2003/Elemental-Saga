@@ -52,9 +52,20 @@ Người chơi mới bắt đầu hành trình thực thụ từ **Pháp Sư C�
 | 61–80 | Nội dung endgame trung cấp, boss nhiều phase. |
 | 81–100 | Endgame, thử thách build và phần thưởng sưu tầm. |
 
-### 7.4. Talent Tree
+### 7.4. Cây Thiên Phú 5 Tầng Phân Nhánh & Đột Phá Vật Phẩm (ĐÃ TRIỂN KHAI)
 
-Talent Tree cho phép đầu tư điểm vào nhánh chung và nhánh nguyên tố. Talent cần có prerequisite, cost, rank, effect và respec rule. Mỗi nhánh nên tạo hướng build khác nhau, không có đường nâng tối ưu tuyệt đối.
+Hệ thống Thiên Phú được mở rộng thành **10 cây phân nhánh 5 tầng độc lập** (**Cốt Lõi** + **9 Nguyên Tố**), tổng cộng **90 nút thiên phú** với **30 nút Đột Phá & Tối Thượng (`Keystone`)** tác động trực tiếp vào cơ chế chiến đấu:
+
+| Tầng | Tên tầng | Số nút/nhánh | Cấp tối đa | Điều kiện vật phẩm mở khóa | Vai trò thiết kế |
+| --- | --- | --- | --- | --- | --- |
+| Tầng 1 | Khởi Nguồn | 1 nút | `3` | Tinh Thể nguyên tố (hoặc Tinh Hoa với nhánh Cốt Lõi) | Đặt nền tảng chỉ số cho hướng phát triển nguyên tố. |
+| Tầng 2 | Chuyên Sâu | 2 nút | `3` | Tinh Thể nguyên tố | Tách 2 hướng xây dựng sớm (ví dụ: DoT/Sustain vs Burst/Crit). |
+| Tầng 3 | Tinh Thông | 3 nút | `3` | Tinh Thể nguyên tố | Khuếch đại tương tác kỹ năng, giảm hồi chiêu hoặc mở rộng tầm ảnh hưởng. |
+| Tầng 4 | **Đột Phá (Chọn 1/2)** | 2 nút đối lập | `1` | **Lõi Đột Phá nguyên tố** + Tinh Thể | **Phân nhánh loại trừ lẫn nhau (`exclusiveWith`)**: mỗi nhánh chỉ kích hoạt 1 trong 2 Đột Phá cùng lúc, thay đổi rõ rệt lối đánh (ví dụ Hỏa: *Hỏa Ngục Lan Truyền* vs *Mặt Trời Hủy Diệt*). |
+| Tầng 5 | **Tối Thượng (Apex)** | 1 nút | `1` | **Lõi Đột Phá** + **Mảnh Tinh Tú** + mốc điểm nhánh (`minBranchPoints`) | Tuyệt kỹ bị động đỉnh cao khuếch đại toàn bộ lối chơi nguyên tố. |
+
+- **Khai mở vĩnh viễn & Tẩy Điểm Miễn Phí (`resetTalentPoints`):** Khi người chơi nộp vật phẩm (Tinh Thể / Lõi Đột Phá / Mảnh Tinh Tú) để mở một nút thiên phú, ID nút đó được lưu vĩnh viễn trong `player.unlockedTalentNodes`. Nút **Tẩy Điểm Miễn Phí** hoàn trả `100%` điểm thiên phú đã đầu tư để người chơi thoải mái chuyển sang nhánh Đột Phá đối lập hoặc đổi hệ nguyên tố mà **không bao giờ phải nộp lại vật phẩm đã mở**.
+- **Luồng đánh giá & giao diện (`src/sim/talentTree.ts` & `src/sim/talentTreeViewModel.ts`):** Toàn bộ điều kiện tiên quyết (`requires` / `requireAny`), mốc điểm nhánh, loại trừ Tầng 4 và kiểm tra vật phẩm được xử lý tất định trong tầng simulation thuần, hiển thị rõ ràng qua khung 5 tầng trực quan trong `MagicLibraryPanel`.
 
 ### 7.5. Build Presets
 

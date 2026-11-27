@@ -1,14 +1,18 @@
-# ELEMENTAL SAGA — Expanded Requirements v1.3 (Synced with Implementation)
+# ELEMENTAL SAGA — Expanded Requirements v1.4 (Synced with Implementation)
 
 **Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển và đối chiếu với bản triển khai thực tế.**
 
-- Phiên bản: 1.3 — Cập nhật đồng bộ tiến trình khởi đầu Cấp 1, chọn Nguyên Tố Khởi Nguyên & mở khóa dần 5 ô phép theo cấp độ (cùng Mobile Landscape ARPG, Tháp Hầm Ngục, Chỉ số RPG & VFX Né Hoàn Hảo)
-- Ngày cập nhật: 25/11/2026
+- Phiên bản: 1.4 — Cập nhật đồng bộ **Cây Thiên Phú 5 Tầng Phân Nhánh (90 nút / 30 Đột Phá)**, **Hệ thống 45 Phép Thuật đa vai trò (Phụ Trợ / Khống Chế / Diện Rộng / Môi Trường)**, **Vật phẩm Đột Phá & Cổ Thư Phép (Điều Chế Lò Rèn)**, **Khung giao diện Cây Thiên Phú 5 tầng trong `MagicLibraryPanel`** và **Save Schema v4**
+- Ngày cập nhật: 26/11/2026
 - Định dạng: Markdown (`.md`)
 - Ngôn ngữ: Tiếng Việt
 
 ## Các tính năng đã triển khai & đồng bộ tài liệu
 
+- **Cây Thiên Phú 5 Tầng Phân Nhánh & Đột Phá theo Vật Phẩm** ([Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): 10 nhánh độc lập (**Cốt Lõi** + **9 Nguyên Tố**, tổng **90 nút thiên phú** với **30 hiệu ứng Đột Phá / Tối Thượng** thực chiến). Tầng 4 phân nhánh đối lập (chọn 1 trong 2 nhánh chiến lược), yêu cầu thu thập **Tinh Thể**, **Lõi Đột Phá** và **Mảnh Tinh Tú** để khai mở; hỗ trợ **Tẩy Điểm Miễn Phí** mà vẫn bảo toàn vĩnh viễn các đột phá đã nộp vật phẩm (`unlockedTalentNodes`).
+- **Khung Giao Diện Cây Thiên Phú Nguyên Tố (`MagicLibraryPanel` / `TalentTreeView`)** ([Mục 12](13-ui-ux-va-hinh-anh.md)): Khung cửa sổ mở rộng (`xl`) trực quan hóa đủ **5 tầng** kèm thanh mốc tiến trình bên trái, đường nối phụ thuộc SVG tự phát sáng theo đường tổ tiên/con khi di chuột hoặc chọn nút, hiển thị **số lượng vật phẩm đột phá trực tiếp trên từng nút**, nút nhảy nhanh tiên quyết và bảng chi tiết thẻ vật phẩm trực quan.
+- **Mở Rộng 45 Phép Thuật Đa Vai Trò & Học Phép Theo Cổ Thư** ([Mục 5](06-he-thong-nguyen-to-va-phep-thuat.md), [Mục 6](07-he-thong-chien-dau.md)): Bổ sung **18 phép chiến thuật mới** (5 phép/nguyên tố, tổng **45 phép**) phân theo 5 vai trò (**Tấn Công, Phụ Trợ, Khống Chế, Diện Rộng, Môi Trường**) có Buff/Khiên, Khống Chế (`Choáng / Trói Chân / Đẩy Lùi / Hút Gom / Gây Mù`), Vùng Trận Địa 3D duy trì trên sân và dải hiển thị Buff/Vùng sống trên `CombatHud`; học phép chiến thuật yêu cầu **Cổ Thư Phụ Trợ / Khống Chế / Môi Trường** + Tinh Thể.
+- **Kinh Tế Vật Phẩm Đột Phá, Điều Chế Lò Rèn & Save v4** ([Mục 8](09-trang-bi-che-tao-va-kinh-te.md), [Mục 13](14-luu-tru-du-lieu-va-trai-nghiem-offline.md)): 9 **Lõi Đột Phá** & 3 **Cổ Thư Phép** rơi từ Quái Tinh Anh, Boss, Nhiệm Vụ hoặc tự **Điều Chế tại Lò Rèn**, trưng bày đầy đủ tại **Trang Bị → Vật Phẩm**; nâng cấp lưu trữ lên **Save v4** (tự động migrate từ v3).
 - **Tiến trình Khởi Đầu Cấp 1 & Mở Khóa Dần 5 Ô Phép** ([Mục 5](06-he-thong-nguyen-to-va-phep-thuat.md), [Mục 6](07-he-thong-chien-dau.md), [Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): Chọn **Nguyên Tố Khởi Nguyên** (**Hỏa** / **Thủy** / **Lôi**) khi bắt đầu hành trình Cấp 1 với `2/5` ô phép mở sẵn; mở khóa dần **Ô 3 (Cấp 3)**, **Ô 4 (Cấp 6)** và **Ô 5 (Cấp 10)** trực tiếp ngay trong trận, kiểm soát điều kiện `unlockLevel` khi học phép và bổ sung nhiệm vụ mốc Cấp 3 & Cấp 6.
 - **Giao diện Mobile Landscape chuẩn Game ARPG** ([Mục 12](13-ui-ux-va-hinh-anh.md)): Virtual Joystick góc trái, cụm 8 nút kỹ năng hình quạt (`≥ 44px`) góc phải, thanh HUD viền trên 3 vùng không chồng lấn và lớp nhắc xoay ngang (`RotateDeviceOverlay`).
 - **Tháp Hầm Ngục Thám Hiểm & Bảng rơi đồ theo bậc quái** ([Mục 9](10-noi-dung-pve-va-hoat-dong.md)): Bản đồ 3D rộng nhiều phòng/hành lang có Minimap, phân cấp Quái Nhỏ (`22%` gear) / Tinh Anh (`62%` gear) / Trùm Tầng (`100%` gear), nhặt đồ trực tiếp trên sân và mở cổng sang tầng kế tiếp không reset sức mạnh.

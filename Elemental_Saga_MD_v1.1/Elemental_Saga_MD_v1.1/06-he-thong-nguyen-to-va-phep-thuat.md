@@ -14,21 +14,34 @@
 
 Mỗi nguyên tố cần có ít nhất một cơ chế dễ nhận biết trong 10 phút đầu, một phép có vai trò chiến đấu rõ, và ít nhất một reaction thể hiện bản sắc. Các trạng thái không bắt buộc phải dùng đúng tên gợi ý; R&D có thể chuẩn hóa danh mục.
 
-### 5.2. Hệ thống phép – 27 phép
+### 5.2. Hệ thống phép – 45 phép đa vai trò (ĐÃ TRIỂN KHAI)
 
-Mỗi nguyên tố có ba phép theo ba cấp độ/vai trò. Mục tiêu là tạo bộ phép đủ đa dạng để người chơi chọn năm phép mang vào trận. Ba phép không nên chỉ tăng damage tuyến tính; nên phân vai như kỹ năng cơ bản, kỹ năng chiến thuật và kỹ năng mạnh/ultimate hoặc một cấu trúc tương đương.
+Kho phép thuật đã được mở rộng từ 27 phép nền lên **45 phép (5 phép/nguyên tố)**, bao gồm **27 phép tấn công/cốt lõi** và **18 phép chiến thuật mới** (2 phép/nguyên tố) trải đều trên **5 vai trò chiến đấu (`SpellRole`)**:
+
+| Vai trò (`SpellRole`) | Tên tiếng Việt | Cơ chế & Tác động trong trận |
+| --- | --- | --- |
+| `damage` | Tấn Công | Đạn đơn, tia xuyên phá, dồn sát thương chủ lực và kích hoạt Phản Ứng. |
+| `support` | Phụ Trợ | Tự cường hóa (`self`), tạo Khiên năng lượng, Hồi HP/MP, Thanh tẩy debuff, Tăng tốc niệm phép, Phản sát thương (`Thorns`). |
+| `control` | Khống Chế | Gây **Choáng (`stun`)**, **Trói Chân (`root`)**, **Đẩy Lùi (`knockback`)**, **Hút Gom (`pull`)** và **Gây Mù (`blind`)**. |
+| `aoe` | Diện Rộng | Nổ lan diện rộng, bão năng lượng quét nhóm quái hầm ngục. |
+| `environment` | Môi Trường | Triệu hồi **Vùng Trận Địa 3D** hoặc **Lôi Trụ (Totem)** tồn tại nhiều giây trên sân đấu (gây DoT, làm chậm, tăng sát thương địch nhận hoặc hồi phục/tăng chỉ số khi đứng trong vùng). |
+
+- **Điều kiện học phép gắn vật phẩm (`SpellLearnRequirement`):** Ngoài yêu cầu `unlockLevel` và Tinh Hoa, **18 phép chiến thuật** yêu cầu thu thập **Tinh Thể nguyên tố** và đúng loại **Cổ Thư Phép** tương ứng (**Cổ Thư Phụ Trợ**, **Cổ Thư Khống Chế**, **Cổ Thư Môi Trường**) từ Quái Tinh Anh, Boss, Nhiệm Vụ hoặc Điều Chế tại Lò Rèn.
 
 | Trường dữ liệu | Mô tả |
 | --- | --- |
 | id / name / element | Định danh duy nhất, tên hiển thị và nguyên tố. |
 | tier / unlockLevel | Bậc phép (`basic` / `intermediate` / `supreme`) và cấp độ Pháp Sư tối thiểu để học trong Thư Viện Phép (ĐÃ TRIỂN KHAI: chặn học sớm khi chưa đủ cấp độ). |
+| role / secondaryRole | Vai trò chiến thuật chính & phụ (`damage`, `support`, `control`, `aoe`, `environment`) phục vụ lọc Thư Viện Phép và Auto AI. |
+| learnRequirement | Yêu cầu mở khóa phép: `essence`, `materialElement`, `materialCount`, `tomeType` (`support`/`control`/`environment`), `tomeCount`. |
 | manaCost / cooldown / castTime | Chi phí tài nguyên, thời gian hồi và thời gian thi triển. |
 | baseDamage / multipliers | Sát thương cơ bản, hệ số và quy tắc scaling. |
-| targeting / projectile | Loại mục tiêu, số projectile, đường bay, vùng ảnh hưởng. |
+| targeting / projectile | Loại mục tiêu (`single`, `aoe`, `cone`, `chain`, `field`, `self`), số projectile, đường bay, bán kính vùng ảnh hưởng. |
+| buff / field / cc | Cấu hình hiệu ứng Phụ Trợ (`ActivePlayerBuff`), Vùng Môi Trường 3D (`ActiveFieldZone`) và Khống Chế (`stun`, `root`, `knockback`, `pull`, `blind`). |
 | statusApplication | Trạng thái nguyên tố được áp dụng, cường độ và thời lượng. |
-| vfxProfile / audioProfile | Cấu hình hiệu ứng và âm thanh. |
+| vfxProfile / audioProfile | Cấu hình hiệu ứng 3D (gồm vòng sáng buff, vùng trận địa mặt đất, Lôi Trụ nổi) và âm thanh. |
 | masteryTrack | Các mốc mastery và thay đổi gameplay. |
-| aiPriority / tags | Metadata giúp Auto AI đánh giá phép theo chiến thuật. |
+| aiPriority / tags | Metadata giúp Auto AI đánh giá phép theo chiến thuật và ngữ cảnh HP/đám đông/vùng trận địa. |
 
 ### 5.3. Năm ô phép & Cơ chế Mở Khóa Dần Theo Cấp Độ (ĐÃ TRIỂN KHAI)
 

@@ -15,9 +15,12 @@ Manual cho phép người chơi chủ động di chuyển, định vị, né đ�
   - Khử trùng lặp theo từng cú lướt (`perfectDodgeAwardedThisDash`) để mỗi lần né chỉ kích hoạt tối đa 1 lần; né ở vùng an toàn trống sẽ không kích hoạt nhầm.
   - Phần thưởng & phản hồi tức thì: cộng ngay **`+10 Nộ`**, phát âm thanh né chuẩn, xung chấn camera nhẹ (`+0.24`), chữ nổi 3D **`NÉ HOÀN HẢO! +10 NỘ`**, và kích hoạt hiệu ứng VFX trên `CombatHud` (nhấp nháy viền màn hình lục lam + 4 khung góc sáng + rung nhẹ viền màn hình + vòng sáng nhấn mạnh nút **Né** + nhãn **Né Hoàn Hảo** ở đáy giữa màn hình).
 
-### 6.3. Auto Combat
+### 6.3. Auto Combat & Phép Chiến Thuật Đa Vai Trò (ĐÃ TRIỂN KHAI)
 
-Auto là hệ thống lựa chọn hành động theo ngữ cảnh. AI không nên chỉ sử dụng phép theo thứ tự cố định và **chỉ đánh giá, thi triển các phép nằm trong phạm vi ô phép đã mở khóa (`slotIdx < unlockedSpellSlots`)**. Mỗi phép cần metadata để AI ước lượng hiệu quả: damage kỳ vọng, mana cost, cooldown, cast time, trạng thái mục tiêu, khả năng kích reaction, độ nguy hiểm và mục tiêu ưu tiên.
+Auto là hệ thống lựa chọn hành động theo ngữ cảnh. AI không chỉ dùng phép theo thứ tự cố định mà **chỉ đánh giá các phép trong phạm vi ô phép đã mở khóa (`slotIdx < unlockedSpellSlots`)** và nhận diện thông minh 5 vai trò phép (**Tấn Công, Phụ Trợ, Khống Chế, Diện Rộng, Môi Trường**):
+- Tự kích hoạt phép **Phụ Trợ** (Khiên/Hồi HP/Buff) khi HP thấp hoặc sắp nhận đòn Boss Telegraph và tránh lặp lại buff đang còn hiệu lực.
+- Triển khai phép **Môi Trường** (Vùng Trận Địa / Lôi Trụ) khi trên sân chưa có vùng cùng loại, tối ưu hiệu quả theo thời gian.
+- Ưu tiên phép **Khống Chế** và **Diện Rộng** khi nhiều quái hầm ngục áp sát hoặc Boss vào cửa sổ phá giáp.
 
 | Chiến thuật Auto | Hành vi mong đợi |
 | --- | --- |
@@ -28,6 +31,15 @@ Auto là hệ thống lựa chọn hành động theo ngữ cảnh. AI không n�
 | Boss Break | Ưu tiên hành động làm giảm posture/guard, phá cơ chế hoặc ngắt kỹ năng đặc biệt. |
 
 Auto cần có fallback khi không có phép khả dụng: đánh thường, hồi mana hoặc chờ cooldown. Cần tránh vòng lặp AI không hành động, dùng phép khi mục tiêu bất tử hoặc tiêu thụ mana dẫn đến không thể phòng thủ.
+
+### 6.3b. Buffs, Vùng Môi Trường 3D, Khống Chế & 30 Đột Phá Thiên Phú Trong Chiến Đấu (ĐÃ TRIỂN KHAI)
+
+`CombatSimulation` thực thi đồng bộ theo thời gian thực toàn bộ cơ chế chiến thuật mới và truyền sang `GameViewport` (3D VFX) cùng `CombatHud`:
+
+- **Hiệu ứng Phụ Trợ (`ActivePlayerBuff`):** Hỗ trợ cộng dồn có kiểm soát các trạng thái Khiên hấp thụ, Tăng Pháp Lực, Tăng Tỷ lệ Chí Mạng, Tăng Tốc Niệm Phép, Phản Sát Thương (`Thorns`), Giảm Sát Thương nhận vào, Hồi MP/HP liên tục và Thanh Tẩy debuff.
+- **Vùng Trận Địa Môi Trường 3D (`ActiveFieldZone`):** Tạo vùng duy trì thực trên mặt sân 3D (9 loại tương ứng 9 nguyên tố như *Vùng Dung Nham Nứt Vỡ*, *Suối Nguồn Thanh Lưu*, *Băng Vực Đóng Cứng*, *Lôi Trụ Dẫn Sét*, *Bão Mắt Gió*, *Địa Chấn Kiến Tạo*, *Rừng Gai Sinh Trưởng*, *Thánh Vực Hào Quang*, *Hố Đen Hư Vô*), tự tick sát thương/áp ấn/làm chậm địch hoặc hồi máu/tăng chỉ số cho người chơi đứng trong vùng.
+- **Khống Chế (`CC`):** Áp dụng trực tiếp lên quái hầm ngục & Boss (có giới hạn kháng/giảm thời lượng trên Boss) gồm **Choáng (`stun`)**, **Trói Chân (`root`)**, **Đẩy Lùi (`knockback`)**, **Hút Gom (`pull`)** và **Gây Mù (`blind`)**.
+- **30 Đột Phá & Tối Thượng Thiên Phú (`Keystones`):** Thực thi thực chiến từ Cây Thiên Phú 5 tầng (ví dụ: *Hỏa Ngục Lan Truyền* tích 5 tầng Thiêu Đốt phát nổ lan diện rộng, *Bất Tử Thánh Thuẫn* kích hoạt Khiên cứu mạng khi HP xuống thấp, chuỗi sét nảy mục tiêu, giảm hồi chiêu khi kích hoạt Phản Ứng, mở rộng bán kính vùng môi trường...).
 
 ### 6.4. Hybrid Mode
 

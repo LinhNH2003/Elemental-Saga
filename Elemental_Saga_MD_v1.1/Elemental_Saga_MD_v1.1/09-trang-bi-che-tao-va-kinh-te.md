@@ -32,16 +32,28 @@ Rarity upgrade cho phép chuyển item lên bậc hiếm cao hơn bằng nguyên
 
 Gear set tạo mục tiêu sưu tầm và khuyến khích build chuyên biệt. Đề xuất có bonus 2 món và 4 món. Các hướng set gồm Elemental, Reaction, Crit, Mana và Hybrid. Relic nên có hiệu ứng đặc thù hơn affix thông thường, ví dụ thay đổi điều kiện reaction hoặc cơ chế hồi mana.
 
-### 8.7. Economy
+### 8.7. Economy & Vật Phẩm Đột Phá / Cổ Thư Phép (ĐÃ TRIỂN KHAI)
 
-| Tài nguyên | Vai trò dự kiến | Nguồn tiêu biểu |
+| Tài nguyên | Vai trò | Nguồn thu thập chính |
 | --- | --- | --- |
-| Essence | Currency phổ thông cho nâng cấp/reroll/chế tạo | Boss, dungeon, dismantle, idle. |
-| Holy Light Dust | Tài nguyên đặc biệt cho nâng cấp/hoạt động cấp cao | Quest, boss đặc biệt, vùng Quang hoặc sự kiện. |
-| Elemental Materials | Vật liệu riêng của 9 nguyên tố | Quái, boss, dungeon và expedition theo vùng. |
+| Tinh Hoa (`Essence`) | Tiền tệ phổ thông cho cường hóa, tẩy luyện, học phép, điều chế & mở Rương Cổ Ngữ (`60 TH`) | Quái, Boss, Tháp Hầm Ngục, tháo dỡ đồ, treo máy. |
+| Bụi Thánh (`Holy Light Dust`) | Nguyên liệu tẩy luyện, chế tạo có mục tiêu và Điều Chế Lõi Đột Phá / Cổ Thư | Nhiệm vụ, Tinh Anh, Boss, tháo dỡ đồ hiếm. |
+| Mảnh Tinh Tú (`Astral Shards`) | Thăng phẩm trang bị và khai mở Thiên Phú **Tầng 5 Tối Thượng** | Boss, mốc Nhiệm Vụ, Tháp Hầm Ngục tầng cao. |
+| 9 Tinh Thể Nguyên Tố (`materials`) | Khắc ấn trang bị, học phép chiến thuật, mở Thiên Phú Tầng 1–4 và làm nguyên liệu Điều Chế | Quái/Tinh Anh/Boss theo nguyên tố, Expedition & tháo dỡ. |
+| **9 Lõi Đột Phá Nguyên Tố (`breakthroughCores`)** | **Vật phẩm bắt buộc để khai mở Thiên Phú Tầng 4 (Đột Phá) & Tầng 5 (Tối Thượng)** cho từng nguyên tố (`Lõi Đột Phá Hỏa .. Ám`) | Rơi từ Quái Tinh Anh, Boss Tầng/Đấu Trường, thưởng Nhiệm Vụ hoặc **Điều Chế tại Lò Rèn**. |
+| **3 Cổ Thư Phép Chiến Thuật (`spellTomes`)** | **Vật phẩm bắt buộc để học 18 phép chiến thuật** gồm **Cổ Thư Phụ Trợ**, **Cổ Thư Khống Chế**, **Cổ Thư Môi Trường** | Rơi từ Quái Tinh Anh, Boss, Nhiệm Vụ hoặc **Điều Chế tại Lò Rèn**. |
 
-R&D cần lập economy sink/source chart để tránh lạm phát hoặc thiếu hụt tài nguyên. Mỗi hệ thống tiêu hao phải có nguồn kiếm phù hợp. Rương 60 Essence là chi phí tham khảo, cần cân bằng theo tốc độ kiếm và giá trị loot.
+- Toàn bộ 3 Cổ Thư Phép và 9 Lõi Đột Phá được trưng bày trực quan theo từng hệ trong mục **Trang Bị → Vật Phẩm** (`InventoryRelicPanel`) kèm số lượng sở hữu thực tế và gợi ý nguồn săn.
 
-### 8.8. Loot và định hướng RNG
+### 8.8. Điều Chế Lõi Đột Phá & Cổ Thư Tại Lò Rèn (ĐÃ TRIỂN KHAI)
 
-CHỜ XÁC NHẬN. Đề xuất Hybrid Crafting: loot ngẫu nhiên tạo bất ngờ; chế tạo có mục tiêu bảo đảm người chơi tiến gần món đồ cần. Cần xác định pity, duplicate protection, target farming và cách xử lý item không dùng.
+Ngoài săn rơi từ Quái Tinh Anh/Boss và Nhiệm Vụ, người chơi có thể chủ động **Điều Chế** vật phẩm mở khóa trong `ForgePanel` (`synthesizeBreakthroughCore` / `synthesizeSpellTome`) để chống xui RNG:
+
+| Vật phẩm điều chế | Công thức (`SYNTH_CORE_RECIPE` / `SYNTH_TOME_RECIPE`) |
+| --- | --- |
+| **1 Lõi Đột Phá Nguyên Tố** (chọn 1 trong 9 hệ) | `220 Tinh Hoa` + `2 Bụi Thánh` + `6 Tinh Thể` cùng nguyên tố |
+| **1 Cổ Thư Phép** (`Phụ Trợ` / `Khống Chế` / `Môi Trường`) | `260 Tinh Hoa` + `3 Bụi Thánh` + `4 Tinh Thể` (từ nguyên tố tương ứng) |
+
+### 8.9. Loot và định hướng RNG
+
+Áp dụng mô hình **Hybrid Crafting**: loot ngẫu nhiên từ Tháp Hầm Ngục/Boss tạo bất ngờ, kết hợp Chế Tạo Có Mục Tiêu (chọn Slot + Bộ trang bị) và Điều Chế Lõi Đột Phá / Cổ Thư bảo đảm người chơi luôn có lộ trình rõ ràng để hoàn thiện build mong muốn.

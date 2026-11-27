@@ -2,10 +2,12 @@ Bảng dưới là quy mô nội dung hướng tới khi game đạt trạng th�
 
 | Hạng mục | Quy mô mục tiêu | Phân rã/ghi chú |
 | --- | --- | --- |
-| Nguyên tố | 9 | Mỗi nguyên tố có vai trò và status riêng. |
-| Phép | 27 | 3 phép/nguyên tố. |
-| Aspect | 27 | 3 aspect/nguyên tố. |
-| Reaction | 53 | 45 binary/same-element + 8 triple theo ý tưởng gốc. |
+| Nguyên tố | 9 | Mỗi nguyên tố có vai trò và status riêng (ĐÃ TRIỂN KHAI). |
+| Phép | **45** | **5 phép/nguyên tố** (27 phép cốt lõi + 18 phép chiến thuật: Phụ Trợ, Khống Chế, Diện Rộng, Môi Trường — ĐÃ TRIỂN KHAI). |
+| Cây Thiên Phú | **90 nút / 10 nhánh** | 10 cây 5 tầng (Cốt Lõi + 9 Nguyên Tố), **30 Đột Phá & Tối Thượng** (chọn 1 trong 2 nhánh Tầng 4 — ĐÃ TRIỂN KHAI). |
+| Vật phẩm Mở Khóa | **9 Lõi + 3 Cổ Thư** | 9 Lõi Đột Phá Nguyên Tố & 3 Cổ Thư Phép (Phụ Trợ, Khống Chế, Môi Trường), săn Boss/Tinh Anh hoặc Điều Chế Lò Rèn (ĐÃ TRIỂN KHAI). |
+| Aspect | 27 | 3 aspect/nguyên tố (ĐÃ TRIỂN KHAI). |
+| Reaction | 53 | 45 binary/same-element + 8 triple theo ý tưởng gốc (ĐÃ TRIỂN KHAI). |
 | Vùng | 9 vùng nguyên tố + 1 khởi đầu + 1 endgame | Cần phân biệt vùng, map và biome. |
 | Main Boss | 18–24 | Nhiều phase/pattern. |
 | Sub-boss | 15–20 | Có thể xuất hiện trong dungeon/elite route. |
