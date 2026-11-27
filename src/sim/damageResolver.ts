@@ -125,7 +125,8 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
   const defMitigation = 100 / (100 + effectiveDef);
   const baseRes = targetResistances[spellElement] ?? 0;
   const wardAdd = wardResistant ? 0.45 : 0;
-  const res = Math.max(-0.5, Math.min(0.75, baseRes + wardAdd));
+  const pen = stats.elementPenetration?.[spellElement] ?? 0;
+  const res = Math.max(-0.5, Math.min(0.75, baseRes + wardAdd - pen));
   const resMitigation = 1 - res;
 
   const finalDamage = Math.max(1, Math.round(rawDamage * defMitigation * resMitigation));

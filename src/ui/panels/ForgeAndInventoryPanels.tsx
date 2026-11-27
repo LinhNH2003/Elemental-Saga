@@ -2,15 +2,40 @@ import React, { useState } from 'react';
 import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
 import { EQUIPMENT_SETS, RARITY_META, RELICS, SLOT_LABELS } from '../../content/equipment';
 import {
+  ALL_RUNE_IDS,
+  ALL_TEMPER_RECIPE_IDS,
+  DEFAULT_AUTO_SALVAGE_CONFIG,
+  DEFAULT_LOOT_PITY_STATE,
+  LEGENDARY_PITY_THRESHOLD,
+  MAX_TEMPER_CHARGES,
+  MYTHIC_PITY_THRESHOLD,
+  RUNE_CRAFT_CRYSTALS,
+  RUNE_CRAFT_ESSENCE,
+  RUNES,
+  TACTICAL_RUNE_DUST_COST,
+  TACTICAL_RUNE_ESSENCE_COST,
+  TEMPER_DUST_COST,
+  TEMPER_ESSENCE_COST,
+  TEMPER_RECIPES,
+  TRANSMUTE_CRYSTAL_IN,
+  TRANSMUTE_CRYSTAL_OUT,
+  TRANSMUTE_ESSENCE_COST,
+  UNIQUE_POWERS,
+  findActiveRuneWord,
+} from '../../content/itemization';
+import {
   AnimationQuality,
   AttributeKey,
   AutoBattleStrategy,
+  AutoSalvageConfig,
   ComputedPlayerStats,
   ElementId,
   EquipmentSetId,
   EquipmentSlot,
+  RuneId,
   SaveGame,
   SpellTomeType,
+  TemperRecipeId,
 } from '../../core/types';
 import {
   ATTRIBUTE_META,
@@ -29,10 +54,14 @@ import {
   ARCANE_CHEST_COST,
   MAX_ENHANCE_LEVEL,
   MAX_INVENTORY_CAPACITY,
+  canAddSocketWithHammer,
+  canRestoreTemperCharges,
+  canTemperEquipment,
   getDismantleYield,
   getEnhanceCost,
   getNextRarity,
   getReforgeCost,
+  getRemainingTemperCharges,
 } from '../../sim/crafting';
 import {
   BREAKTHROUGH_CORE_META,
@@ -64,6 +93,13 @@ interface ForgePanelProps {
   onTransferEnhance: (sourceUid: string, targetUid: string) => void;
   onDismantleItem: (uid: string) => void;
   onOpenArcaneChest: () => void;
+  onSocketRune: (uid: string, slotIndex: number, runeId: RuneId) => void;
+  onUnsocketRune: (uid: string, slotIndex: number) => void;
+  onPunchSocket: (uid: string) => void;
+  onTemperItem: (uid: string, recipeId: TemperRecipeId) => void;
+  onRestoreTemper: (uid: string) => void;
+  onTransmuteMaterials: (sourceEl: ElementId, targetEl: ElementId) => void;
+  onCraftRune: (runeId: RuneId) => void;
   onClose: () => void;
 }
 
@@ -80,9 +116,20 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
   onTransferEnhance,
   onDismantleItem,
   onOpenArcaneChest,
+  onSocketRune,
+  onUnsocketRune,
+  onPunchSocket,
+  onTemperItem,
+  onRestoreTemper,
+  onTransmuteMaterials,
+  onCraftRune,
   onClose,
 }) => {
-  const [selectedUid, setSelectedUid] = useState(save.inventory.items[0]?.uid ?? '');
+  const [selectedUid, setSelectedUid] = useState(
+    save.inventory.items.find((i) => RARITY_META[i.rarity].order >= 2)?.uid ??
+      save.inventory.items[0]?.uid ??
+      '',
+  );
   const [engraveEl, setEngraveEl] = useState<ElementId>('fire');
   const [craftSlot, setCraftSlot] = useState<EquipmentSlot>('staff');
   const [craftSet, setCraftSet] = useState<EquipmentSetId>('reaction');
@@ -90,9 +137,24 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
   const [synthTomeType, setSynthTomeType] = useState<SpellTomeType>('support');
   const [synthTomeCrystalEl, setSynthTomeCrystalEl] = useState<ElementId>(save.player.starterElement ?? 'fire');
   const [transferSourceUid, setTransferSourceUid] = useState('');
+  const [selectedTemperRecipe, setSelectedTemperRecipe] = useState<TemperRecipeId>('burn');
+  const [socketPickRune, setSocketPickRune] = useState<RuneId>('rune_fire');
+  const [transmuteFrom, setTransmuteFrom] = useState<ElementId>('fire');
+  const [transmuteTo, setTransmuteTo] = useState<ElementId>('water');
+  const [craftRuneId, setCraftRuneId] = useState<RuneId>('rune_fire');
 
   const playerCores = getPlayerBreakthroughCores(save);
   const playerTomes = getPlayerSpellTomes(save);
+  const ownedRunes = save.inventory.runes ?? {};
+  const availableRuneIds = ALL_RUNE_IDS.filter((rid) => (ownedRunes[rid] ?? 0) > 0);
+  const effectivePickRune: RuneId =
+    (ownedRunes[socketPickRune] ?? 0) > 0
+      ? socketPickRune
+      : (availableRuneIds[0] ?? 'rune_fire');
+  const pity = save.progression.pityCounters ?? DEFAULT_LOOT_PITY_STATE;
+  const runeHammers = save.inventory.runeHammers ?? 0;
+  const restoreStones = save.inventory.restoreStones ?? 0;
+
   const canSynthCore =
     save.player.essence >= SYNTH_CORE_RECIPE.essence &&
     save.player.holyDust >= SYNTH_CORE_RECIPE.holyDust &&
@@ -101,6 +163,16 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
     save.player.essence >= SYNTH_TOME_RECIPE.essence &&
     save.player.holyDust >= SYNTH_TOME_RECIPE.holyDust &&
     (save.inventory.materials[synthTomeCrystalEl] ?? 0) >= SYNTH_TOME_RECIPE.materialCount;
+  const canTransmute =
+    transmuteFrom !== transmuteTo &&
+    (save.inventory.materials[transmuteFrom] ?? 0) >= TRANSMUTE_CRYSTAL_IN &&
+    save.player.essence >= TRANSMUTE_ESSENCE_COST;
+  const craftRuneDef = RUNES[craftRuneId];
+  const canCraftSelectedRune = craftRuneDef.element
+    ? (save.inventory.materials[craftRuneDef.element] ?? 0) >= RUNE_CRAFT_CRYSTALS &&
+      save.player.essence >= RUNE_CRAFT_ESSENCE
+    : save.player.holyDust >= TACTICAL_RUNE_DUST_COST &&
+      save.player.essence >= TACTICAL_RUNE_ESSENCE_COST;
 
   const item = save.inventory.items.find((i) => i.uid === selectedUid) ?? save.inventory.items[0];
   const isItemEquipped = item ? Object.values(save.inventory.equipped).includes(item.uid) : false;
@@ -113,6 +185,10 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
   const transferCandidates = save.inventory.items.filter(
     (i) => i.uid !== item?.uid && i.enhanceLevel > 0,
   );
+  const itemSockets = item?.sockets ?? [];
+  const activeRuneWord = item ? findActiveRuneWord(item.sockets) : null;
+  const temperRemaining = item ? getRemainingTemperCharges(item) : 0;
+  const isEpicPlus = item ? RARITY_META[item.rarity].order >= 2 : false;
 
   return (
     <div className={PANEL_OVERLAY_CLASS}>
@@ -184,29 +260,39 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
               })}
             </div>
 
-            {/* Arcane Chest (60 Essence — GDD §8.7) */}
-            <div className="bg-[#171d33] border border-[#a855f7]/55 rounded-xl p-2.5 flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <ArcaneChestArt size="sm" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#d8b4fe] truncate">Rương Cổ Ngữ</div>
-                  <div className="text-[10px] text-[#9cb0cf] truncate tabular-nums">
-                    1 trang bị ngẫu nhiên Lv.{save.player.level}
+            {/* Arcane Chest (60 Essence — GDD §8.7 + Deterministic Pity Doc 02 §2.3) */}
+            <div className="bg-[#171d33] border border-[#a855f7]/55 rounded-xl p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ArcaneChestArt size="sm" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#d8b4fe] truncate">Rương Cổ Ngữ</div>
+                    <div className="text-[10px] text-[#9cb0cf] truncate tabular-nums">
+                      1 trang bị ngẫu nhiên Lv.{save.player.level}
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  disabled={bagFull}
+                  onClick={onOpenArcaneChest}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
+                    !bagFull && save.player.essence >= ARCANE_CHEST_COST
+                      ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                      : 'bg-[#1a2236] text-[#6f82a3]'
+                  }`}
+                >
+                  {bagFull ? 'Túi Đầy' : `Mở (${ARCANE_CHEST_COST} TH)`}
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={bagFull}
-                onClick={onOpenArcaneChest}
-                className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
-                  !bagFull && save.player.essence >= ARCANE_CHEST_COST
-                    ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
-                    : 'bg-[#1a2236] text-[#6f82a3]'
-                }`}
-              >
-                {bagFull ? 'Túi Đầy' : `Mở (${ARCANE_CHEST_COST} TH)`}
-              </button>
+              <div className="flex items-center justify-between text-[10px] tabular-nums bg-[#0d1224] border border-[#2a3359] rounded px-2 py-1 text-[#cbd8ed]">
+                <span className="text-[#fde047] font-semibold">
+                  Bảo Hiểm Huyền Thoại: {pity.legendaryMisses}/{LEGENDARY_PITY_THRESHOLD}
+                </span>
+                <span className="text-[#f472b6] font-semibold">
+                  Thần Thoại: {pity.mythicMisses}/{MYTHIC_PITY_THRESHOLD}
+                </span>
+              </div>
             </div>
 
             {/* Targeted Craft Box */}
@@ -264,6 +350,98 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
               >
                 {bagFull ? 'Túi Đã Đầy (40/40)' : `Rèn Trang Bị Cấp ${save.player.level}`}
               </button>
+            </div>
+
+            {/* Doc 02 §2.4 Economy Sink: Element Transmutation & Rune Crafting */}
+            <div className="bg-[#121a2e] border border-[#e6b85c]/45 rounded-xl p-3 space-y-2.5">
+              <div>
+                <div className="text-xs font-bold text-[#fde047]">
+                  Chuyển Hóa Tinh Thể & Ghép Cổ Ngữ
+                </div>
+                <div className="text-[10px] text-[#9cb0cf]">
+                  Đổi Tinh Thể dư ({TRANSMUTE_CRYSTAL_IN}→{TRANSMUTE_CRYSTAL_OUT}) & chế tạo Cổ Ngữ chiến thuật
+                </div>
+              </div>
+
+              <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] tabular-nums">
+                  <span className="font-bold text-[#67e8f9]">Chuyển Hóa ({TRANSMUTE_CRYSTAL_IN}→{TRANSMUTE_CRYSTAL_OUT})</span>
+                  <span className="text-[#9cb0cf]">{TRANSMUTE_ESSENCE_COST} TH</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    aria-label="Chọn tinh thể nguồn chuyển hóa"
+                    value={transmuteFrom}
+                    onChange={(e) => setTransmuteFrom(e.target.value as ElementId)}
+                    className="bg-[#121b30] border border-[#324166] rounded px-2 py-1 text-[11px] text-[#f4efe4]"
+                  >
+                    {ELEMENT_LIST.map((el) => (
+                      <option key={el.id} value={el.id}>
+                        Từ {el.name} ({save.inventory.materials[el.id] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Chọn tinh thể đích chuyển hóa"
+                    value={transmuteTo}
+                    onChange={(e) => setTransmuteTo(e.target.value as ElementId)}
+                    className="bg-[#121b30] border border-[#324166] rounded px-2 py-1 text-[11px] text-[#f4efe4]"
+                  >
+                    {ELEMENT_LIST.map((el) => (
+                      <option key={el.id} value={el.id}>
+                        Sang {el.name} ({save.inventory.materials[el.id] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onTransmuteMaterials(transmuteFrom, transmuteTo)}
+                  className={`w-full min-h-[34px] py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                    canTransmute
+                      ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                      : 'bg-[#1a2236] text-[#8fa4c4]'
+                  }`}
+                >
+                  Đổi {TRANSMUTE_CRYSTAL_IN} {ELEMENTS[transmuteFrom].name} → {TRANSMUTE_CRYSTAL_OUT} {ELEMENTS[transmuteTo].name}
+                </button>
+              </div>
+
+              <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] tabular-nums">
+                  <span className="font-bold text-[#c084fc]">Ghép Cổ Ngữ (Có: ×{ownedRunes[craftRuneId] ?? 0})</span>
+                  <span className="text-[#9cb0cf]">
+                    {craftRuneDef.element
+                      ? `${RUNE_CRAFT_CRYSTALS} ${ELEMENTS[craftRuneDef.element].name} · ${RUNE_CRAFT_ESSENCE} TH`
+                      : `${TACTICAL_RUNE_DUST_COST} Bụi · ${TACTICAL_RUNE_ESSENCE_COST} TH`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="Chọn Cổ Ngữ muốn ghép"
+                    value={craftRuneId}
+                    onChange={(e) => setCraftRuneId(e.target.value as RuneId)}
+                    className="flex-1 min-w-0 bg-[#121b30] border border-[#324166] rounded px-2 py-1 text-[11px] text-[#f4efe4]"
+                  >
+                    {ALL_RUNE_IDS.map((rid) => (
+                      <option key={rid} value={rid}>
+                        {RUNES[rid].nameVi} (×{ownedRunes[rid] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onCraftRune(craftRuneId)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
+                      canCraftSelectedRune
+                        ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                        : 'bg-[#1a2236] text-[#8fa4c4]'
+                    }`}
+                  >
+                    Ghép
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Breakthrough Core & Spell Tome Synthesis Box */}
@@ -401,19 +579,47 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                 </div>
               </div>
 
-              {/* Affixes with Lock toggle */}
+              {/* Build-Defining Unique Power Callout (Mythic Items — Doc 02 §2.1) */}
+              {item.uniquePowerId && UNIQUE_POWERS[item.uniquePowerId] && (
+                <div
+                  className="rounded-lg px-3 py-2 border bg-[#1a132c]"
+                  style={{ borderColor: `${UNIQUE_POWERS[item.uniquePowerId].colorHex}88` }}
+                >
+                  <div
+                    className="text-[11px] font-extrabold uppercase tracking-wide"
+                    style={{ color: UNIQUE_POWERS[item.uniquePowerId].colorHex }}
+                  >
+                    ★ Nội Tại Độc Bản: {UNIQUE_POWERS[item.uniquePowerId].nameVi}
+                  </div>
+                  <div className="text-[11px] text-[#e2ebf8] mt-0.5 leading-snug">
+                    {UNIQUE_POWERS[item.uniquePowerId].descriptionVi}
+                  </div>
+                </div>
+              )}
+
+              {/* Affixes with Lock toggle & +5/+10/+15 Milestone Indicators */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-bold text-[#9cb0cf]">
-                  Thuộc Tính (Nhấn Khóa để giữ dòng khi Tẩy Luyện):
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#9cb0cf]">
+                  <span>Thuộc Tính (Khóa để giữ khi Tẩy Luyện):</span>
+                  <span className="text-[10px] text-[#fde047] font-semibold">
+                    Mốc +5/+10/+15: +25% 1 dòng
+                  </span>
                 </div>
                 {item.affixes.map((af) => (
                   <div
                     key={af.id}
                     className="flex items-center justify-between bg-[#0f1628] border border-[#25314f] rounded px-3 py-1.5 text-xs"
                   >
-                    <span className="text-[#e2ebf8] tabular-nums">
-                      +{af.value}
-                      {af.isPercent ? '%' : ''} {af.label}
+                    <span className="text-[#e2ebf8] tabular-nums flex items-center gap-1.5">
+                      <span>
+                        +{af.value}
+                        {af.isPercent ? '%' : ''} {af.label}
+                      </span>
+                      {(af.milestoneBoosts ?? 0) > 0 && (
+                        <span className="text-[10px] font-extrabold text-[#fde047]">
+                          ★×{af.milestoneBoosts}
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -428,6 +634,17 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                     </button>
                   </div>
                 ))}
+                {item.temperAffix && (
+                  <div className="flex items-center justify-between bg-[#121f2e] border border-[#38bdf8]/55 rounded px-3 py-1.5 text-xs">
+                    <span className="text-[#67e8f9] font-bold tabular-nums">
+                      ✦ +{item.temperAffix.value}
+                      {item.temperAffix.isPercent ? '%' : ''} {item.temperAffix.label}
+                    </span>
+                    <span className="text-[10px] font-bold text-[#9cb0cf]">
+                      {TEMPER_RECIPES[item.temperAffix.recipeId]?.nameVi}
+                    </span>
+                  </div>
+                )}
                 {item.engraving && (
                   <div className="flex items-center gap-1.5 text-xs text-[#4ade80] font-semibold">
                     <ElementMaterialTile element={item.engraving.element} size="xs" />
@@ -502,6 +719,202 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                   {nextRarity ? `Thăng ${RARITY_META[nextRarity].label}` : 'Phẩm Tối Đa'}
                   {nextRarity && <div className="text-[11px] font-semibold opacity-85">600 TH · 1 Mảnh</div>}
                 </ConfirmButton>
+              </div>
+
+              {/* Doc 02 §2.2A: Rune Sockets & 2-Rune Words (Free Insert/Swap/Remove) */}
+              <div className="space-y-2 pt-2 border-t border-[#263250]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-extrabold text-[#c084fc] uppercase tracking-wide">
+                    Khảm Cổ Ngữ ({itemSockets.length}/2 Lỗ) · Tháo Lắp Miễn Phí
+                  </div>
+                  {canAddSocketWithHammer(item) && (
+                    <button
+                      type="button"
+                      onClick={() => onPunchSocket(item.uid)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-extrabold cursor-pointer ${
+                        runeHammers > 0
+                          ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#101522]'
+                          : 'bg-[#1a2236] text-[#8fa4c4]'
+                      }`}
+                    >
+                      Đục Lỗ (+1) · Búa ({runeHammers})
+                    </button>
+                  )}
+                </div>
+
+                {activeRuneWord && (
+                  <div
+                    className="rounded-lg px-3 py-1.5 border bg-[#1d1934] text-xs"
+                    style={{ borderColor: `${activeRuneWord.colorHex}88` }}
+                  >
+                    <span className="font-extrabold" style={{ color: activeRuneWord.colorHex }}>
+                      ✦ Từ Ngữ Cổ Ngữ [{activeRuneWord.nameVi}]:
+                    </span>{' '}
+                    <span className="text-[#f4efe4]">{activeRuneWord.descriptionVi}</span>
+                  </div>
+                )}
+
+                {itemSockets.length === 0 ? (
+                  <div className="text-[11px] text-[#8fa4c4] bg-[#0d1424] rounded px-2.5 py-1.5 border border-[#243252]">
+                    Trang bị Sử Thi (1 lỗ) hoặc Huyền Thoại / Thần Thoại (2 lỗ) mới có lỗ Khảm Cổ Ngữ. Hãy Thăng Phẩm hoặc chọn món Sử Thi+.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {availableRuneIds.length > 0 && (
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="forge-rune-picker" className="text-[11px] text-[#9cb0cf] shrink-0">
+                          Cổ Ngữ muốn khảm:
+                        </label>
+                        <select
+                          id="forge-rune-picker"
+                          aria-label="Chọn Cổ Ngữ để khảm"
+                          value={effectivePickRune}
+                          onChange={(e) => setSocketPickRune(e.target.value as RuneId)}
+                          className="flex-1 min-w-0 bg-[#0c1120] border border-[#324166] rounded px-2 py-1 text-xs text-[#f4efe4]"
+                        >
+                          {availableRuneIds.map((rid) => (
+                            <option key={rid} value={rid}>
+                              {RUNES[rid].nameVi} (×{ownedRunes[rid]}) — {RUNES[rid].descriptionVi}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {itemSockets.map((sockRuneId, idx) => {
+                        const rDef = sockRuneId ? RUNES[sockRuneId] : null;
+                        return (
+                          <div
+                            key={idx}
+                            className="bg-[#0d1424] border border-[#2c3b5e] rounded-lg p-2 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[10px] text-[#8fa4c4] font-semibold">
+                                Lỗ Cổ Ngữ #{idx + 1}
+                              </div>
+                              {rDef ? (
+                                <>
+                                  <div
+                                    className="text-xs font-extrabold truncate"
+                                    style={{ color: rDef.colorHex }}
+                                  >
+                                    {rDef.nameVi}
+                                  </div>
+                                  <div className="text-[10px] text-[#cbd8ed] truncate">
+                                    {rDef.descriptionVi}
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="text-xs text-[#64748b] italic">Lỗ trống</div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {rDef ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onUnsocketRune(item.uid, idx)}
+                                  className="px-2.5 py-1.5 rounded bg-[#243252] hover:bg-[#324670] text-[11px] font-bold text-[#fde047] cursor-pointer"
+                                >
+                                  Tháo
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={availableRuneIds.length === 0}
+                                  onClick={() => onSocketRune(item.uid, idx, effectivePickRune)}
+                                  className={`px-2.5 py-1.5 rounded text-[11px] font-extrabold cursor-pointer ${
+                                    availableRuneIds.length > 0
+                                      ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                                      : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                                  }`}
+                                >
+                                  Khảm
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Doc 02 §2.2B: Deterministic Tempering (5 Manuals, Max 5 Charges + 1x Restore Stone) */}
+              <div className="space-y-2 pt-2 border-t border-[#263250]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-extrabold text-[#38bdf8] uppercase tracking-wide">
+                    Tôi Luyện Định Hướng (Tempering)
+                  </div>
+                  {isEpicPlus && (
+                    <span
+                      className={`text-[11px] font-bold tabular-nums ${
+                        temperRemaining > 0 ? 'text-[#67e8f9]' : 'text-[#fda4af]'
+                      }`}
+                    >
+                      Lượt còn lại: {temperRemaining}/{MAX_TEMPER_CHARGES}
+                      {item.temperRestored ? ' (Đã phục hồi)' : ''}
+                    </span>
+                  )}
+                </div>
+
+                {!isEpicPlus ? (
+                  <div className="text-[11px] text-[#8fa4c4] bg-[#0d1424] rounded px-2.5 py-1.5 border border-[#243252]">
+                    Chỉ trang bị Sử Thi trở lên mới có thể Tôi Luyện Định Hướng theo Bí Kíp.
+                  </div>
+                ) : (
+                  <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5 space-y-2">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <select
+                        aria-label="Chọn Bí Kíp Tôi Luyện"
+                        value={selectedTemperRecipe}
+                        onChange={(e) => setSelectedTemperRecipe(e.target.value as TemperRecipeId)}
+                        className="flex-1 min-w-0 bg-[#121b30] border border-[#324166] rounded px-2 py-1.5 text-xs text-[#f4efe4]"
+                      >
+                        {ALL_TEMPER_RECIPE_IDS.map((rid) => (
+                          <option key={rid} value={rid}>
+                            {TEMPER_RECIPES[rid].nameVi}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!canTemperEquipment(item)}
+                        onClick={() => onTemperItem(item.uid, selectedTemperRecipe)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold shrink-0 whitespace-nowrap cursor-pointer ${
+                          canTemperEquipment(item) &&
+                          save.player.essence >= TEMPER_ESSENCE_COST &&
+                          save.player.holyDust >= TEMPER_DUST_COST
+                            ? 'bg-[#38bdf8] hover:bg-[#60cdfa] text-[#090d18]'
+                            : 'bg-[#1a2236] text-[#6f82a3]'
+                        }`}
+                      >
+                        Tôi Luyện ({TEMPER_ESSENCE_COST} TH · {TEMPER_DUST_COST} Bụi)
+                      </button>
+                    </div>
+                    <div className="text-[10.5px] text-[#9cb0cf] leading-snug">
+                      {TEMPER_RECIPES[selectedTemperRecipe].descriptionVi} (
+                      {TEMPER_RECIPES[selectedTemperRecipe].pool
+                        .map((p) => `${p.label.replace(' (Tôi Luyện)', '')} ${p.min}-${p.max}${p.isPercent ? '%' : ''}`)
+                        .join(' / ')}
+                      )
+                    </div>
+                    {canRestoreTemperCharges(item) && (
+                      <button
+                        type="button"
+                        onClick={() => onRestoreTemper(item.uid)}
+                        className={`w-full min-h-[34px] py-1 px-2.5 rounded text-[11px] font-extrabold cursor-pointer ${
+                          restoreStones > 0
+                            ? 'bg-[#173d2c] hover:bg-[#1f543c] text-[#4ade80] border border-[#4ade80]/50'
+                            : 'bg-[#1a2236] text-[#8fa4c4]'
+                        }`}
+                      >
+                        Dùng Tinh Thạch Phục Hồi (Còn: {restoreStones}) → Làm mới {MAX_TEMPER_CHARGES}/{MAX_TEMPER_CHARGES} lượt (1 lần/món)
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Engrave Element + Transfer Enhancement */}
@@ -609,17 +1022,21 @@ export const ForgePanel: React.FC<ForgePanelProps> = ({
                   )}
                 </div>
                 <ConfirmButton
-                  disabled={isItemEquipped}
+                  disabled={isItemEquipped || Boolean(item.locked)}
                   onConfirm={() => onDismantleItem(item.uid)}
                   confirmLabel="Chắc chắn tháo dỡ?"
                   className="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer"
                   idleClassName={
-                    isItemEquipped
+                    isItemEquipped || item.locked
                       ? 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
                       : 'bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/50'
                   }
                 >
-                  {isItemEquipped ? 'Đang Đeo (Không thể tháo)' : 'Tháo Dỡ Trang Bị'}
+                  {isItemEquipped
+                    ? 'Đang Đeo (Không thể tháo)'
+                    : item.locked
+                      ? 'Đã Khóa (Không thể tháo)'
+                      : 'Tháo Dỡ Trang Bị'}
                 </ConfirmButton>
               </div>
             </div>
@@ -640,6 +1057,8 @@ export const InventoryRelicPanel: React.FC<{
   onUpgradeRelic: (relicId: string) => void;
   onAllocateAttribute?: (key: AttributeKey, amount: number) => void;
   onResetAttributes?: () => void;
+  onToggleLockItem?: (uid: string) => void;
+  onUpdateAutoSalvage?: (config: AutoSalvageConfig) => void;
   onClose: () => void;
 }> = ({
   save,
@@ -651,9 +1070,12 @@ export const InventoryRelicPanel: React.FC<{
   onUpgradeRelic,
   onAllocateAttribute,
   onResetAttributes,
+  onToggleLockItem,
+  onUpdateAutoSalvage,
   onClose,
 }) => {
   const [tab, setTab] = useState<'gear' | 'relics' | 'items'>('gear');
+  const autoSalvage = save.settings.autoSalvage ?? DEFAULT_AUTO_SALVAGE_CONFIG;
   const bagCount = save.inventory.items.length;
   const bagFull = bagCount >= MAX_INVENTORY_CAPACITY;
   const totalMaterialsCount = ELEMENT_LIST.reduce(
@@ -879,6 +1301,28 @@ export const InventoryRelicPanel: React.FC<{
                 )}
               </div>
 
+              {((stats.activeRuneWords && stats.activeRuneWords.length > 0) ||
+                (stats.activeUniquePowers && stats.activeUniquePowers.length > 0)) && (
+                <div className="pt-1.5 border-t border-[#263250] space-y-1">
+                  <div className="text-[11px] font-bold text-[#c084fc]">
+                    Cổ Ngữ & Độc Bản Đang Kích Hoạt
+                  </div>
+                  {stats.activeRuneWords?.map((rw) => (
+                    <div key={`${rw.itemUid}_${rw.id}`} className="text-[11px] text-[#e2ebf8]">
+                      <strong className="text-[#fde047]">✦ {rw.nameVi}:</strong> {rw.descriptionVi}
+                    </div>
+                  ))}
+                  {stats.activeUniquePowers?.map((pid) => {
+                    const up = UNIQUE_POWERS[pid];
+                    return up ? (
+                      <div key={pid} className="text-[11px] text-[#e2ebf8]">
+                        <strong style={{ color: up.colorHex }}>★ {up.nameVi}:</strong> {up.descriptionVi}
+                      </div>
+                    ) : null;
+                  })}
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={bagFull}
@@ -952,12 +1396,98 @@ export const InventoryRelicPanel: React.FC<{
                 </div>
               </div>
 
+              {/* Doc 02 §2.3: Auto-Salvage Smart Loot Filter */}
+              {onUpdateAutoSalvage && (
+                <div className="bg-[#101729] border border-[#2a3759] rounded-xl p-2.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-extrabold text-[#67e8f9]">
+                        Bộ Lọc Tự Động Phân Giải (Auto-Salvage)
+                      </div>
+                      <div className="text-[10px] text-[#8fa4c4]">
+                        An toàn: không bao giờ tự hủy đồ Đang Đeo, Đã Khóa hoặc Sử Thi+.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateAutoSalvage({
+                          ...autoSalvage,
+                          enabled: !autoSalvage.enabled,
+                        })
+                      }
+                      className={`px-3 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                        autoSalvage.enabled
+                          ? 'bg-[#173d2c] text-[#4ade80] border border-[#4ade80]/60'
+                          : 'bg-[#1b243d] text-[#9cb0cf] border border-[#2c3a5c]'
+                      }`}
+                    >
+                      {autoSalvage.enabled ? 'Đang Bật' : 'Đang Tắt'}
+                    </button>
+                  </div>
+
+                  {autoSalvage.enabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-[#1e2944]">
+                      <select
+                        aria-label="Phẩm chất tối đa tự động phân giải"
+                        value={autoSalvage.maxRarity}
+                        onChange={(e) =>
+                          onUpdateAutoSalvage({
+                            ...autoSalvage,
+                            maxRarity: e.target.value as 'common' | 'rare',
+                          })
+                        }
+                        className="bg-[#0c1120] border border-[#324166] rounded px-2 py-1 text-[11px] text-[#f4efe4]"
+                      >
+                        <option value="common">Tối đa: Thường</option>
+                        <option value="rare">Tối đa: Lam</option>
+                      </select>
+
+                      <select
+                        aria-label="Chênh lệch cấp tự động phân giải"
+                        value={autoSalvage.minLevelDelta}
+                        onChange={(e) =>
+                          onUpdateAutoSalvage({
+                            ...autoSalvage,
+                            minLevelDelta: Number(e.target.value),
+                          })
+                        }
+                        className="bg-[#0c1120] border border-[#324166] rounded px-2 py-1 text-[11px] text-[#f4efe4]"
+                      >
+                        <option value={5}>Thấp hơn ≥ 5 cấp</option>
+                        <option value={3}>Thấp hơn ≥ 3 cấp</option>
+                        <option value={0}>Mọi cấp (theo phẩm)</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateAutoSalvage({
+                            ...autoSalvage,
+                            keepUpgrades: !autoSalvage.keepUpgrades,
+                          })
+                        }
+                        className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer border ${
+                          autoSalvage.keepUpgrades
+                            ? 'bg-[#173629] text-[#4ade80] border-[#4ade80]/50'
+                            : 'bg-[#1b243d] text-[#9cb0cf] border-[#2c3a5c]'
+                        }`}
+                      >
+                        {autoSalvage.keepUpgrades ? '✓ Giữ đồ mạnh hơn' : 'Không lọc lực chiến'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Inventory Bag Items */}
               <div className="space-y-2">
                 {save.inventory.items.map((it) => {
                   const rarity = RARITY_META[it.rarity];
                   const isEquipped = save.inventory.equipped[it.slot] === it.uid;
                   const yld = getDismantleYield(it);
+                  const rw = findActiveRuneWord(it.sockets);
+                  const filledRunes = (it.sockets ?? []).filter(Boolean) as RuneId[];
                   return (
                     <div
                       key={it.uid}
@@ -980,6 +1510,7 @@ export const InventoryRelicPanel: React.FC<{
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                             <span className="font-bold text-xs sm:text-[13px] truncate" style={{ color: rarity.colorHex }}>
+                              {it.locked ? '🔒 ' : ''}
                               {it.name} {it.enhanceLevel > 0 ? `+${it.enhanceLevel}` : ''}
                             </span>
                             <span className="text-[10.5px] text-[#9cb0cf] tabular-nums">
@@ -989,25 +1520,61 @@ export const InventoryRelicPanel: React.FC<{
                           <div className="text-[11px] text-[#b4c5e0] mt-0.5 truncate">
                             {it.affixes.map((a) => `+${a.value}${a.isPercent ? '%' : ''} ${a.label}`).join(' · ')}
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-2 text-[10.5px] mt-0.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] mt-0.5">
                             <span style={{ color: EQUIPMENT_SETS[it.setId].colorHex }}>
                               {EQUIPMENT_SETS[it.setId].name}
                             </span>
-                            {it.legendaryPassive && (
-                              <span className="text-[#f59e0b]">· ★ {it.legendaryPassive}</span>
+                            {it.temperAffix && (
+                              <span className="text-[#67e8f9] font-semibold">
+                                · ✦ +{it.temperAffix.value}
+                                {it.temperAffix.isPercent ? '%' : ''} {it.temperAffix.label.replace(' (Tôi Luyện)', '')}
+                              </span>
                             )}
+                            {rw ? (
+                              <span className="text-[#fde047] font-bold">· Cổ Ngữ [{rw.nameVi}]</span>
+                            ) : filledRunes.length > 0 ? (
+                              <span className="text-[#c084fc]">
+                                · {filledRunes.map((r) => RUNES[r].shortTag).join('+')}
+                              </span>
+                            ) : null}
+                            {it.uniquePowerId && UNIQUE_POWERS[it.uniquePowerId] ? (
+                              <span style={{ color: UNIQUE_POWERS[it.uniquePowerId].colorHex }}>
+                                · ★ {UNIQUE_POWERS[it.uniquePowerId].nameVi}
+                              </span>
+                            ) : it.legendaryPassive ? (
+                              <span className="text-[#f59e0b]">· ★ {it.legendaryPassive}</span>
+                            ) : null}
                           </div>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {onToggleLockItem && (
+                          <button
+                            type="button"
+                            aria-label={it.locked ? `Mở khóa ${it.name}` : `Khóa ${it.name}`}
+                            onClick={() => onToggleLockItem(it.uid)}
+                            className={`min-h-[38px] px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap border ${
+                              it.locked
+                                ? 'bg-[#3b2c12] text-[#fde047] border-[#fde047]/60'
+                                : 'bg-[#1a233b] text-[#9cb0cf] border-[#2c3a5c] hover:text-[#f4efe4]'
+                            }`}
+                          >
+                            {it.locked ? 'Đã Khóa' : 'Khóa'}
+                          </button>
+                        )}
                         {!isEquipped && (
                           <ConfirmButton
+                            disabled={Boolean(it.locked)}
                             ariaLabel={`Tháo dỡ ${it.name}`}
                             onConfirm={() => onDismantleItem(it.uid)}
                             confirmLabel={`+${yld.essence} TH?`}
                             className="min-h-[44px] px-2.5 py-1.5 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap"
-                            idleClassName="bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45"
+                            idleClassName={
+                              it.locked
+                                ? 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
+                                : 'bg-[#361520] hover:bg-[#4e1d2e] text-[#fda4af] border border-[#f43f5e]/45'
+                            }
                           >
                             Tháo Dỡ
                           </ConfirmButton>
@@ -1081,6 +1648,16 @@ export const InventoryRelicPanel: React.FC<{
                           <span className="text-[#9cb0cf]">Mở khóa Cấp 1: {currentBonus}</span>
                         )}
                       </div>
+                      {r.uniquePowerId && UNIQUE_POWERS[r.uniquePowerId] && (
+                        <div className="mt-1.5 rounded bg-[#0c1222] border border-[#2a385c] px-2 py-1 text-[10.5px]">
+                          <strong style={{ color: UNIQUE_POWERS[r.uniquePowerId].colorHex }}>
+                            ★ Độc Bản · {UNIQUE_POWERS[r.uniquePowerId].nameVi}:
+                          </strong>{' '}
+                          <span className="text-[#cbd8ed]">
+                            {UNIQUE_POWERS[r.uniquePowerId].descriptionVi}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1323,6 +1900,59 @@ export const InventoryRelicPanel: React.FC<{
                 </>
               );
             })()}
+
+            {/* Section 2.5: Runes & Forging Tools (Doc 02) */}
+            <div className="pt-2 border-t border-[#263250] space-y-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.16em] text-[#c084fc] font-bold">
+                    Cổ Ngữ & Dụng Cụ Chế Tác · Itemization 2.0
+                  </div>
+                  <h3 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2]">
+                    Kho Cổ Ngữ, Búa Đục Lỗ & Tinh Thạch Phục Hồi
+                  </h3>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] text-[#cbd8ed] tabular-nums">
+                  <span>
+                    Búa Cổ Ngữ: <strong className="text-[#c084fc]">×{save.inventory.runeHammers ?? 0}</strong>
+                  </span>
+                  <span>
+                    Tinh Thạch Phục Hồi: <strong className="text-[#4ade80]">×{save.inventory.restoreStones ?? 0}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                {ALL_RUNE_IDS.map((rid) => {
+                  const r = RUNES[rid];
+                  const qty = save.inventory.runes?.[rid] ?? 0;
+                  return (
+                    <div
+                      key={rid}
+                      className={`rounded-lg p-2.5 border ${
+                        qty > 0
+                          ? 'bg-[#141f38] border-[#7c3aed]/55'
+                          : 'bg-[#101729] border-[#24304d] opacity-65'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold truncate" style={{ color: r.colorHex }}>
+                          {r.nameVi}
+                        </span>
+                        <span
+                          className={`text-xs font-extrabold tabular-nums ${
+                            qty > 0 ? 'text-[#4ade80]' : 'text-[#64748b]'
+                          }`}
+                        >
+                          ×{qty}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#b4c5e0] mt-0.5 leading-snug">{r.descriptionVi}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Section 3: 9 Elemental Crafting Materials */}
             <div className="pt-2 border-t border-[#263250]">

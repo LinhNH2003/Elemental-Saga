@@ -1,4 +1,11 @@
-import { STARTER_EQUIPMENT } from '../content/equipment';
+import { RARITY_META, STARTER_EQUIPMENT } from '../content/equipment';
+import {
+  createDefaultSockets,
+  DEFAULT_AUTO_SALVAGE_CONFIG,
+  DEFAULT_LOOT_PITY_STATE,
+  ELEMENTAL_RUNE_BY_ELEMENT,
+  MAX_TEMPER_CHARGES,
+} from '../content/itemization';
 import { SPELL_MAP } from '../content/spells';
 import { TALENT_NODE_MAP } from '../content/talents';
 import { ElementId, SaveGame } from '../core/types';
@@ -17,6 +24,7 @@ const LS_FALLBACK_KEY = 'elemental_saga_save_v2';
 
 export function createInitialSave(nowMs = Date.now(), starterElement: ElementId = 'fire'): SaveGame {
   const starter = getStarterPath(starterElement);
+  const starterRune = ELEMENTAL_RUNE_BY_ELEMENT[starter.element];
   return {
     metadata: {
       saveVersion: CURRENT_SAVE_VERSION,
@@ -88,6 +96,7 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       totalReactionsTriggered: 0,
       totalEnhances: 0,
       totalDismantles: 0,
+      pityCounters: { ...DEFAULT_LOOT_PITY_STATE },
     },
     magic: {
       learnedSpells: [...starter.learnedSpells],
@@ -109,6 +118,7 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       items: STARTER_EQUIPMENT.map((item) => ({
         ...item,
         affixes: item.affixes.map((a) => ({ ...a })),
+        sockets: item.sockets ? [...item.sockets] : createDefaultSockets(item.rarity),
       })),
       relics: {
         relic_prism_heart: 1,
@@ -126,6 +136,13 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       },
       breakthroughCores: createDefaultBreakthroughCores(starter.element),
       spellTomes: createDefaultSpellTomes(),
+      runes: {
+        [starterRune]: 1,
+        rune_wind: starterRune === 'rune_wind' ? 2 : 1,
+        rune_breaker: 1,
+      },
+      runeHammers: 1,
+      restoreStones: 1,
     },
     idle: {
       activity: 'expedition',
@@ -140,6 +157,7 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       screenShake: true,
       autoStrategy: 'reaction_first',
       autoBattleEnabled: false,
+      autoSalvage: { ...DEFAULT_AUTO_SALVAGE_CONFIG },
     },
   };
 }
@@ -189,6 +207,15 @@ export function findSaveIntegrityError(save: SaveGame): string | null {
   }
   for (const [tome, amount] of Object.entries(save.inventory.spellTomes ?? {})) {
     if (typeof amount !== 'number' || amount < 0) return `Cổ thư ${tome} bị âm.`;
+  }
+  for (const [runeId, amount] of Object.entries(save.inventory.runes ?? {})) {
+    if (typeof amount !== 'number' || amount < 0) return `Cổ ngữ ${runeId} bị âm.`;
+  }
+  if (typeof save.inventory.runeHammers === 'number' && save.inventory.runeHammers < 0) {
+    return 'Số lượng Búa Cổ Ngữ bị âm.';
+  }
+  if (typeof save.inventory.restoreStones === 'number' && save.inventory.restoreStones < 0) {
+    return 'Số lượng Tinh Thạch Phục Hồi bị âm.';
   }
 
   const uids = new Set<string>();
@@ -275,6 +302,10 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       totalMonstersSlain: Math.max(0, raw.progression?.totalMonstersSlain ?? 0),
       claimedAchievements: raw.progression?.claimedAchievements ?? [],
       totalDismantles: raw.progression?.totalDismantles ?? 0,
+      pityCounters: {
+        legendaryMisses: Math.max(0, raw.progression?.pityCounters?.legendaryMisses ?? 0),
+        mythicMisses: Math.max(0, raw.progression?.pityCounters?.mythicMisses ?? 0),
+      },
     },
     magic: {
       ...base.magic,
@@ -296,10 +327,28 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
         ...base.inventory.spellTomes!,
         ...(raw.inventory?.spellTomes ?? {}),
       },
-      // Enhancement cap lowered from +20 to +15 (GDD §8.4)
-      items: (raw.inventory?.items ?? base.inventory.items).map((item) =>
-        item.enhanceLevel > MAX_ENHANCE_LEVEL ? { ...item, enhanceLevel: MAX_ENHANCE_LEVEL } : item,
-      ),
+      runes: {
+        ...(raw.inventory?.runes ?? base.inventory.runes),
+      },
+      runeHammers: Math.max(0, raw.inventory?.runeHammers ?? base.inventory.runeHammers ?? 1),
+      restoreStones: Math.max(0, raw.inventory?.restoreStones ?? base.inventory.restoreStones ?? 1),
+      // Enhancement cap lowered from +20 to +15 (GDD §8.4) + hydrate Doc 02 sockets & temper charges
+      items: (raw.inventory?.items ?? base.inventory.items).map((item) => {
+        const clampedEnhance = Math.min(MAX_ENHANCE_LEVEL, item.enhanceLevel);
+        const sockets = item.sockets ? [...item.sockets] : createDefaultSockets(item.rarity);
+        const temperCharges =
+          typeof item.temperCharges === 'number'
+            ? item.temperCharges
+            : RARITY_META[item.rarity].order >= 2 && !item.temperRestored
+              ? MAX_TEMPER_CHARGES
+              : 0;
+        return {
+          ...item,
+          enhanceLevel: clampedEnhance,
+          sockets,
+          temperCharges,
+        };
+      }),
     },
     idle: { ...base.idle, ...raw.idle },
     settings: {
@@ -307,6 +356,11 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       ...raw.settings,
       sfxVolume: raw.settings?.sfxVolume ?? 0.85,
       screenShake: raw.settings?.screenShake ?? true,
+      autoSalvage: {
+        ...DEFAULT_AUTO_SALVAGE_CONFIG,
+        ...(raw.settings?.autoSalvage ?? {}),
+        keepPreferredSets: raw.settings?.autoSalvage?.keepPreferredSets ?? [],
+      },
     },
   };
 }

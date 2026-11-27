@@ -1,5 +1,6 @@
 import { AREA_MAP, BOSSES } from '../content/areas';
 import { ELEMENT_IDS } from '../content/elements';
+import { IDLE_HOLY_DUST_EFFICIENCY } from '../content/itemization';
 import { SeededRandom } from '../core/random';
 import { ElementId, EquipmentItem, OfflineReport, SaveGame } from '../core/types';
 import { computePlayerStats } from './characterStats';
@@ -68,7 +69,10 @@ export function calculateOfflineRewards(
   const cyclesCompleted = Math.max(1, Math.floor(cappedSeconds / cycleDuration));
   const essence = Math.round(cyclesCompleted * essencePerCycle * bonusMult);
   const exp = Math.round(cyclesCompleted * expPerCycle * bonusMult);
-  const holyDust = Math.max(1, Math.round(cyclesCompleted * dustPerCycle * bonusMult));
+  const holyDust = Math.max(
+    1,
+    Math.round(cyclesCompleted * dustPerCycle * bonusMult * IDLE_HOLY_DUST_EFFICIENCY),
+  );
 
   const materials: Partial<Record<ElementId, number>> = {};
   materials[primaryMaterial] = Math.max(1, Math.round(cyclesCompleted * 0.75 * bonusMult));

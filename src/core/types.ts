@@ -544,6 +544,113 @@ export interface AffixStat {
   value: number;
   isPercent: boolean;
   locked?: boolean;
+  /** Number of +5/+10/+15 enhancement milestone amplifications (+25% each). */
+  milestoneBoosts?: number;
+}
+
+export type UniquePowerId =
+  | 'echo_prism'
+  | 'conduit_weave'
+  | 'tri_catalyst'
+  | 'elemental_converter'
+  | 'shatter_crown'
+  | 'phoenix_ember'
+  | 'thunder_stride'
+  | 'gravity_heart';
+
+export interface UniquePowerDef {
+  id: UniquePowerId;
+  nameVi: string;
+  slot: EquipmentSlot | 'relic';
+  colorHex: string;
+  icdSec?: number;
+  descriptionVi: string;
+}
+
+export type RuneId =
+  | 'rune_fire'
+  | 'rune_water'
+  | 'rune_ice'
+  | 'rune_lightning'
+  | 'rune_wind'
+  | 'rune_earth'
+  | 'rune_nature'
+  | 'rune_light'
+  | 'rune_dark'
+  | 'rune_breaker'
+  | 'rune_fury'
+  | 'rune_aegis';
+
+export interface RuneDef {
+  id: RuneId;
+  nameVi: string;
+  shortTag: string;
+  category: 'elemental' | 'tactical';
+  element?: ElementId;
+  colorHex: string;
+  descriptionVi: string;
+  penBonus?: number; // +0.08 elemental PEN
+  auraDurationBonus?: number; // +1.5s aura duration
+  breakPowerBonus?: number; // +0.18 break power
+  ultimateChargeBonus?: number; // +0.15 ult charge rate
+  shieldHealBonus?: number; // +0.12 shield & heal power
+}
+
+export interface RuneWordDef {
+  id: string;
+  nameVi: string;
+  pair: [RuneId, RuneId];
+  colorHex: string;
+  descriptionVi: string;
+  bonuses: {
+    elementDamage?: Partial<Record<ElementId, number>>;
+    reactionDamage?: number;
+    castSpeed?: number;
+    shieldPower?: number;
+    maxHp?: number;
+    critDamage?: number;
+    breakPowerBonus?: number;
+    manaRegen?: number;
+    healPowerBonus?: number;
+    ultimateChargeBonus?: number;
+  };
+}
+
+export type TemperRecipeId = 'burn' | 'crit' | 'field' | 'survival' | 'speed';
+
+export interface TemperAffixStat extends AffixStat {
+  recipeId: TemperRecipeId;
+}
+
+export interface TemperRecipeDef {
+  id: TemperRecipeId;
+  nameVi: string;
+  colorHex: string;
+  descriptionVi: string;
+  pool: {
+    stat: AffixStat['stat'];
+    label: string;
+    min: number;
+    max: number;
+    isPercent: boolean;
+  }[];
+}
+
+export interface AutoSalvageConfig {
+  enabled: boolean;
+  /** Maximum rarity eligible for auto-salvage; Epic+ are always protected. */
+  maxRarity: 'common' | 'rare';
+  /** Only salvage items whose itemLevel < playerLevel - minLevelDelta (0 = all within maxRarity). */
+  minLevelDelta: number;
+  /** Keep any item whose effectivePower exceeds the currently equipped item in the same slot. */
+  keepUpgrades: boolean;
+  /** Equipment sets pinned by the player to never auto-salvage. */
+  keepPreferredSets: EquipmentSetId[];
+}
+
+export interface LootPityState {
+  legendaryMisses: number;
+  mythicMisses: number;
 }
 
 export interface EquipmentItem {
@@ -562,6 +669,18 @@ export interface EquipmentItem {
     bonusPercent: number;
   };
   legendaryPassive?: string;
+  /** Build-defining unique power on Mythic items (Doc 02 §2.1). */
+  uniquePowerId?: UniquePowerId;
+  /** Socket slots: Epic = 1, Legendary/Mythic = 2 (expandable to 2 via Rune Hammer). */
+  sockets?: (RuneId | null)[];
+  /** Deterministic Tempering affix (separate from RNG reforge pool). */
+  temperAffix?: TemperAffixStat;
+  /** Remaining temper rolls (max 5; restorable once via Restore Stone). */
+  temperCharges?: number;
+  /** True once a Restore Stone has refreshed temperCharges on this item. */
+  temperRestored?: boolean;
+  /** Player lock protecting item from auto-salvage and accidental dismantle. */
+  locked?: boolean;
 }
 
 export interface RelicDef {
@@ -581,6 +700,7 @@ export interface RelicDef {
   baseValue: number;
   perLevelValue: number;
   colorHex: string;
+  uniquePowerId?: UniquePowerId;
 }
 
 export type TalentTier = 1 | 2 | 3 | 4 | 5;
@@ -755,6 +875,14 @@ export interface ComputedPlayerStats {
   activeKeystones?: TalentKeystoneId[];
   activeAscension?: AscensionId | null;
   activeAspectBehaviors?: AspectBehaviorId[];
+  /** Itemization 2.0 combat modifiers (Doc 02). */
+  elementPenetration?: Partial<Record<ElementId, number>>;
+  auraDurationBonus?: number;
+  breakPowerBonus?: number;
+  ultimateChargeBonus?: number;
+  healPowerBonus?: number;
+  activeUniquePowers?: UniquePowerId[];
+  activeRuneWords?: { id: string; nameVi: string; descriptionVi: string; colorHex: string; itemUid: string }[];
 }
 
 export interface SaveGame {
@@ -800,6 +928,7 @@ export interface SaveGame {
     totalEnhances: number;
     totalDismantles: number;
     activeRiftModifiers?: RiftModifierId[];
+    pityCounters?: LootPityState;
   };
   magic: {
     learnedSpells: string[];
@@ -818,6 +947,9 @@ export interface SaveGame {
     materials: Record<ElementId, number>;
     breakthroughCores?: Record<ElementId, number>;
     spellTomes?: Record<SpellTomeType, number>;
+    runes?: Partial<Record<RuneId, number>>;
+    runeHammers?: number;
+    restoreStones?: number;
   };
   idle: {
     activity: IdleActivityType;
@@ -832,6 +964,7 @@ export interface SaveGame {
     screenShake: boolean;
     autoStrategy: AutoBattleStrategy;
     autoBattleEnabled: boolean;
+    autoSalvage?: AutoSalvageConfig;
   };
 }
 
@@ -1078,6 +1211,9 @@ export interface WorldLootDrop {
   coreAmount?: number;
   tomeType?: SpellTomeType;
   tomeAmount?: number;
+  runeDrop?: RuneId;
+  runeHammerDrop?: number;
+  restoreStoneDrop?: number;
   item?: EquipmentItem;
   age: number;
 }
@@ -1096,6 +1232,9 @@ export interface DungeonRewardEvent {
   coreAmount?: number;
   tomeType?: SpellTomeType;
   tomeAmount?: number;
+  runeDrop?: RuneId;
+  runeHammerDrop?: number;
+  restoreStoneDrop?: number;
   item?: EquipmentItem;
   floorCleared?: number;
   bossId?: string;

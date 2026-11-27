@@ -130,6 +130,8 @@ export const STARTER_EQUIPMENT: EquipmentItem[] = [
       { id: 'af_c3', stat: 'cdr', label: 'Giảm Hồi Chiêu', value: 6, isPercent: true },
     ],
     legendaryPassive: 'Khuếch đại phản ứng giữa Hỏa và Thủy thêm +10%.',
+    sockets: [null],
+    temperCharges: 5,
   },
 ];
 
@@ -143,6 +145,7 @@ export const RELICS: RelicDef[] = [
     baseValue: 0.16,
     perLevelValue: 0.05,
     colorHex: '#c084fc',
+    uniquePowerId: 'elemental_converter',
   },
   {
     id: 'relic_aether_chalice',
@@ -153,6 +156,7 @@ export const RELICS: RelicDef[] = [
     baseValue: 6,
     perLevelValue: 2.5,
     colorHex: '#38bdf8',
+    uniquePowerId: 'conduit_weave',
   },
   {
     id: 'relic_ember_crown',
@@ -163,6 +167,7 @@ export const RELICS: RelicDef[] = [
     baseValue: 0.25,
     perLevelValue: 0.08,
     colorHex: '#ff5a2f',
+    uniquePowerId: 'shatter_crown',
   },
   {
     id: 'relic_bastion_seal',
@@ -173,6 +178,7 @@ export const RELICS: RelicDef[] = [
     baseValue: 14,
     perLevelValue: 5,
     colorHex: '#d99b43',
+    uniquePowerId: 'phoenix_ember',
   },
   {
     id: 'relic_trinity_orb',
@@ -183,6 +189,7 @@ export const RELICS: RelicDef[] = [
     baseValue: 0.3,
     perLevelValue: 0.1,
     colorHex: '#fde047',
+    uniquePowerId: 'tri_catalyst',
   },
   {
     id: 'relic_chrono_hourglass',
@@ -193,6 +200,7 @@ export const RELICS: RelicDef[] = [
     baseValue: 0.25,
     perLevelValue: 0.08,
     colorHex: '#4ade80',
+    uniquePowerId: 'gravity_heart',
   },
 ];
 

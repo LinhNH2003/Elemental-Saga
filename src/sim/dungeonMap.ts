@@ -1,6 +1,7 @@
 import { AREAS, AREA_MAP, BOSSES } from '../content/areas';
 import { ELEMENT_IDS, ELEMENTS } from '../content/elements';
 import { rollEliteAffixes } from '../content/eliteAffixes';
+import { ELEMENTAL_RUNE_BY_ELEMENT } from '../content/itemization';
 import { RARITY_META } from '../content/equipment';
 import { SeededRandom } from '../core/random';
 import {
@@ -15,9 +16,11 @@ import {
   EnemyTier,
   EquipmentItem,
   ItemRarity,
+  LootPityState,
+  RuneId,
   SpellTomeType,
 } from '../core/types';
-import { generateEquipmentItem } from './crafting';
+import { generateEquipmentItem, rollRarityWithPity } from './crafting';
 
 export interface EnemyDropRateProfile {
   tier: EnemyTier;
@@ -458,16 +461,23 @@ export interface RolledEnemyDrop {
   coreAmount?: number;
   tomeType?: SpellTomeType;
   tomeAmount?: number;
+  runeDrop?: RuneId;
+  runeHammerDrop?: number;
+  restoreStoneDrop?: number;
   item?: EquipmentItem;
+  nextPity?: LootPityState;
+  pityTriggered?: 'mythic' | 'legendary' | null;
   rarity: ItemRarity;
   colorHex: string;
 }
 
 const TOME_POOL: SpellTomeType[] = ['support', 'control', 'environment'];
+const TACTICAL_RUNE_POOL: RuneId[] = ['rune_breaker', 'rune_fury', 'rune_aegis'];
 
 /**
  * Deterministic per-tier drop roll for Small Mob / Big Elite / Floor Boss.
- * Elites & Bosses also drop Elemental Breakthrough Cores and Tactical Spell Tomes.
+ * Elites & Bosses also drop Elemental Breakthrough Cores, Tactical Spell Tomes, Runes,
+ * and (Floor 5+/10+ Bosses) Rune Hammers & Restore Stones (Doc 02 §2.2-2.3).
  */
 export function rollEnemyLootDrop(params: {
   tier: EnemyTier;
@@ -475,8 +485,10 @@ export function rollEnemyLootDrop(params: {
   floor: number;
   playerLevel: number;
   rng: SeededRandom;
+  pity?: LootPityState;
+  bossId?: string;
 }): RolledEnemyDrop {
-  const { tier, element, floor, playerLevel, rng } = params;
+  const { tier, element, floor, playerLevel, rng, pity, bossId } = params;
   const profile = ENEMY_DROP_RATES[tier];
   const floorMult = 1 + (floor - 1) * 0.22;
 
@@ -513,15 +525,43 @@ export function rollEnemyLootDrop(params: {
     tomeAmount = 1;
   }
 
+  // Doc 02 §2.2A: Rune drops from Elites & Bosses
+  let runeDrop: RuneId | undefined;
+  const runeChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.22 : 0;
+  if (runeChance > 0 && rng.next() < runeChance) {
+    runeDrop = rng.next() < 0.7 ? ELEMENTAL_RUNE_BY_ELEMENT[element] : rng.pick(TACTICAL_RUNE_POOL);
+  }
+
+  // Doc 02 §2.2A-B: Rune Hammer & Restore Stone drops from Mid/Endgame Bosses (Floor 5+/10+)
+  let runeHammerDrop: number | undefined;
+  let restoreStoneDrop: number | undefined;
+  if (tier === 'boss') {
+    const hammerChance = floor >= 10 ? 0.45 : floor >= 5 ? 0.2 : 0;
+    const restoreChance = floor >= 10 ? 0.35 : floor >= 5 ? 0.15 : 0;
+    if (hammerChance > 0 && rng.next() < hammerChance) runeHammerDrop = 1;
+    if (restoreChance > 0 && rng.next() < restoreChance) restoreStoneDrop = 1;
+  }
+
   let item: EquipmentItem | undefined;
+  let nextPity: LootPityState | undefined = pity;
+  let pityTriggered: 'mythic' | 'legendary' | null = null;
+
   if (rng.next() < profile.gearChance) {
-    const rarity = rollWeightedRarity(rng, profile.rarityWeights, floor);
+    const rawRarity = rollWeightedRarity(rng, profile.rarityWeights, floor);
+    let finalRarity = rawRarity;
+    if (tier === 'boss' && pity) {
+      const pityRes = rollRarityWithPity(rawRarity, pity);
+      finalRarity = pityRes.rarity;
+      nextPity = pityRes.nextPity;
+      pityTriggered = pityRes.pityTriggered;
+    }
     const itemLevel = Math.max(1, Math.max(playerLevel, floor * 2) + rng.int(0, tier === 'boss' ? 2 : 1));
     item = generateEquipmentItem({
       rng,
       itemLevel,
-      rarity,
+      rarity: finalRarity,
       elementBias: element,
+      bossId: tier === 'boss' ? bossId : undefined,
     });
   }
 
@@ -545,7 +585,12 @@ export function rollEnemyLootDrop(params: {
     coreAmount,
     tomeType,
     tomeAmount,
+    runeDrop,
+    runeHammerDrop,
+    restoreStoneDrop,
     item,
+    nextPity,
+    pityTriggered,
     rarity,
     colorHex,
   };

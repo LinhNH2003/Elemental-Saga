@@ -2,6 +2,7 @@ import { AREA_MAP, BOSSES, SURVIVAL_UPGRADES } from '../content/areas';
 import { ELEMENTS } from '../content/elements';
 import { ELITE_AFFIXES, getWardPairForSeed } from '../content/eliteAffixes';
 import { RARITY_META } from '../content/equipment';
+import { RUNES } from '../content/itemization';
 import { findReactionByElements } from '../content/reactions';
 import { SPELL_MAP } from '../content/spells';
 import { SeededRandom } from '../core/random';
@@ -33,6 +34,7 @@ import {
   SurvivalUpgradeDef,
   TalentKeystoneId,
   ThermalCoreEntity,
+  UniquePowerId,
   WorldLootDrop,
 } from '../core/types';
 import { BREAKTHROUGH_CORE_META, SPELL_TOME_META } from './talentTree';
@@ -228,9 +230,14 @@ export class CombatSimulation {
   private chaosShiftTimer = 18.0;
   private bossMechanicHint = '';
 
-  // Active Tactical Buffs, Friendly Field Auras & Talent Keystones
+  // Active Tactical Buffs, Friendly Field Auras, Talent Keystones & Unique Powers (Doc 02)
   public playerBuffs: ActivePlayerBuff[] = [];
   private activeKeystones: Set<TalentKeystoneId> = new Set();
+  private activeUniquePowers: Set<UniquePowerId> = new Set();
+  private uniqueIcds: Partial<Record<UniquePowerId, number>> = {};
+  private echoCastCounter = 0;
+  private lastSpellManaCost = 0;
+  public uniqueProcsTriggered: Partial<Record<UniquePowerId, number>> = {};
   private lightningCastCount = 0;
   private lightningOvercharged = false;
   private lightImmortalCd = 0;
@@ -241,6 +248,7 @@ export class CombatSimulation {
   private fieldCastSpeedBonus = 0;
   private fieldInsideTailwind = false;
   private fieldInsideSanctuary = false;
+  private fieldInsideFriendly = false;
   private activeFieldLabels: string[] = [];
 
   // Dungeon / Tower Exploration state (active when mode === 'tower' | 'dungeon')
@@ -326,9 +334,14 @@ export class CombatSimulation {
     this.stats = {
       ...config.playerStats,
       elementDamage: { ...config.playerStats.elementDamage },
+      elementPenetration: config.playerStats.elementPenetration
+        ? { ...config.playerStats.elementPenetration }
+        : undefined,
       activeKeystones: [...(config.playerStats.activeKeystones ?? [])],
+      activeUniquePowers: [...(config.playerStats.activeUniquePowers ?? [])],
     };
     this.activeKeystones = new Set(this.stats.activeKeystones ?? []);
+    this.activeUniquePowers = new Set(this.stats.activeUniquePowers ?? []);
     this.baseBoss = BOSSES[config.bossId] ?? BOSSES['boss_aetherion'];
     this.spellMastery = config.spellMastery;
     this.autoEnabled = config.autoEnabled;
@@ -392,9 +405,12 @@ export class CombatSimulation {
     this.stats = {
       ...newStats,
       elementDamage: { ...newStats.elementDamage },
+      elementPenetration: newStats.elementPenetration ? { ...newStats.elementPenetration } : undefined,
       activeKeystones: [...(newStats.activeKeystones ?? [])],
+      activeUniquePowers: [...(newStats.activeUniquePowers ?? [])],
     };
     this.activeKeystones = new Set(this.stats.activeKeystones ?? []);
+    this.activeUniquePowers = new Set(this.stats.activeUniquePowers ?? []);
     this.playerLevel = Math.max(1, newLevel);
     this.unlockedSpellSlots = getUnlockedSpellSlots(this.playerLevel);
     this.playerMaxHp = this.stats.maxHp;
@@ -781,12 +797,27 @@ export class CombatSimulation {
 
     this.elapsedTime += dt;
 
-    // 1. Update timers, buffs, posture & cooldowns
-    const cdTickMult = this.fieldInsideTailwind && this.hasKeystone('wind_endless_gale') ? 1.3 : 1.0;
+    // 1. Update timers, buffs, posture, Unique ICDs & cooldowns
+    const baseCdTickMult = this.fieldInsideTailwind && this.hasKeystone('wind_endless_gale') ? 1.3 : 1.0;
+    const conduitWeaveActive = this.fieldInsideFriendly && this.hasUniquePower('conduit_weave');
     for (const id of Object.keys(this.spellCooldowns)) {
       if (this.spellCooldowns[id] > 0) {
-        this.spellCooldowns[id] = Math.max(0, this.spellCooldowns[id] - dt * cdTickMult);
+        const sp = SPELL_MAP[id];
+        const conduitMult =
+          conduitWeaveActive &&
+          sp &&
+          (sp.role === 'control' || sp.role === 'support' || sp.role === 'environment')
+            ? 1.25
+            : 1.0;
+        this.spellCooldowns[id] = Math.max(
+          0,
+          this.spellCooldowns[id] - dt * baseCdTickMult * conduitMult,
+        );
       }
+    }
+    for (const key of Object.keys(this.uniqueIcds) as UniquePowerId[]) {
+      const rem = this.uniqueIcds[key] ?? 0;
+      if (rem > 0) this.uniqueIcds[key] = Math.max(0, rem - dt);
     }
     if (this.playerDodgeCooldown > 0) this.playerDodgeCooldown = Math.max(0, this.playerDodgeCooldown - dt);
     if (this.playerInvuln > 0) this.playerInvuln = Math.max(0, this.playerInvuln - dt);
@@ -1317,6 +1348,7 @@ export class CombatSimulation {
     if (this.playerMana < effectiveManaCost) return false;
 
     this.playerMana -= effectiveManaCost;
+    this.lastSpellManaCost = effectiveManaCost;
     const effectiveCd = Math.max(0.45, spell.cooldown * (1 - effStats.cdr));
     this.spellCooldowns[spell.id] = effectiveCd;
 
@@ -1349,6 +1381,25 @@ export class CombatSimulation {
 
   private hasKeystone(id: TalentKeystoneId): boolean {
     return this.activeKeystones.has(id);
+  }
+
+  private hasUniquePower(id: UniquePowerId): boolean {
+    return this.activeUniquePowers.has(id);
+  }
+
+  private canProcUnique(id: UniquePowerId): boolean {
+    return this.hasUniquePower(id) && (this.uniqueIcds[id] ?? 0) <= 0;
+  }
+
+  private markUniqueProc(id: UniquePowerId, icdSec: number) {
+    this.uniqueIcds[id] = icdSec;
+    this.uniqueProcsTriggered[id] = (this.uniqueProcsTriggered[id] ?? 0) + 1;
+  }
+
+  private addUltimateCharge(rawGain: number) {
+    if (rawGain <= 0) return;
+    const mult = 1 + (this.stats.ultimateChargeBonus ?? 0);
+    this.playerUltimate = Math.min(100, this.playerUltimate + rawGain * mult);
   }
 
   private getShieldCap(): number {
@@ -1425,6 +1476,11 @@ export class CombatSimulation {
     }
     if ((cfg.kind === 'spring' || cfg.kind === 'frost') && this.hasKeystone('water_ocean_sovereign')) {
       radius = Number((radius * 1.3).toFixed(2));
+    }
+    // Unique Power: Gravity Heart (Trái Tim Trọng Trường — +25% radius, +2.0s duration)
+    if (this.hasUniquePower('gravity_heart')) {
+      radius = Number((radius * 1.25).toFixed(2));
+      duration = Number((duration + 2.0).toFixed(2));
     }
 
     const elemMult = 1 + (effStats.elementDamage[spell.element] ?? 0);
@@ -1508,16 +1564,19 @@ export class CombatSimulation {
     return this.playerBuffs.some((b) => b.burnOnHit);
   }
 
-  private resolveSpellImpact(spell: SpellDef) {
-    this.usedSpellCounts[spell.id] = (this.usedSpellCounts[spell.id] ?? 0) + 1;
+  private resolveSpellImpact(spell: SpellDef, isEcho = false) {
+    if (!isEcho) {
+      this.usedSpellCounts[spell.id] = (this.usedSpellCounts[spell.id] ?? 0) + 1;
+    }
     const effStats = this.getEffectiveCombatStats();
+    const healMult = 1 + (effStats.healPowerBonus ?? 0);
 
     // 1. Direct heal / shield / relic shield_on_cast
-    if (spell.healAmount) {
-      const heal = Math.round(spell.healAmount * (1 + effStats.spellPower / 180));
+    if (!isEcho && spell.healAmount) {
+      const heal = Math.round(spell.healAmount * (1 + effStats.spellPower / 180) * healMult);
       this.playerHp = Math.min(this.playerMaxHp, this.playerHp + heal);
     }
-    const baseShield = (spell.shieldAmount ?? 0) + effStats.shieldOnCast;
+    const baseShield = isEcho ? 0 : (spell.shieldAmount ?? 0) + effStats.shieldOnCast;
     if (baseShield > 0) {
       const shieldAdd = Math.round(baseShield * effStats.shieldPower);
       this.playerShield = Math.min(this.getShieldCap(), this.playerShield + shieldAdd);
@@ -1601,12 +1660,13 @@ export class CombatSimulation {
     // Pure utility / friendly field spells with no direct hit payload finish cleanly here
     if (spell.baseDamage <= 0 && !spell.ccConfig && spell.elementalApplication <= 0) {
       this.triggerFieldCrossReactions(spell, fieldTargetX, fieldTargetZ, effStats);
-      this.playerUltimate = Math.min(100, this.playerUltimate + 8);
+      this.addUltimateCharge(8);
       return;
     }
 
     if (this.isDungeonMode()) {
       this.resolveDungeonSpellImpact(spell, effStats);
+      this.maybeTriggerEchoPrism(spell, isEcho);
       return;
     }
 
@@ -1685,6 +1745,7 @@ export class CombatSimulation {
             spell.element,
             spell.elementalApplication + extraStacks,
             this.bossIcd,
+            effStats.auraDurationBonus ?? 0,
           )
         : { updatedAuras: this.bossAuras, reaction: null, internalCooldown: this.bossIcd };
     this.bossAuras = reactRes.updatedAuras;
@@ -1793,10 +1854,10 @@ export class CombatSimulation {
       });
     }
 
-    // Posture Break 2.0 damage calculation (Channeling +60%, Break reaction, Control, Earth/Ice/Lightning, Post-Perfect-Dodge counter)
+    // Posture Break 2.0 damage calculation (scaled by Rune breakPowerBonus)
     const isChannelingBoss = Boolean(this.bossTelegraph);
     const usedCounterBuff = this.perfectDodgeCounterTimer > 0 && spell.breakPower > 0;
-    const postureDmg = computePostureDamage({
+    const rawPostureDmg = computePostureDamage({
       baseBreakPower: Math.max(6, spell.breakPower),
       spellRole: spell.role,
       spellElement: spell.element,
@@ -1805,6 +1866,7 @@ export class CombatSimulation {
       isPostPerfectDodgeCounter: usedCounterBuff,
       isChanneling: isChannelingBoss,
     });
+    const postureDmg = Math.round(rawPostureDmg * (1 + (effStats.breakPowerBonus ?? 0)));
     if (usedCounterBuff) {
       this.perfectDodgeCounterTimer = 0;
     }
@@ -1885,6 +1947,23 @@ export class CombatSimulation {
         });
       }
 
+      // Unique Power: Shatter Crown (Vương Miện Phá Toái — Crit vs Stunned/Frozen/Rooted -> 3.0m AoE 20% dmg, ICD 0.6s)
+      const bossIsHardCC = this.bossStunned > 0 || this.bossRootTimer > 0 || this.bossPosture.staggered;
+      if (dmgOut.isCrit && bossIsHardCC && this.canProcUnique('shatter_crown')) {
+        this.markUniqueProc('shatter_crown', 0.6);
+        const burst = Math.max(5, Math.round(dmgOut.finalDamage * 0.2));
+        this.applyDamageToBoss(burst);
+        this.emitVfx({
+          type: 'spell_hit',
+          element: 'ice',
+          toX: this.bossX,
+          toZ: this.bossZ,
+          damage: burst,
+          label: 'PHÁ TOÁI!',
+          colorHex: '#fb923c',
+        });
+      }
+
       // Lightning Chain Arc & Sky Wrath
       if (spell.element === 'lightning') {
         if (this.hasKeystone('lightning_chain_arc')) {
@@ -1957,9 +2036,9 @@ export class CombatSimulation {
       });
     }
 
-    // Ultimate charge gain
+    // Ultimate charge gain (scaled by Rune ultimateChargeBonus)
     const ultGain = (spell.tier === 'supreme' ? 18 : spell.tier === 'intermediate' ? 12 : 7) + (reaction?.ultimateGain ?? 0);
-    this.playerUltimate = Math.min(100, this.playerUltimate + ultGain);
+    this.addUltimateCharge(ultGain);
 
     // Interrupt Boss cast if high breakPower, Stun reaction, or Stun CC
     if (
@@ -1981,7 +2060,7 @@ export class CombatSimulation {
     }
 
     // Create a subtle player aftermath zone for classic AoE spells (non-field)
-    if (spell.targeting === 'aoe' && !spell.fieldConfig && this.hazards.length < 6) {
+    if (!isEcho && spell.targeting === 'aoe' && !spell.fieldConfig && this.hazards.length < 6) {
       this.hazards.push({
         id: `hz_p_${this.nextEventId++}`,
         x: this.bossX,
@@ -1993,6 +2072,28 @@ export class CombatSimulation {
         dps: Math.round(Math.max(20, dmgOut.finalDamage) * 0.14),
         isPlayerOwned: true,
       });
+    }
+
+    // Unique Power: Echo Prism (every 3rd spell fires 45% echo applying full aura, strictly non-recursive)
+    this.maybeTriggerEchoPrism(spell, isEcho);
+  }
+
+  private maybeTriggerEchoPrism(spell: SpellDef, isEcho: boolean) {
+    if (isEcho || spell.baseDamage <= 0 || !this.hasUniquePower('echo_prism')) return;
+    this.echoCastCounter += 1;
+    if (this.echoCastCounter >= 3 && this.canProcUnique('echo_prism')) {
+      this.echoCastCounter = 0;
+      this.markUniqueProc('echo_prism', 0.25);
+      const echoSpell: SpellDef = {
+        ...spell,
+        baseDamage: Math.max(1, Math.round(spell.baseDamage * 0.45)),
+        fieldConfig: undefined,
+        buffConfig: undefined,
+        healAmount: 0,
+        shieldAmount: 0,
+      };
+      this.pushLog(`✦ Lăng Kính Vọng Âm phóng bản sao [${spell.name}] (45% ST)!`, '#f472b6');
+      this.resolveSpellImpact(echoSpell, true);
     }
   }
 
@@ -2230,6 +2331,14 @@ export class CombatSimulation {
     if (reaction.isTri) {
       this.triReactionsTriggered += 1;
       this.triggerImpactSlowMo(0.075);
+      // Unique Power: Tri Catalyst (30% Mana refund + -2.0s Dodge CD, ICD 1.5s)
+      if (this.canProcUnique('tri_catalyst')) {
+        this.markUniqueProc('tri_catalyst', 1.5);
+        const refund = Math.max(4, Math.round(this.lastSpellManaCost * 0.3));
+        this.playerMana = Math.min(this.playerMaxMana, this.playerMana + refund);
+        this.playerDodgeCooldown = Math.max(0, this.playerDodgeCooldown - 2.0);
+        this.pushLog(`✦ Xúc Tác Tam Nguyên: +${refund} Mana & -2.0s hồi Né!`, '#fde047');
+      }
     } else {
       this.triggerImpactSlowMo(0.045);
     }
@@ -2467,7 +2576,13 @@ export class CombatSimulation {
     const extraStacks = spell.element === 'water' && this.hasKeystone('water_ocean_sovereign') ? 1 : 0;
     const reactRes =
       spell.elementalApplication > 0
-        ? applyElementalAura(target.auras, spell.element, spell.elementalApplication + extraStacks, target.icd)
+        ? applyElementalAura(
+            target.auras,
+            spell.element,
+            spell.elementalApplication + extraStacks,
+            target.icd,
+            effStats.auraDurationBonus ?? 0,
+          )
         : { updatedAuras: target.auras, reaction: null, internalCooldown: target.icd };
     target.auras = reactRes.updatedAuras;
     target.icd = reactRes.internalCooldown;
@@ -2582,13 +2697,35 @@ export class CombatSimulation {
         targeting: spell.targeting,
         colorHex: ELEMENTS[spell.element].colorHex,
       });
+      // Unique Power: Shatter Crown on Dungeon Crit vs Stunned/Frozen/Rooted (3.0m AoE 20% dmg, ICD 0.6s)
+      const targetHardCC =
+        target.stunned > 0 || target.rootTimer > 0 || Boolean(target.posture?.staggered);
+      if (dmgOut.isCrit && targetHardCC && this.canProcUnique('shatter_crown')) {
+        this.markUniqueProc('shatter_crown', 0.6);
+        const burst = Math.max(5, Math.round(dmgOut.finalDamage * 0.2));
+        for (const other of this.dungeonEnemies) {
+          if (!other.isAlive) continue;
+          if (Math.hypot(other.x - target.x, other.z - target.z) <= 3.0 + other.radius) {
+            this.damageDungeonEnemy(other, burst);
+          }
+        }
+        this.emitVfx({
+          type: 'spell_hit',
+          element: 'ice',
+          toX: target.x,
+          toZ: target.z,
+          damage: burst,
+          label: 'PHÁ TOÁI!',
+          colorHex: '#fb923c',
+        });
+      }
     }
 
-    // Posture Break 2.0 on Dungeon Elites & Bosses
+    // Posture Break 2.0 on Dungeon Elites & Bosses (scaled by Rune breakPowerBonus)
     if (target.isAlive && target.posture) {
       const isChannelingTarget = Boolean(target.telegraph);
       const usedCounterBuff = this.perfectDodgeCounterTimer > 0 && spell.breakPower > 0;
-      const postureDmg = computePostureDamage({
+      const rawPostureDmg = computePostureDamage({
         baseBreakPower: Math.max(6, spell.breakPower),
         spellRole: spell.role,
         spellElement: spell.element,
@@ -2597,6 +2734,7 @@ export class CombatSimulation {
         isPostPerfectDodgeCounter: usedCounterBuff,
         isChanneling: isChannelingTarget,
       });
+      const postureDmg = Math.round(rawPostureDmg * (1 + (effStats.breakPowerBonus ?? 0)));
       if (usedCounterBuff) this.perfectDodgeCounterTimer = 0;
       this.applyDungeonPostureHit(target, postureDmg, isChannelingTarget);
     }
@@ -2915,6 +3053,14 @@ export class CombatSimulation {
     if (reaction.isTri) {
       this.triReactionsTriggered += 1;
       this.triggerImpactSlowMo(0.065);
+      // Unique Power: Tri Catalyst (30% Mana refund + -2.0s Dodge CD, ICD 1.5s)
+      if (this.canProcUnique('tri_catalyst')) {
+        this.markUniqueProc('tri_catalyst', 1.5);
+        const refund = Math.max(4, Math.round(this.lastSpellManaCost * 0.3));
+        this.playerMana = Math.min(this.playerMaxMana, this.playerMana + refund);
+        this.playerDodgeCooldown = Math.max(0, this.playerDodgeCooldown - 2.0);
+        this.pushLog(`✦ Xúc Tác Tam Nguyên: +${refund} Mana & -2.0s hồi Né!`, '#fde047');
+      }
     } else {
       this.triggerImpactSlowMo(0.045);
     }
@@ -3053,6 +3199,7 @@ export class CombatSimulation {
       floor: this.towerFloor,
       playerLevel: this.playerLevel,
       rng: this.rng,
+      bossId: enemy.tier === 'boss' ? enemy.bossDef?.id : undefined,
     });
 
     // Immediate persistent Kill EXP so player levels up live inside the dungeon!
@@ -3071,7 +3218,7 @@ export class CombatSimulation {
       isKill: true,
     });
 
-    // Build clear drop label including Breakthrough Core & Spell Tome!
+    // Build clear drop label including Breakthrough Core, Spell Tome & Doc 02 Runes/Hammers/Stones!
     const dropParts: string[] = [`+${rolled.essence} Tinh Hoa`];
     if (rolled.materialAmount) dropParts.push(`+${rolled.materialAmount} NL`);
     if (rolled.coreElement && rolled.coreAmount) {
@@ -3080,30 +3227,46 @@ export class CombatSimulation {
     if (rolled.tomeType && rolled.tomeAmount) {
       dropParts.push(`+${rolled.tomeAmount} ${SPELL_TOME_META[rolled.tomeType].shortName}`);
     }
+    if (rolled.runeDrop) {
+      dropParts.push(`+${RUNES[rolled.runeDrop].nameVi}`);
+    }
+    if (rolled.runeHammerDrop) {
+      dropParts.push('+1 Búa Cổ Ngữ');
+    }
+    if (rolled.restoreStoneDrop) {
+      dropParts.push('+1 Tinh Thạch');
+    }
 
-    // Spawn glowing Essence/Material/Core/Tome orb on ground
+    // Spawn glowing Essence/Material/Core/Tome/Rune orb on ground
     this.lootDrops.push({
       id: `loot_${this.nextEventId++}`,
       x: enemy.x + this.rng.range(-0.85, 0.85),
       z: enemy.z + this.rng.range(-0.85, 0.85),
-      kind: rolled.materialElement || rolled.coreElement || rolled.tomeType ? 'material' : 'essence',
+      kind:
+        rolled.materialElement || rolled.coreElement || rolled.tomeType || rolled.runeDrop
+          ? 'material'
+          : 'essence',
       rarity:
-        rolled.coreElement || rolled.tomeType
+        rolled.coreElement || rolled.tomeType || rolled.runeHammerDrop || rolled.restoreStoneDrop
           ? 'legendary'
-          : enemy.tier === 'boss'
+          : rolled.runeDrop
             ? 'epic'
-            : enemy.tier === 'elite'
-              ? 'rare'
-              : 'common',
+            : enemy.tier === 'boss'
+              ? 'epic'
+              : enemy.tier === 'elite'
+                ? 'rare'
+                : 'common',
       label: dropParts.join(' · '),
       colorHex:
         rolled.coreElement
           ? BREAKTHROUGH_CORE_META[rolled.coreElement].colorHex
-          : rolled.tomeType
-            ? SPELL_TOME_META[rolled.tomeType].colorHex
-            : rolled.essence >= 120
-              ? '#fde047'
-              : '#38bdf8',
+          : rolled.runeDrop
+            ? RUNES[rolled.runeDrop].colorHex
+            : rolled.tomeType
+              ? SPELL_TOME_META[rolled.tomeType].colorHex
+              : rolled.essence >= 120
+                ? '#fde047'
+                : '#38bdf8',
       sourceTier: enemy.tier,
       sourceName: enemy.name,
       essence: rolled.essence,
@@ -3116,6 +3279,9 @@ export class CombatSimulation {
       coreAmount: rolled.coreAmount,
       tomeType: rolled.tomeType,
       tomeAmount: rolled.tomeAmount,
+      runeDrop: rolled.runeDrop,
+      runeHammerDrop: rolled.runeHammerDrop,
+      restoreStoneDrop: rolled.restoreStoneDrop,
       age: 0,
     });
 
@@ -3621,6 +3787,9 @@ export class CombatSimulation {
       coreAmount: drop.coreAmount,
       tomeType: drop.tomeType,
       tomeAmount: drop.tomeAmount,
+      runeDrop: drop.runeDrop,
+      runeHammerDrop: drop.runeHammerDrop,
+      restoreStoneDrop: drop.restoreStoneDrop,
       item: drop.item,
       isPickup: true,
     });
@@ -3799,6 +3968,7 @@ export class CombatSimulation {
     this.fieldCastSpeedBonus = 0;
     this.fieldInsideTailwind = false;
     this.fieldInsideSanctuary = false;
+    this.fieldInsideFriendly = false;
     const labels: string[] = [];
 
     const FIELD_LABEL_MAP: Record<EnvironmentalFieldKind, string> = {
@@ -3838,9 +4008,11 @@ export class CombatSimulation {
 
         // 1. Friendly Environmental Zone effects on Player
         if (hz.friendly && playerInside) {
+          this.fieldInsideFriendly = true;
           if (hz.fieldKind && !hz.empoweredFieldTag) labels.push(FIELD_LABEL_MAP[hz.fieldKind]);
           if (hz.healPerSec) {
-            this.playerHp = Math.min(this.playerMaxHp, this.playerHp + hz.healPerSec * dt);
+            const healMult = 1 + (this.stats.healPowerBonus ?? 0);
+            this.playerHp = Math.min(this.playerMaxHp, this.playerHp + hz.healPerSec * healMult * dt);
           }
           if (hz.manaPerSec) {
             this.playerMana = Math.min(this.playerMaxMana, this.playerMana + hz.manaPerSec * dt);
@@ -3851,7 +4023,7 @@ export class CombatSimulation {
           }
           if (hz.ultPerSec) {
             const ultMult = hz.fieldKind === 'sanctuary' && this.hasKeystone('light_sanctuary_ult') ? 2.0 : 1.0;
-            this.playerUltimate = Math.min(100, this.playerUltimate + hz.ultPerSec * ultMult * dt);
+            this.addUltimateCharge(hz.ultPerSec * ultMult * dt);
           }
           if (hz.dmgReduction) {
             this.fieldDmgReduction = Math.min(0.55, this.fieldDmgReduction + hz.dmgReduction);
@@ -4297,7 +4469,7 @@ export class CombatSimulation {
     this.perfectDodgeAwardedThisDash = true;
     this.perfectDodgeCount += 1;
     this.perfectDodgeCounterTimer = 3.5; // Next spell deals +50% Posture damage!
-    this.playerUltimate = Math.min(100, this.playerUltimate + ultBonus);
+    this.addUltimateCharge(ultBonus);
 
     if (this.hasKeystone('lightning_overcharge')) {
       this.lightningOvercharged = true;
@@ -4309,6 +4481,65 @@ export class CombatSimulation {
         maxDuration: 6.0,
         critRateBonus: 0.15,
       });
+    }
+
+    // Unique Power: Thunder Stride (Lôi Bộ Trừng Phạt — Perfect Dodge strikes nearest foe with Lightning smite + reaction, ICD 2.0s)
+    if (this.canProcUnique('thunder_stride')) {
+      this.markUniqueProc('thunder_stride', 2.0);
+      const smiteDmg = Math.max(25, Math.round(this.stats.spellPower * 1.45 * (1 + (this.stats.elementDamage.lightning ?? 0))));
+      if (this.isDungeonMode()) {
+        let nearest: DungeonEnemyRuntime | null = null;
+        let bestDist = Infinity;
+        for (const e of this.dungeonEnemies) {
+          if (!e.isAlive) continue;
+          const d = Math.hypot(e.x - this.playerX, e.z - this.playerZ);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = e;
+          }
+        }
+        if (nearest) {
+          const ar = applyElementalAura(nearest.auras, 'lightning', 1, nearest.icd, this.stats.auraDurationBonus ?? 0);
+          nearest.auras = ar.updatedAuras;
+          nearest.icd = ar.internalCooldown;
+          this.damageDungeonEnemy(nearest, smiteDmg);
+          if (ar.reaction) {
+            this.applyDungeonReactionEffects(nearest, ar.reaction, smiteDmg);
+          }
+          this.emitVfx({
+            type: 'spell_hit',
+            element: 'lightning',
+            fromX: this.playerX,
+            fromZ: this.playerZ,
+            toX: nearest.x,
+            toZ: nearest.z,
+            damage: smiteDmg,
+            label: 'LÔI BỘ TRỪNG PHẠT!',
+            colorHex: '#a78bfa',
+          });
+          this.pushLog(`✦ Lôi Bộ Trừng Phạt giáng sét vào ${nearest.name} (${smiteDmg} ST)!`, '#a78bfa', true);
+        }
+      } else if (this.bossHp > 0) {
+        const ar = applyElementalAura(this.bossAuras, 'lightning', 1, this.bossIcd, this.stats.auraDurationBonus ?? 0);
+        this.bossAuras = ar.updatedAuras;
+        this.bossIcd = ar.internalCooldown;
+        this.applyDamageToBoss(smiteDmg);
+        if (ar.reaction) {
+          this.applyReactionEffects(ar.reaction, smiteDmg);
+        }
+        this.emitVfx({
+          type: 'spell_hit',
+          element: 'lightning',
+          fromX: this.playerX,
+          fromZ: this.playerZ,
+          toX: this.bossX,
+          toZ: this.bossZ,
+          damage: smiteDmg,
+          label: 'LÔI BỘ TRỪNG PHẠT!',
+          colorHex: '#a78bfa',
+        });
+        this.pushLog(`✦ Lôi Bộ Trừng Phạt giáng sét vào ${this.baseBoss.name} (${smiteDmg} ST)!`, '#a78bfa', true);
+      }
     }
 
     this.pushLog(`Né đòn hoàn hảo! +${ultBonus} Năng lượng Tuyệt Kỹ.`, '#6ee7b7');
@@ -4343,6 +4574,50 @@ export class CombatSimulation {
       const absorbed = Math.min(this.playerShield, remaining);
       this.playerShield -= absorbed;
       remaining -= absorbed;
+    }
+
+    // Unique Power: Phoenix Ember (Tro Tàn Phượng Hoàng — when Shield breaks to 0 -> knockback shockwave + +20% Cast Speed 4s, ICD 12s)
+    if (hadShield && this.playerShield <= 0 && this.canProcUnique('phoenix_ember')) {
+      this.markUniqueProc('phoenix_ember', 12.0);
+      this.addOrRefreshBuff({
+        id: 'unique_phoenix_ember',
+        name: 'Tro Tàn Phượng Hoàng',
+        element: 'fire',
+        remaining: 4.0,
+        maxDuration: 4.0,
+        castSpeedBonus: 0.2,
+      });
+      if (this.isDungeonMode() && this.dungeonLayout) {
+        for (const e of this.dungeonEnemies) {
+          if (!e.isAlive) continue;
+          const dx = e.x - this.playerX;
+          const dz = e.z - this.playerZ;
+          const d = Math.hypot(dx, dz);
+          if (d <= 5.5 + e.radius && d > 0.05) {
+            const res = resolveDungeonCollision(
+              e.x + (dx / d) * 3.0,
+              e.z + (dz / d) * 3.0,
+              e.x,
+              e.z,
+              e.radius * 0.8,
+              this.dungeonLayout,
+            );
+            e.x = res.x;
+            e.z = res.z;
+          }
+        }
+      } else if (this.bossHp > 0) {
+        this.bossStunned = Math.max(this.bossStunned, 0.6);
+      }
+      this.emitVfx({
+        type: 'reaction',
+        element: 'fire',
+        toX: this.playerX,
+        toZ: this.playerZ,
+        label: 'TRO TÀN PHƯỢNG HOÀNG! +20% TỐC NIỆM',
+        colorHex: '#f97316',
+      });
+      this.pushLog('✦ Tro Tàn Phượng Hoàng bùng nổ đẩy lùi địch & tăng +20% Tốc Niệm (4s)!', '#f97316', true);
     }
 
     // Earth Thorns Quake keystone: taking a hit while shielded deals AoE Earth thorns + 15% shred!

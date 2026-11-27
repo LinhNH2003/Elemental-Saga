@@ -56,11 +56,32 @@ import {
 } from './sim/characterStats';
 import { CombatSimulation } from './sim/combatSim';
 import {
+  DEFAULT_LOOT_PITY_STATE,
+  MAX_TEMPER_CHARGES,
+  RUNE_CRAFT_CRYSTALS,
+  RUNE_CRAFT_ESSENCE,
+  RUNES,
+  TACTICAL_RUNE_DUST_COST,
+  TACTICAL_RUNE_ESSENCE_COST,
+  TEMPER_DUST_COST,
+  TEMPER_ESSENCE_COST,
+  TEMPER_RECIPES,
+  TRANSMUTE_CRYSTAL_IN,
+  TRANSMUTE_CRYSTAL_OUT,
+  TRANSMUTE_ESSENCE_COST,
+  findActiveRuneWord,
+} from './content/itemization';
+import {
   ARCANE_CHEST_COST,
   MAX_ENHANCE_LEVEL,
   MAX_INVENTORY_CAPACITY,
-  addItemsWithOverflow,
+  addItemsWithAutoSalvage,
+  addSocketWithHammer,
   ascendEquipmentRarity,
+  canAddSocketWithHammer,
+  canRestoreTemperCharges,
+  canTemperEquipment,
+  craftRune,
   enhanceEquipment,
   engraveEquipment,
   generateEquipmentItem,
@@ -68,9 +89,15 @@ import {
   getEnhanceCost,
   getNextRarity,
   getReforgeCost,
-  openArcaneChest,
+  openArcaneChestWithPity,
   reforgeEquipment,
+  restoreTemperCharges,
+  rollRarityWithPity,
+  socketRune,
+  temperEquipment,
   transferEnhancement,
+  transmuteMaterials,
+  unsocketRune,
 } from './sim/crafting';
 import { getTowerFloorTheme } from './sim/dungeonMap';
 import { calculateOfflineRewards } from './sim/offlineCalculator';
@@ -183,7 +210,13 @@ function applyOfflineReport(
   nowMs: number,
 ): { save: SaveGame; report: OfflineReport } {
   const lv = applyExpAndLevelUp(save.player.level, save.player.exp, report.exp);
-  const bag = addItemsWithOverflow(save.inventory.items, report.droppedItems);
+  const bag = addItemsWithAutoSalvage(
+    save.inventory.items,
+    report.droppedItems,
+    save.inventory.equipped,
+    lv.level,
+    save.settings.autoSalvage,
+  );
   const nextMats = { ...save.inventory.materials };
   const addMats = (mats: Partial<Record<ElementId, number>>) => {
     for (const [el, amt] of Object.entries(mats)) {
@@ -191,7 +224,19 @@ function applyOfflineReport(
     }
   };
   addMats(report.materials);
+  addMats(bag.salvaged.materials);
   addMats(bag.overflow.materials);
+
+  const combinedAutoDismantle = {
+    essence: bag.salvaged.essence + bag.overflow.essence,
+    holyDust: bag.salvaged.holyDust + bag.overflow.holyDust,
+    materials: { ...bag.salvaged.materials },
+    names: [...bag.salvaged.names, ...bag.overflow.names],
+  };
+  for (const [el, amt] of Object.entries(bag.overflow.materials)) {
+    combinedAutoDismantle.materials[el as ElementId] =
+      (combinedAutoDismantle.materials[el as ElementId] ?? 0) + (amt ?? 0);
+  }
 
   const nextEquippedSpells =
     lv.level > save.player.level
@@ -205,8 +250,8 @@ function applyOfflineReport(
         ...save.player,
         level: lv.level,
         exp: lv.exp,
-        essence: save.player.essence + report.essence + bag.overflow.essence,
-        holyDust: save.player.holyDust + report.holyDust + bag.overflow.holyDust,
+        essence: save.player.essence + report.essence + combinedAutoDismantle.essence,
+        holyDust: save.player.holyDust + report.holyDust + combinedAutoDismantle.holyDust,
       },
       magic: {
         ...save.magic,
@@ -215,7 +260,10 @@ function applyOfflineReport(
       inventory: { ...save.inventory, materials: nextMats, items: bag.items },
       idle: { ...save.idle, lastLogoutAt: nowMs },
     },
-    report: bag.overflow.names.length > 0 ? { ...report, autoDismantled: bag.overflow } : report,
+    report:
+      combinedAutoDismantle.names.length > 0
+        ? { ...report, autoDismantled: combinedAutoDismantle }
+        : report,
   };
 }
 
@@ -321,6 +369,9 @@ export function App() {
 
       const coresDelta: Partial<Record<ElementId, number>> = {};
       const tomesDelta: Partial<Record<SpellTomeType, number>> = {};
+      const runesDelta: Partial<Record<import('./core/types').RuneId, number>> = {};
+      let hammersDelta = 0;
+      let stonesDelta = 0;
       for (const ev of events) {
         totalExp += ev.exp;
         totalEssence += ev.essence;
@@ -343,6 +394,18 @@ export function App() {
             `✦ Nhặt ${SPELL_TOME_META[ev.tomeType].name} ×${ev.tomeAmount}!`,
             SPELL_TOME_META[ev.tomeType].colorHex,
           );
+        }
+        if (ev.runeDrop) {
+          runesDelta[ev.runeDrop] = (runesDelta[ev.runeDrop] ?? 0) + 1;
+          pushLootFeed(`✦ Nhặt ${RUNES[ev.runeDrop].nameVi}!`, RUNES[ev.runeDrop].colorHex);
+        }
+        if (ev.runeHammerDrop) {
+          hammersDelta += ev.runeHammerDrop;
+          pushLootFeed(`★ Nhặt Búa Cổ Ngữ ×${ev.runeHammerDrop}!`, '#fde047');
+        }
+        if (ev.restoreStoneDrop) {
+          stonesDelta += ev.restoreStoneDrop;
+          pushLootFeed(`★ Nhặt Tinh Thạch Phục Hồi ×${ev.restoreStoneDrop}!`, '#4ade80');
         }
         if (ev.item) {
           itemsToAdd.push(ev.item);
@@ -373,9 +436,18 @@ export function App() {
       let updatedSave: SaveGame | null = null;
       commitSave((prev) => {
         const lv = applyExpAndLevelUp(prev.player.level, prev.player.exp, totalExp);
-        const bag = addItemsWithOverflow(prev.inventory.items, itemsToAdd);
+        const bag = addItemsWithAutoSalvage(
+          prev.inventory.items,
+          itemsToAdd,
+          prev.inventory.equipped,
+          lv.level,
+          prev.settings.autoSalvage,
+        );
         const nextMats = { ...prev.inventory.materials };
         for (const [el, amt] of Object.entries(matsDelta)) {
+          nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
+        }
+        for (const [el, amt] of Object.entries(bag.salvaged.materials)) {
           nextMats[el as ElementId] = (nextMats[el as ElementId] ?? 0) + (amt ?? 0);
         }
         for (const [el, amt] of Object.entries(bag.overflow.materials)) {
@@ -389,6 +461,11 @@ export function App() {
         const nextTomes = { ...getPlayerSpellTomes(prev) };
         for (const [tt, amt] of Object.entries(tomesDelta)) {
           nextTomes[tt as SpellTomeType] = (nextTomes[tt as SpellTomeType] ?? 0) + (amt ?? 0);
+        }
+        const nextRunes = { ...(prev.inventory.runes ?? {}) };
+        for (const [rid, amt] of Object.entries(runesDelta)) {
+          const rKey = rid as import('./core/types').RuneId;
+          nextRunes[rKey] = (nextRunes[rKey] ?? 0) + (amt ?? 0);
         }
 
         const nextDefeated = { ...prev.progression.defeatedBosses };
@@ -431,8 +508,10 @@ export function App() {
             ...prev.player,
             level: lv.level,
             exp: lv.exp,
-            essence: prev.player.essence + totalEssence + bag.overflow.essence,
-            holyDust: prev.player.holyDust + totalDust + bag.overflow.holyDust,
+            essence:
+              prev.player.essence + totalEssence + bag.salvaged.essence + bag.overflow.essence,
+            holyDust:
+              prev.player.holyDust + totalDust + bag.salvaged.holyDust + bag.overflow.holyDust,
             astralShards: prev.player.astralShards + totalShards,
           },
           progression: {
@@ -442,6 +521,8 @@ export function App() {
             clearedDungeons: nextClearedDungeons,
             highestTowerFloor: nextHighestFloor,
             totalMonstersSlain: (prev.progression.totalMonstersSlain ?? 0) + killsAdded,
+            totalDismantles:
+              (prev.progression.totalDismantles ?? 0) + bag.salvaged.names.length,
           },
           magic: {
             ...prev.magic,
@@ -455,6 +536,9 @@ export function App() {
             materials: nextMats,
             breakthroughCores: nextCores,
             spellTomes: nextTomes,
+            runes: nextRunes,
+            runeHammers: (prev.inventory.runeHammers ?? 0) + hammersDelta,
+            restoreStones: (prev.inventory.restoreStones ?? 0) + stonesDelta,
             items: bag.items,
           },
         };
@@ -654,15 +738,45 @@ export function App() {
         };
 
         const dropRng = new SeededRandom((Date.now() ^ Math.round(sim.totalDamageDealt)) >>> 0);
+        let nextPityState = curSave.progression.pityCounters ?? DEFAULT_LOOT_PITY_STATE;
         if (victory || sim.wave >= 2) {
+          const baseRoll = dropRng.next();
+          const rawRarity =
+            baseRoll < 0.05
+              ? 'mythic'
+              : baseRoll < 0.18
+                ? 'legendary'
+                : baseRoll < 0.48
+                  ? 'epic'
+                  : baseRoll < 0.82
+                    ? 'rare'
+                    : 'common';
+          const pityRes = rollRarityWithPity(rawRarity, nextPityState);
+          nextPityState = pityRes.nextPity;
           droppedItem = generateEquipmentItem({
             rng: dropRng,
             itemLevel: Math.max(1, Math.min(curSave.player.level + 2, area.recommendedLevel + 2)),
+            rarity: pityRes.rarity,
             elementBias: boss.element,
+            bossId: boss.id,
           });
-          // Bag full → the drop is dismantled into resources instead of vanishing
-          const preview = addItemsWithOverflow(curSave.inventory.items, [droppedItem]);
-          if (preview.overflow.names.length > 0) autoDismantled = preview.overflow;
+          // Bag full or Auto-Salvage → item is dismantled into resources instead of vanishing
+          const preview = addItemsWithAutoSalvage(
+            curSave.inventory.items,
+            [droppedItem],
+            curSave.inventory.equipped,
+            previewLv.level,
+            curSave.settings.autoSalvage,
+          );
+          const dismantledNames = [...preview.salvaged.names, ...preview.overflow.names];
+          if (dismantledNames.length > 0) {
+            autoDismantled = {
+              essence: preview.salvaged.essence + preview.overflow.essence,
+              holyDust: preview.salvaged.holyDust + preview.overflow.holyDust,
+              materials: { ...preview.salvaged.materials, ...preview.overflow.materials },
+              names: dismantledNames,
+            };
+          }
         }
 
         // Check next area unlock on Guardian Boss defeat
@@ -712,7 +826,16 @@ export function App() {
             }
           }
 
-          const bag = addItemsWithOverflow(prev.inventory.items, droppedItem ? [droppedItem] : []);
+          const bag = addItemsWithAutoSalvage(
+            prev.inventory.items,
+            droppedItem ? [droppedItem] : [],
+            prev.inventory.equipped,
+            lv.level,
+            prev.settings.autoSalvage,
+          );
+          for (const [el, amt] of Object.entries(bag.salvaged.materials)) {
+            nextMaterials[el as ElementId] = (nextMaterials[el as ElementId] ?? 0) + (amt ?? 0);
+          }
           for (const [el, amt] of Object.entries(bag.overflow.materials)) {
             nextMaterials[el as ElementId] = (nextMaterials[el as ElementId] ?? 0) + (amt ?? 0);
           }
@@ -738,13 +861,16 @@ export function App() {
               ...prev.player,
               level: lv.level,
               exp: lv.exp,
-              essence: prev.player.essence + rewardEssence + bag.overflow.essence,
-              holyDust: prev.player.holyDust + (victory ? 3 : 1) + bag.overflow.holyDust,
+              essence:
+                prev.player.essence + rewardEssence + bag.salvaged.essence + bag.overflow.essence,
+              holyDust:
+                prev.player.holyDust + (victory ? 3 : 1) + bag.salvaged.holyDust + bag.overflow.holyDust,
             },
             progression: {
               ...prev.progression,
               unlockedAreas: nextUnlocked,
               clearedDungeons: nextCleared,
+              pityCounters: nextPityState,
               defeatedBosses: victory
                 ? {
                     ...prev.progression.defeatedBosses,
@@ -1916,11 +2042,15 @@ export function App() {
       const cur = saveRef.current;
       const target = cur.inventory.items.find((i) => i.uid === uid);
       if (!target || Object.values(cur.inventory.equipped).includes(uid)) return;
+      if (target.locked) {
+        showToast('Trang bị đang được Khóa — hãy Mở Khóa trước khi tháo dỡ.');
+        return;
+      }
       const yld = getDismantleYield(target);
       commitSave((prev) => {
         if (Object.values(prev.inventory.equipped).includes(uid)) return prev;
         const item = prev.inventory.items.find((i) => i.uid === uid);
-        if (!item) return prev;
+        if (!item || item.locked) return prev;
         const nextMats = { ...prev.inventory.materials };
         if (yld.materialElement && yld.materialAmount > 0) {
           nextMats[yld.materialElement] = (nextMats[yld.materialElement] ?? 0) + yld.materialAmount;
@@ -1961,7 +2091,12 @@ export function App() {
       return;
     }
     const rng = new SeededRandom((Date.now() ^ cur.inventory.items.length ^ cur.player.essence) >>> 0);
-    const rolled = openArcaneChest(rng, cur.player.level);
+    const currentPity = cur.progression.pityCounters ?? DEFAULT_LOOT_PITY_STATE;
+    const { item: rolled, nextPity, pityTriggered } = openArcaneChestWithPity(
+      rng,
+      cur.player.level,
+      currentPity,
+    );
     commitSave((prev) => {
       if (
         prev.inventory.items.length >= MAX_INVENTORY_CAPACITY ||
@@ -1976,14 +2111,304 @@ export function App() {
           ...prev.player,
           essence: prev.player.essence - ARCANE_CHEST_COST,
         },
+        progression: {
+          ...prev.progression,
+          pityCounters: nextPity,
+        },
         inventory: {
           ...prev.inventory,
           items: [rolled, ...prev.inventory.items],
         },
       };
     });
-    showToast(`Mở Rương Cổ Ngữ nhận được: ${rolled.name}!`);
+    if (pityTriggered === 'mythic') {
+      showToast(`★ BẢO HIỂM THẦN THOẠI KÍCH HOẠT! Nhận ${rolled.name}!`);
+    } else if (pityTriggered === 'legendary') {
+      showToast(`★ BẢO HIỂM HUYỀN THOẠI! Nhận ${rolled.name}!`);
+    } else {
+      showToast(`Mở Rương Cổ Ngữ nhận được: ${rolled.name}!`);
+    }
   }, [commitSave, showToast]);
+
+  // Doc 02: Rune Sockets, Tempering, Restore Stone, Lock Item, Auto-Salvage & Economy Sinks
+  const handleSocketRune = useCallback(
+    (uid: string, slotIndex: number, runeId: import('./core/types').RuneId) => {
+      const cur = saveRef.current;
+      if ((cur.inventory.runes?.[runeId] ?? 0) <= 0) {
+        showToast(`Bạn không có ${RUNES[runeId].nameVi} trong kho.`);
+        return;
+      }
+      let wordBanner: string | null = null;
+      commitSave((prev) => {
+        const have = prev.inventory.runes?.[runeId] ?? 0;
+        if (have <= 0) return prev;
+        const target = prev.inventory.items.find((i) => i.uid === uid);
+        if (!target) return prev;
+        const res = socketRune(target, slotIndex, runeId);
+        if (!res.changed) return prev;
+        const nextRunes = { ...(prev.inventory.runes ?? {}) };
+        nextRunes[runeId] = Math.max(0, have - 1);
+        if (res.returnedRune) {
+          nextRunes[res.returnedRune] = (nextRunes[res.returnedRune] ?? 0) + 1;
+        }
+        const rw = findActiveRuneWord(res.item.sockets);
+        if (rw) wordBanner = rw.nameVi;
+        soundEngine.playForge();
+        return {
+          ...prev,
+          inventory: {
+            ...prev.inventory,
+            runes: nextRunes,
+            items: prev.inventory.items.map((i) => (i.uid === uid ? res.item : i)),
+          },
+        };
+      });
+      if (wordBanner) {
+        showToast(`✦ Kích hoạt Từ Ngữ Cổ Ngữ [${wordBanner}]!`);
+      } else {
+        showToast(`Đã khảm ${RUNES[runeId].nameVi} thành công!`);
+      }
+    },
+    [commitSave, showToast],
+  );
+
+  const handleUnsocketRune = useCallback(
+    (uid: string, slotIndex: number) => {
+      let removedName: string | null = null;
+      commitSave((prev) => {
+        const target = prev.inventory.items.find((i) => i.uid === uid);
+        if (!target) return prev;
+        const res = unsocketRune(target, slotIndex);
+        if (!res.changed || !res.removedRune) return prev;
+        removedName = RUNES[res.removedRune].nameVi;
+        const nextRunes = { ...(prev.inventory.runes ?? {}) };
+        nextRunes[res.removedRune] = (nextRunes[res.removedRune] ?? 0) + 1;
+        soundEngine.playForge();
+        return {
+          ...prev,
+          inventory: {
+            ...prev.inventory,
+            runes: nextRunes,
+            items: prev.inventory.items.map((i) => (i.uid === uid ? res.item : i)),
+          },
+        };
+      });
+      if (removedName) showToast(`Đã tháo ${removedName} miễn phí về kho.`);
+    },
+    [commitSave, showToast],
+  );
+
+  const handlePunchSocket = useCallback(
+    (uid: string) => {
+      const cur = saveRef.current;
+      const target = cur.inventory.items.find((i) => i.uid === uid);
+      if (!target || !canAddSocketWithHammer(target)) return;
+      if ((cur.inventory.runeHammers ?? 0) <= 0) {
+        showToast('Thiếu Búa Cổ Ngữ (rơi từ Boss Tháp Tầng 5+).');
+        return;
+      }
+      commitSave((prev) => {
+        if ((prev.inventory.runeHammers ?? 0) <= 0) return prev;
+        const t = prev.inventory.items.find((i) => i.uid === uid);
+        if (!t) return prev;
+        const res = addSocketWithHammer(t);
+        if (!res.added) return prev;
+        soundEngine.playVictory();
+        return {
+          ...prev,
+          inventory: {
+            ...prev.inventory,
+            runeHammers: (prev.inventory.runeHammers ?? 1) - 1,
+            items: prev.inventory.items.map((i) => (i.uid === uid ? res.item : i)),
+          },
+        };
+      });
+      showToast('Đã dùng Búa Cổ Ngữ mở thêm 1 lỗ Khảm (tối đa 2 lỗ)!');
+    },
+    [commitSave, showToast],
+  );
+
+  const handleTemperItem = useCallback(
+    (uid: string, recipeId: import('./core/types').TemperRecipeId) => {
+      const cur = saveRef.current;
+      const target = cur.inventory.items.find((i) => i.uid === uid);
+      if (!target || !canTemperEquipment(target)) {
+        showToast('Trang bị đã hết lượt Tôi Luyện (hoặc chưa đạt phẩm Sử Thi).');
+        return;
+      }
+      const missing = describeMissing(cur.player, {
+        essence: TEMPER_ESSENCE_COST,
+        holyDust: TEMPER_DUST_COST,
+      });
+      if (missing) {
+        showToast(`${missing} để Tôi Luyện.`);
+        return;
+      }
+      let rolledText = '';
+      commitSave((prev) => {
+        if (
+          prev.player.essence < TEMPER_ESSENCE_COST ||
+          prev.player.holyDust < TEMPER_DUST_COST
+        ) {
+          return prev;
+        }
+        const t = prev.inventory.items.find((i) => i.uid === uid);
+        if (!t) return prev;
+        const rng = new SeededRandom((Date.now() ^ t.basePower ^ (t.temperCharges ?? 5)) >>> 0);
+        const res = temperEquipment(t, recipeId, rng);
+        if (!res) return prev;
+        rolledText = `+${res.rolled.value}${res.rolled.isPercent ? '%' : ''} ${res.rolled.label}`;
+        soundEngine.playForge();
+        return {
+          ...prev,
+          player: {
+            ...prev.player,
+            essence: prev.player.essence - TEMPER_ESSENCE_COST,
+            holyDust: prev.player.holyDust - TEMPER_DUST_COST,
+          },
+          inventory: {
+            ...prev.inventory,
+            items: prev.inventory.items.map((i) => (i.uid === uid ? res.item : i)),
+          },
+        };
+      });
+      if (rolledText) {
+        showToast(`Tôi Luyện [${TEMPER_RECIPES[recipeId].nameVi}]: ${rolledText}!`);
+      }
+    },
+    [commitSave, showToast],
+  );
+
+  const handleRestoreTemper = useCallback(
+    (uid: string) => {
+      const cur = saveRef.current;
+      const target = cur.inventory.items.find((i) => i.uid === uid);
+      if (!target || !canRestoreTemperCharges(target)) {
+        showToast('Trang bị này không thể phục hồi lượt Tôi Luyện thêm lần nữa.');
+        return;
+      }
+      if ((cur.inventory.restoreStones ?? 0) <= 0) {
+        showToast('Thiếu Tinh Thạch Phục Hồi (rơi từ Boss Tháp Tầng 5+).');
+        return;
+      }
+      commitSave((prev) => {
+        if ((prev.inventory.restoreStones ?? 0) <= 0) return prev;
+        const t = prev.inventory.items.find((i) => i.uid === uid);
+        if (!t) return prev;
+        const res = restoreTemperCharges(t);
+        if (!res.restored) return prev;
+        soundEngine.playVictory();
+        return {
+          ...prev,
+          inventory: {
+            ...prev.inventory,
+            restoreStones: (prev.inventory.restoreStones ?? 1) - 1,
+            items: prev.inventory.items.map((i) => (i.uid === uid ? res.item : i)),
+          },
+        };
+      });
+      showToast(`Đã phục hồi ${MAX_TEMPER_CHARGES}/${MAX_TEMPER_CHARGES} lượt Tôi Luyện!`);
+    },
+    [commitSave, showToast],
+  );
+
+  const handleToggleLockItem = useCallback(
+    (uid: string) => {
+      let lockedNow = false;
+      commitSave((prev) => ({
+        ...prev,
+        inventory: {
+          ...prev.inventory,
+          items: prev.inventory.items.map((i) => {
+            if (i.uid !== uid) return i;
+            lockedNow = !i.locked;
+            return { ...i, locked: lockedNow };
+          }),
+        },
+      }));
+      showToast(lockedNow ? 'Đã khóa trang bị (chống tháo dỡ & tự động hủy).' : 'Đã mở khóa trang bị.');
+    },
+    [commitSave, showToast],
+  );
+
+  const handleTransmuteMaterials = useCallback(
+    (sourceEl: ElementId, targetEl: ElementId) => {
+      if (sourceEl === targetEl) {
+        showToast('Hãy chọn 2 nguyên tố khác nhau để chuyển hóa.');
+        return;
+      }
+      const cur = saveRef.current;
+      if ((cur.inventory.materials[sourceEl] ?? 0) < TRANSMUTE_CRYSTAL_IN) {
+        showToast(`Thiếu Tinh Thể ${ELEMENTS[sourceEl].name} (cần ${TRANSMUTE_CRYSTAL_IN}).`);
+        return;
+      }
+      const missing = describeMissing(cur.player, { essence: TRANSMUTE_ESSENCE_COST });
+      if (missing) {
+        showToast(`${missing} để chuyển hóa.`);
+        return;
+      }
+      commitSave((prev) => {
+        const res = transmuteMaterials(prev.inventory.materials, prev.player.essence, sourceEl, targetEl);
+        if (!res) return prev;
+        soundEngine.playForge();
+        return {
+          ...prev,
+          player: { ...prev.player, essence: res.essence },
+          inventory: { ...prev.inventory, materials: res.materials },
+        };
+      });
+      showToast(
+        `Đã chuyển hóa ${TRANSMUTE_CRYSTAL_IN} ${ELEMENTS[sourceEl].name} → +${TRANSMUTE_CRYSTAL_OUT} ${ELEMENTS[targetEl].name}!`,
+      );
+    },
+    [commitSave, showToast],
+  );
+
+  const handleCraftRune = useCallback(
+    (runeId: import('./core/types').RuneId) => {
+      const cur = saveRef.current;
+      const def = RUNES[runeId];
+      if (def.element && (cur.inventory.materials[def.element] ?? 0) < RUNE_CRAFT_CRYSTALS) {
+        showToast(`Thiếu Tinh Thể ${ELEMENTS[def.element].name} (cần ${RUNE_CRAFT_CRYSTALS}).`);
+        return;
+      }
+      const missing = describeMissing(cur.player, {
+        essence: def.element ? RUNE_CRAFT_ESSENCE : TACTICAL_RUNE_ESSENCE_COST,
+        holyDust: def.element ? 0 : TACTICAL_RUNE_DUST_COST,
+      });
+      if (missing) {
+        showToast(`${missing} để ghép ${def.nameVi}.`);
+        return;
+      }
+      commitSave((prev) => {
+        const res = craftRune(prev.inventory.materials, prev.player.essence, prev.player.holyDust, runeId);
+        if (!res) return prev;
+        soundEngine.playVictory();
+        const nextRunes = { ...(prev.inventory.runes ?? {}) };
+        nextRunes[runeId] = (nextRunes[runeId] ?? 0) + 1;
+        return {
+          ...prev,
+          player: { ...prev.player, essence: res.essence, holyDust: res.holyDust },
+          inventory: { ...prev.inventory, materials: res.materials, runes: nextRunes },
+        };
+      });
+      showToast(`Đã ghép thành công ${def.nameVi}!`);
+    },
+    [commitSave, showToast],
+  );
+
+  const handleUpdateAutoSalvage = useCallback(
+    (config: import('./core/types').AutoSalvageConfig) => {
+      commitSave((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          autoSalvage: config,
+        },
+      }));
+    },
+    [commitSave],
+  );
 
   // RPG Attribute Allocation (INT / VIT / WIS / AGI) with live mid-dungeon hot-update
   const handleAllocateAttribute = useCallback(
@@ -2450,6 +2875,13 @@ export function App() {
               onTransferEnhance={handleTransferEnhance}
               onDismantleItem={handleDismantleItem}
               onOpenArcaneChest={handleOpenArcaneChest}
+              onSocketRune={handleSocketRune}
+              onUnsocketRune={handleUnsocketRune}
+              onPunchSocket={handlePunchSocket}
+              onTemperItem={handleTemperItem}
+              onRestoreTemper={handleRestoreTemper}
+              onTransmuteMaterials={handleTransmuteMaterials}
+              onCraftRune={handleCraftRune}
               onClose={() => setActivePanel('none')}
             />
           )}
@@ -2464,6 +2896,8 @@ export function App() {
               onUpgradeRelic={handleUpgradeRelic}
               onAllocateAttribute={handleAllocateAttribute}
               onResetAttributes={handleResetAttributes}
+              onToggleLockItem={handleToggleLockItem}
+              onUpdateAutoSalvage={handleUpdateAutoSalvage}
               onClose={() => setActivePanel('none')}
             />
           )}
@@ -2581,6 +3015,8 @@ export function App() {
           onUpgradeRelic={handleUpgradeRelic}
           onAllocateAttribute={handleAllocateAttribute}
           onResetAttributes={handleResetAttributes}
+          onToggleLockItem={handleToggleLockItem}
+          onUpdateAutoSalvage={handleUpdateAutoSalvage}
           onClose={() => setInDungeonBagOpen(false)}
         />
       )}

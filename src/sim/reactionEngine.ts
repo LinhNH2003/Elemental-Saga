@@ -18,9 +18,11 @@ export function applyElementalAura(
   incomingElement: ElementId,
   stacks: number,
   currentIcd: number,
+  durationBonus = 0,
 ): ReactionTriggerResult {
   const nextAuras = currentAuras.map((a) => ({ ...a }));
   const elDef = ELEMENTS[incomingElement];
+  const effectiveDuration = elDef.auraDuration + Math.max(0, durationBonus);
   const distinctExisting = nextAuras
     .filter((a) => a.element !== incomingElement && a.remaining > 0)
     .sort((a, b) => b.remaining - a.remaining);
@@ -82,8 +84,8 @@ export function applyElementalAura(
   const existingSame = nextAuras.find((a) => a.element === incomingElement);
   if (existingSame) {
     existingSame.stacks = Math.min(3, existingSame.stacks + stacks);
-    existingSame.remaining = elDef.auraDuration;
-    existingSame.maxDuration = elDef.auraDuration;
+    existingSame.remaining = effectiveDuration;
+    existingSame.maxDuration = effectiveDuration;
   } else {
     if (nextAuras.length >= 3) {
       nextAuras.sort((a, b) => a.remaining - b.remaining);
@@ -92,8 +94,8 @@ export function applyElementalAura(
     nextAuras.push({
       element: incomingElement,
       stacks: Math.min(3, stacks),
-      remaining: elDef.auraDuration,
-      maxDuration: elDef.auraDuration,
+      remaining: effectiveDuration,
+      maxDuration: effectiveDuration,
     });
   }
 

@@ -1,8 +1,10 @@
 import { ASPECT_MAP } from '../content/aspects';
 import { ELEMENT_IDS } from '../content/elements';
 import { EQUIPMENT_SETS, RARITY_META, RELIC_MAP } from '../content/equipment';
+import { findActiveRuneWord, RUNES } from '../content/itemization';
 import { TALENT_NODES } from '../content/talents';
 import {
+  AffixStat,
   AttributeKey,
   ComputedPlayerStats,
   ElementId,
@@ -11,6 +13,7 @@ import {
   PlayerAttributes,
   SaveGame,
   TalentKeystoneId,
+  UniquePowerId,
 } from '../core/types';
 
 export const ATTRIBUTE_META: Record<
@@ -231,14 +234,26 @@ export function spentTalentPoints(talents: Record<string, number>): number {
 export function computeItemEffectivePower(item: EquipmentItem): number {
   const rarityMult = RARITY_META[item.rarity].mult;
   // Item Level scales linearly so a high-level Blue can outscale a low-level Legendary (GDD 8.4)
+  // Enhancement scales linearly (+8% per level) while +5/+10/+15 milestones boost affixes directly (Doc 02 §2.1)
   const levelScale = 1 + (item.itemLevel - 1) * 0.14;
-  const enhanceScale = 1 + item.enhanceLevel * 0.11;
+  const enhanceScale = 1 + item.enhanceLevel * 0.08;
   return Math.round(item.basePower * rarityMult * levelScale * enhanceScale);
 }
 
 export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
   const level = save.player.level;
   const elementDamage: Record<ElementId, number> = {
+    fire: 0,
+    water: 0,
+    ice: 0,
+    lightning: 0,
+    wind: 0,
+    earth: 0,
+    nature: 0,
+    light: 0,
+    dark: 0,
+  };
+  const elementPenetration: Record<ElementId, number> = {
     fire: 0,
     water: 0,
     ice: 0,
@@ -269,15 +284,59 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
   let manaOnReaction = 0;
   let shieldOnCast = 0;
   let offlineBonus = 0;
+  let auraDurationBonus = 0;
+  let breakPowerBonus = 0;
+  let ultimateChargeBonus = 0;
+  let healPowerBonus = 0;
 
   if ((attrs.int ?? 0) > 0) {
     const intElemBonus = (attrs.int ?? 0) * 0.01;
     for (const el of ELEMENT_IDS) elementDamage[el] += intElemBonus;
   }
 
+  const applyGearStat = (stat: AffixStat['stat'], scaled: number) => {
+    switch (stat) {
+      case 'spellPower':
+        spellPower += scaled;
+        break;
+      case 'maxHp':
+        maxHp += scaled;
+        break;
+      case 'critRate':
+        critRate += scaled / 100;
+        break;
+      case 'critDamage':
+        critDamage += scaled / 100;
+        break;
+      case 'elementDamage':
+        for (const el of ELEMENT_IDS) elementDamage[el] += scaled / 100;
+        break;
+      case 'reactionDamage':
+        reactionDamage += scaled / 100;
+        break;
+      case 'maxMana':
+        maxMana += scaled;
+        break;
+      case 'manaRegen':
+        manaRegen += scaled;
+        break;
+      case 'castSpeed':
+        castSpeed += scaled / 100;
+        break;
+      case 'cdr':
+        cdr += scaled / 100;
+        break;
+      case 'shieldPower':
+        shieldPower += scaled / 100;
+        break;
+    }
+  };
+
   // Equipped gear
   const equippedItems: EquipmentItem[] = [];
   const setCounts: Partial<Record<EquipmentSetId, number>> = {};
+  const uniquePowerSet = new Set<UniquePowerId>();
+  const activeRuneWords: { id: string; nameVi: string; itemUid: string; descriptionVi: string; colorHex: string }[] = [];
 
   for (const uid of Object.values(save.inventory.equipped)) {
     if (!uid) continue;
@@ -285,6 +344,10 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     if (!item) continue;
     equippedItems.push(item);
     setCounts[item.setId] = (setCounts[item.setId] ?? 0) + 1;
+
+    if (item.uniquePowerId) {
+      uniquePowerSet.add(item.uniquePowerId);
+    }
 
     const effPower = computeItemEffectivePower(item);
     if (item.slot === 'staff') {
@@ -305,45 +368,66 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
 
     for (const af of item.affixes) {
       const scaled = af.value * (1 + item.enhanceLevel * 0.05);
-      switch (af.stat) {
-        case 'spellPower':
-          spellPower += scaled;
-          break;
-        case 'maxHp':
-          maxHp += scaled;
-          break;
-        case 'critRate':
-          critRate += scaled / 100;
-          break;
-        case 'critDamage':
-          critDamage += scaled / 100;
-          break;
-        case 'elementDamage':
-          for (const el of ELEMENT_IDS) elementDamage[el] += scaled / 100;
-          break;
-        case 'reactionDamage':
-          reactionDamage += scaled / 100;
-          break;
-        case 'maxMana':
-          maxMana += scaled;
-          break;
-        case 'manaRegen':
-          manaRegen += scaled;
-          break;
-        case 'castSpeed':
-          castSpeed += scaled / 100;
-          break;
-        case 'cdr':
-          cdr += scaled / 100;
-          break;
-        case 'shieldPower':
-          shieldPower += scaled / 100;
-          break;
-      }
+      applyGearStat(af.stat, scaled);
+    }
+
+    // Deterministic Temper Affix (Doc 02 §2.2B)
+    if (item.temperAffix) {
+      applyGearStat(item.temperAffix.stat, item.temperAffix.value);
     }
 
     if (item.engraving) {
       elementDamage[item.engraving.element] += item.engraving.bonusPercent / 100;
+    }
+
+    // Socketed Runes & 2-Rune Words (Doc 02 §2.2A)
+    if (item.sockets && item.sockets.length > 0) {
+      for (const runeId of item.sockets) {
+        if (!runeId) continue;
+        const r = RUNES[runeId];
+        if (!r) continue;
+        if (r.element && r.penBonus) {
+          elementPenetration[r.element] += r.penBonus;
+        }
+        if (r.auraDurationBonus) {
+          auraDurationBonus += r.auraDurationBonus;
+        }
+        if (r.breakPowerBonus) {
+          breakPowerBonus += r.breakPowerBonus;
+        }
+        if (r.ultimateChargeBonus) {
+          ultimateChargeBonus += r.ultimateChargeBonus;
+        }
+        if (r.shieldHealBonus) {
+          shieldPower += r.shieldHealBonus;
+          healPowerBonus += r.shieldHealBonus;
+        }
+      }
+
+      const rw = findActiveRuneWord(item.sockets);
+      if (rw) {
+        activeRuneWords.push({
+          id: rw.id,
+          nameVi: rw.nameVi,
+          itemUid: item.uid,
+          descriptionVi: rw.descriptionVi,
+          colorHex: rw.colorHex,
+        });
+        if (rw.bonuses.elementDamage) {
+          for (const [el, bonus] of Object.entries(rw.bonuses.elementDamage) as [ElementId, number][]) {
+            if (typeof bonus === 'number') elementDamage[el] += bonus;
+          }
+        }
+        if (rw.bonuses.reactionDamage) reactionDamage += rw.bonuses.reactionDamage;
+        if (rw.bonuses.castSpeed) castSpeed += rw.bonuses.castSpeed;
+        if (rw.bonuses.shieldPower) shieldPower += rw.bonuses.shieldPower;
+        if (rw.bonuses.maxHp) maxHp += rw.bonuses.maxHp;
+        if (rw.bonuses.critDamage) critDamage += rw.bonuses.critDamage;
+        if (rw.bonuses.manaRegen) manaRegen += rw.bonuses.manaRegen;
+        if (rw.bonuses.breakPowerBonus) breakPowerBonus += rw.bonuses.breakPowerBonus;
+        if (rw.bonuses.ultimateChargeBonus) ultimateChargeBonus += rw.bonuses.ultimateChargeBonus;
+        if (rw.bonuses.healPowerBonus) healPowerBonus += rw.bonuses.healPowerBonus;
+      }
     }
   }
 
@@ -432,11 +516,14 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     }
   }
 
-  // Relics
+  // Relics (also grant deduplicated Build-Defining Unique Powers — Doc 02 §2.1)
   for (const [relicId, relicLevel] of Object.entries(save.inventory.relics)) {
     if (!relicLevel || relicLevel <= 0) continue;
     const def = RELIC_MAP[relicId];
     if (!def) continue;
+    if (def.uniquePowerId) {
+      uniquePowerSet.add(def.uniquePowerId);
+    }
     const val = def.baseValue + (relicLevel - 1) * def.perLevelValue;
     switch (def.bonusType) {
       case 'reaction_damage':
@@ -528,6 +615,27 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
   // Research progress bonus: +1.2% Reaction Damage per discovered reaction, capped at +60% (GDD §5.8)
   reactionDamage += Math.min(0.6, save.magic.discoveredReactions.length * 0.012);
 
+  // Unique Power: Elemental Converter (Lõi Hội Tụ Đa Nguyên — deduplicated single activation)
+  // Converts 50% of highest elementDamage bonus onto every other element.
+  if (uniquePowerSet.has('elemental_converter')) {
+    let maxEl: ElementId = 'fire';
+    let maxVal = -Infinity;
+    for (const el of ELEMENT_IDS) {
+      if (elementDamage[el] > maxVal) {
+        maxVal = elementDamage[el];
+        maxEl = el;
+      }
+    }
+    if (maxVal > 0) {
+      const converted = maxVal * 0.5;
+      for (const el of ELEMENT_IDS) {
+        if (el !== maxEl) {
+          elementDamage[el] += converted;
+        }
+      }
+    }
+  }
+
   spellPower = Math.round(spellPower * (1 + spellPowerPct));
 
   return {
@@ -550,5 +658,12 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
     offlineBonus,
     activeSets,
     activeKeystones,
+    elementPenetration,
+    auraDurationBonus,
+    breakPowerBonus,
+    ultimateChargeBonus,
+    healPowerBonus,
+    activeUniquePowers: Array.from(uniquePowerSet),
+    activeRuneWords,
   };
 }
