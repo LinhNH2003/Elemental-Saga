@@ -2,7 +2,7 @@
 
 **Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển, gói nâng cấp ARPG 2025–2026 và đối chiếu với bản triển khai thực tế.**
 
-- Phiên bản: 1.5 — Đã triển khai & kiểm thử hoàn tất **Mục 1 (Chiến đấu & Cảm giác tay)**, **Mục 2 (Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame)** và **Mục 3 (Endgame Loop, Ấn Ký Hầm Ngục, Sự Kiện Động & Cộng Hưởng Idle)** trên nền v1.4 (`60/60` unit tests PASS); các mục 5, 6 đang ở trạng thái ĐỀ XUẤT (*Mục 4 tạm bỏ qua theo chỉ đạo*).
+- Phiên bản: 1.5 — Đã triển khai & kiểm thử hoàn tất **Mục 1 (Chiến đấu & Cảm giác tay)**, **Mục 2 (Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame)** và **Mục 3 (Endgame Loop, Ấn Ký Hầm Ngục, Sự Kiện Động & Cộng Hưởng Idle)** trên nền v1.4 (`60/60` unit tests PASS); **Mục 4 (UI/UX ARPG)**, **Mục 5** và **Mục 6** đã có đặc tả ở trạng thái ĐỀ XUẤT.
 - Ngày cập nhật: 27/11/2026
 - Định dạng: Markdown (`.md`)
 - Ngôn ngữ: Tiếng Việt
@@ -30,7 +30,7 @@
 - [Mục 1. Nâng cấp Chiến đấu Hành động, Cảm giác Tay & Tương tác Môi trường](upgrades/01-nang-cap-chien-dau-va-cam-giac-tay.md) — **`ĐÃ TRIỂN KHAI (v1.5)`**
 - [Mục 2. Nâng cấp Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame](upgrades/02-nang-cap-itemization-che-tao-va-kinh-te.md) — **`ĐÃ TRIỂN KHAI (v1.5)`**
 - [Mục 3. Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục, Sự kiện Động & Cộng hưởng Idle](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md) — **`ĐÃ TRIỂN KHAI (v1.5)`**
-- **Mục 4. Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026** — **`TẠM BỎ QUA (DEFERRED)`** *(không triển khai trong gói v1.5; giữ nguyên thiết kế UI hiện tại).*
+- [Mục 4. Nâng cấp UI / UX theo Chuẩn ARPG 2025–2026](upgrades/04-nang-cap-ui-ux-arpg-2025-2026.md) — **`ĐỀ XUẤT (Ưu tiên P0–P1)`**
 - [Mục 5. Nâng cấp Đồ họa 3D, VFX Nguyên tố, Khí quyển Vùng & Âm thanh Đa lớp](upgrades/05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md) — **`ĐỀ XUẤT`**
 - [Mục 6. Nâng cấp Kiến trúc Kỹ thuật, Pooling, Balance Simulator & Save v5](upgrades/06-nang-cap-kien-truc-hieu-nang-va-save-v5.md) — **`ĐỀ XUẤT`**
 
