@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ELITE_AFFIXES } from '../../content/eliteAffixes';
 import { ELEMENTS } from '../../content/elements';
 import { SPELL_MAP } from '../../content/spells';
 import {
@@ -808,10 +809,16 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             </select>
           </div>
 
-          {/* Active Self-Buffs & Environmental Field Aura Strip */}
+          {/* Active Self-Buffs, Counter Cue & Environmental Field Aura Strip */}
           {((snapshot.playerBuffs && snapshot.playerBuffs.length > 0) ||
-            (snapshot.activeFieldLabels && snapshot.activeFieldLabels.length > 0)) && (
+            (snapshot.activeFieldLabels && snapshot.activeFieldLabels.length > 0) ||
+            snapshot.perfectDodgeCounterReady) && (
             <div className="flex flex-wrap items-center gap-1 pt-0.5 pointer-events-none">
+              {snapshot.perfectDodgeCounterReady && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c2620]/95 border border-[#34d399] text-[#6ee7b7] text-[9px] font-extrabold whitespace-nowrap shadow">
+                  ✦ Phản Công +50% Phá Thế
+                </span>
+              )}
               {snapshot.playerBuffs?.map((buff) => (
                 <span
                   key={buff.id}
@@ -896,6 +903,103 @@ export const CombatHud: React.FC<CombatHudProps> = ({
               />
             </div>
 
+            {/* Posture Break 2.0 Bar (Bosses & Dungeon Elites) */}
+            {(snapshot.bossMaxStagger ?? 0) > 0 && (
+              <div className="mt-1 flex items-center gap-1.5" data-testid="posture-bar-row">
+                <span
+                  className={`text-[8.5px] font-extrabold uppercase tracking-wide shrink-0 whitespace-nowrap ${
+                    snapshot.bossPosture?.staggered
+                      ? 'text-[#fda4af] animate-pulse'
+                      : snapshot.bossTelegraph?.interruptible
+                        ? 'text-[#fde047]'
+                        : 'text-[#e6b85c]'
+                  }`}
+                >
+                  {snapshot.bossPosture?.staggered
+                    ? `★ SUY YẾU ${snapshot.bossPosture.staggerTimer.toFixed(1)}s`
+                    : snapshot.bossTelegraph?.interruptible
+                      ? '⚡ TỤ LỰC (+60% PHÁ)'
+                      : 'Thế Thủ'}
+                </span>
+                <div className="relative flex-1 h-1.5 bg-[#161c2e] rounded-full overflow-hidden border border-[#3a3120]">
+                  <div
+                    className="h-full transition-all duration-100"
+                    style={{
+                      width: `${
+                        snapshot.bossPosture?.staggered
+                          ? Math.max(0, Math.min(100, (snapshot.bossPosture.staggerTimer / 4.5) * 100))
+                          : snapshot.bossPosture
+                            ? Math.max(
+                                0,
+                                Math.min(
+                                  100,
+                                  (snapshot.bossPosture.posture / Math.max(1, snapshot.bossPosture.maxPosture)) * 100,
+                                ),
+                              )
+                            : Math.max(
+                                0,
+                                Math.min(
+                                  100,
+                                  ((snapshot.bossStagger ?? 0) / Math.max(1, snapshot.bossMaxStagger ?? 1)) * 100,
+                                ),
+                              )
+                      }%`,
+                      background: snapshot.bossPosture?.staggered
+                        ? 'linear-gradient(90deg, #f43f5e, #fbbf24)'
+                        : snapshot.bossTelegraph?.interruptible
+                          ? '#fde047'
+                          : 'linear-gradient(90deg, #d97706, #fbbf24)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Elite Affixes, Ward, Frost Aegis & Boss Mechanic Hint */}
+            {((snapshot.bossActiveAffixes && snapshot.bossActiveAffixes.length > 0) ||
+              snapshot.bossFrostAegisActive ||
+              snapshot.bossWardElement ||
+              snapshot.bossMechanicHint) && (
+              <div className="mt-1 flex flex-wrap items-center gap-1 text-[8.5px] font-extrabold">
+                {snapshot.bossActiveAffixes?.map((affixId) => {
+                  const def = ELITE_AFFIXES[affixId];
+                  if (!def) return null;
+                  return (
+                    <span
+                      key={affixId}
+                      title={def.descriptionVi}
+                      data-testid={`elite-affix-${affixId}`}
+                      className="px-1.5 py-0.5 rounded bg-[#141a2e] border whitespace-nowrap"
+                      style={{ borderColor: `${def.color}aa`, color: def.color }}
+                    >
+                      ◆ {def.shortTag}
+                    </span>
+                  );
+                })}
+                {snapshot.bossFrostAegisActive && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#0c2738] border border-[#38bdf8]/80 text-[#7dd3fc] whitespace-nowrap">
+                    ❄ Băng Giáp (-40%)
+                  </span>
+                )}
+                {snapshot.bossWardElement && (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-[#1b1f33] border whitespace-nowrap"
+                    style={{
+                      borderColor: `${ELEMENTS[snapshot.bossWardElement].colorHex}99`,
+                      color: ELEMENTS[snapshot.bossWardElement].colorHex,
+                    }}
+                  >
+                    Kháng {ELEMENTS[snapshot.bossWardElement].name}
+                  </span>
+                )}
+                {snapshot.bossMechanicHint && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#2a1f14] border border-[#f59e0b]/60 text-[#fde68a] truncate max-w-full">
+                    ! {snapshot.bossMechanicHint}
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Elemental Auras, Tier Drop Rate & Floor Status */}
             <div className="mt-1 flex items-center justify-between gap-1.5 min-h-[16px] text-[9px] sm:text-[10px]">
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
@@ -918,11 +1022,24 @@ export const CombatHud: React.FC<CombatHudProps> = ({
                     Choáng {snapshot.bossStunned.toFixed(1)}s
                   </span>
                 )}
-                {snapshot.thermalCores.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#421c14] text-[#fb923c] font-bold shrink-0">
-                    Lõi Nhiệt: {snapshot.thermalCores.length}
-                  </span>
-                )}
+                {snapshot.thermalCores.length > 0 && (() => {
+                  const firstKind = snapshot.thermalCores[0]?.kind ?? 'thermal_core';
+                  const constructLabel =
+                    firstKind === 'volt_pylon'
+                      ? 'Trụ Tụ Điện'
+                      : firstKind === 'ice_wall'
+                        ? 'Tường Băng'
+                        : firstKind === 'revival_seed'
+                          ? 'Hạt Hồi Sinh'
+                          : firstKind === 'safe_zone'
+                            ? 'Vùng An Toàn'
+                            : 'Lõi Nhiệt';
+                  return (
+                    <span className="px-1.5 py-0.5 rounded bg-[#421c14] text-[#fb923c] font-bold shrink-0">
+                      {constructLabel}: {snapshot.thermalCores.length}
+                    </span>
+                  );
+                })()}
                 {snapshot.bossAuras.length === 0 ? (
                   <span className="text-[#8a9cb8] truncate">
                     {dungeon

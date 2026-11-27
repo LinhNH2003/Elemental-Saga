@@ -973,6 +973,7 @@ export function App() {
       spellMastery: curSave.magic.spellMastery,
       autoEnabled: curSave.settings.autoBattleEnabled,
       strategy: curSave.settings.autoStrategy,
+      reducedEffects: curSave.settings.animationQuality === 'performance',
     });
 
     combatSimRef.current = sim;
@@ -2229,6 +2230,7 @@ export function App() {
   // Settings & Save Import/Export/Reset
   const handleChangeQuality = useCallback(
     (animationQuality: AnimationQuality) => {
+      combatSimRef.current?.setReducedEffects(animationQuality === 'performance');
       commitSave((prev) => ({
         ...prev,
         settings: { ...prev.settings, animationQuality },

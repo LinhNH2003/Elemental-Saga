@@ -262,6 +262,73 @@ export type EnvironmentalFieldKind =
   | 'sanctuary'
   | 'gravity';
 
+export type EnemyAffixId =
+  | 'molten_trail'
+  | 'arcane_orbit'
+  | 'storm_link'
+  | 'frost_aegis'
+  | 'vampiric_pulse'
+  | 'teleporter'
+  | 'mana_leech'
+  | 'frenzied'
+  | 'elemental_ward'
+  | 'summoner';
+
+export interface EnemyAffixDef {
+  id: EnemyAffixId;
+  nameVi: string;
+  shortTag: string;
+  color: string;
+  descriptionVi: string;
+  element: ElementId;
+}
+
+export interface BossPostureState {
+  posture: number;
+  maxPosture: number;
+  baseMaxPosture: number;
+  staggered: boolean;
+  staggerTimer: number;
+  breakCount: number;
+  interruptBonusActive: boolean;
+}
+
+export type FieldMutationId =
+  | 'electrified_pool'
+  | 'shattered_rink'
+  | 'fire_whirl'
+  | 'scalding_mist'
+  | 'blazing_brambles'
+  | 'blooming_sanctuary'
+  | 'crystalline_fracture'
+  | 'resonant_tempest'
+  | 'void_eclipse';
+
+export interface FieldMutationState {
+  mutationId: FieldMutationId;
+  nameVi: string;
+  triggerElement: ElementId;
+  remainingDuration: number;
+  color: string;
+}
+
+export interface InputBufferCommand {
+  kind: 'dodge' | 'cast' | 'ultimate';
+  slotIndex?: number;
+  expiresIn: number;
+}
+
+export interface InputBufferState {
+  command: InputBufferCommand | null;
+}
+
+export type BossConstructKind =
+  | 'thermal_core'
+  | 'volt_pylon'
+  | 'ice_wall'
+  | 'revival_seed'
+  | 'safe_zone';
+
 export interface SpellFieldConfig {
   kind: EnvironmentalFieldKind;
   radius: number;
@@ -812,6 +879,14 @@ export interface ThermalCoreEntity {
   hp: number;
   maxHp: number;
   element: ElementId;
+  kind?: BossConstructKind;
+  label?: string;
+  charge?: number;
+  maxCharge?: number;
+  timer?: number;
+  maxTimer?: number;
+  radius?: number;
+  safeElement?: ElementId;
 }
 
 export interface ActivePlayerBuff {
@@ -863,6 +938,10 @@ export interface HazardZone {
   accumulatedDamage?: number;
   fieldReactionCooldown?: number;
   empoweredFieldTag?: string;
+  mutation?: FieldMutationState | null;
+  hazardKind?: 'normal' | 'molten_trail' | 'death_bomb' | 'safe_zone' | 'teleporter_warn';
+  explodeDamage?: number;
+  blindRatio?: number;
 }
 
 export interface BossTelegraph {
@@ -888,6 +967,7 @@ export interface CombatVfxEvent {
     | 'tri_reaction'
     | 'field_reaction'
     | 'stagger_break'
+    | 'punish_burst'
     | 'omega_cast'
     | 'familiar_bolt'
     | 'biome_trigger'
@@ -965,6 +1045,11 @@ export interface DungeonEnemySnapshot {
   stagger?: number;
   maxStagger?: number;
   staggerBrokenTimer?: number;
+  posture?: BossPostureState;
+  affixes?: EnemyAffixId[];
+  wardElement?: ElementId;
+  frostAegisActive?: boolean;
+  isSummoned?: boolean;
   auras: ActiveAura[];
   stunned: number;
   armorShred: number;
@@ -1062,6 +1147,15 @@ export interface CombatSnapshot {
   bossStagger?: number;
   bossMaxStagger?: number;
   bossStaggerBroken?: number;
+  bossPosture?: BossPostureState;
+  bossActiveAffixes?: EnemyAffixId[];
+  bossWardElement?: ElementId;
+  bossFrostAegisActive?: boolean;
+  bossChaosPhaseElement?: ElementId;
+  bossMechanicHint?: string;
+  activeSlowMo?: boolean;
+  perfectDodgeCounterReady?: boolean;
+  punishBurstsTriggered?: number;
   bossDef: number;
   bossArmorShred: number;
   bossPhaseIndex: number;

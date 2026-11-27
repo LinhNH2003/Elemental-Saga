@@ -1,5 +1,6 @@
 import { AREAS, AREA_MAP, BOSSES } from '../content/areas';
 import { ELEMENT_IDS, ELEMENTS } from '../content/elements';
+import { rollEliteAffixes } from '../content/eliteAffixes';
 import { RARITY_META } from '../content/equipment';
 import { SeededRandom } from '../core/random';
 import {
@@ -9,6 +10,7 @@ import {
   DungeonProp,
   DungeonRoomRect,
   ElementId,
+  EnemyAffixId,
   EnemyArchetype,
   EnemyTier,
   EquipmentItem,
@@ -105,6 +107,7 @@ export interface DungeonEnemySpawn {
   aggroRadius: number;
   attackRange: number;
   attackInterval: number;
+  affixes?: EnemyAffixId[];
   bossDef?: BossDef;
 }
 
@@ -279,6 +282,7 @@ export function generateDungeonFloor(
   };
 
   const addElite = (x: number, z: number, archetype: 'brute' | 'warden', el: ElementId) => {
+    const affixes = rollEliteAffixes(safeFloor, () => rng.next());
     spawns.push({
       id: `elite_f${safeFloor}_${seq++}`,
       name: ELITE_WARDEN_NAMES[el],
@@ -295,6 +299,7 @@ export function generateDungeonFloor(
       aggroRadius: 14.5,
       attackRange: archetype === 'warden' ? 6.5 : 3.2,
       attackInterval: 2.75,
+      affixes,
     });
   };
 

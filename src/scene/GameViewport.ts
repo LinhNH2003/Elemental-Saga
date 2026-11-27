@@ -799,6 +799,33 @@ export class GameViewportEngine {
         if (ev.label) {
           this.emitProjectedCallout(ev.toX ?? 0, 4.3, ev.toZ ?? -4.2, ev.label, ev.colorHex ?? '#fde047', true);
         }
+      } else if (ev.type === 'field_reaction') {
+        this.trauma = Math.min(1, this.trauma + 0.34);
+        if (ev.label) {
+          this.emitProjectedCallout(ev.toX ?? 0, 3.2, ev.toZ ?? -2.5, ev.label, ev.colorHex ?? '#38bdf8', true);
+        }
+      } else if (ev.type === 'stagger_break') {
+        this.trauma = Math.min(1, this.trauma + 0.62);
+        this.bossRig?.animator?.playOnce('Hit', 'Idle', 0.12);
+        this.emitProjectedCallout(
+          ev.toX ?? 0,
+          4.5,
+          ev.toZ ?? -4.2,
+          ev.label ?? 'PHÁ THẾ!',
+          ev.colorHex ?? '#fde047',
+          true,
+        );
+      } else if (ev.type === 'punish_burst') {
+        this.trauma = Math.min(1, this.trauma + 0.72);
+        this.bossRig?.animator?.playOnce('Hit', 'Idle', 0.1);
+        this.emitProjectedCallout(
+          ev.toX ?? 0,
+          4.9,
+          ev.toZ ?? -4.2,
+          ev.label ?? 'TRỪNG PHẠT!',
+          ev.colorHex ?? '#f43f5e',
+          true,
+        );
       } else if (ev.type === 'level_up') {
         this.trauma = Math.min(1, this.trauma + 0.5);
         this.emitProjectedCallout(
@@ -1041,12 +1068,46 @@ export class GameViewportEngine {
         let mesh = this.coreMeshes.get(c.id);
         if (!mesh) {
           mesh = buildThermalCoreMesh(this.isSoftwareGl);
+          const kind = c.kind ?? 'thermal_core';
+          if (kind === 'safe_zone') {
+            mesh.scale.set(c.radius ? c.radius * 0.65 : 1.9, 0.14, c.radius ? c.radius * 0.65 : 1.9);
+          } else if (kind === 'ice_wall') {
+            mesh.scale.set(1.9, 1.45, 0.55);
+          } else if (kind === 'volt_pylon') {
+            mesh.scale.set(0.85, 1.75, 0.85);
+          } else if (kind === 'revival_seed') {
+            mesh.scale.set(0.9, 0.85, 0.9);
+          }
+          if (kind !== 'thermal_core') {
+            const tint =
+              kind === 'volt_pylon'
+                ? 0xc084fc
+                : kind === 'ice_wall'
+                  ? 0x67e8f9
+                  : kind === 'revival_seed'
+                    ? 0x4ade80
+                    : c.safeElement === 'dark'
+                      ? 0x8b5cf6
+                      : 0xfde047;
+            mesh.traverse((child) => {
+              if ((child as THREE.Mesh).isMesh) {
+                const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+                if (mat && 'color' in mat && mat.color) {
+                  mat.color.setHex(tint);
+                }
+                if (mat && 'emissive' in mat && mat.emissive) {
+                  mat.emissive.setHex(tint);
+                }
+              }
+            });
+          } else {
+            void upgradeThermalCoreFromGlb(mesh);
+          }
           this.scene.add(mesh);
-          void upgradeThermalCoreFromGlb(mesh);
           this.coreMeshes.set(c.id, mesh);
         }
         mesh.position.set(c.x, 0, c.z);
-        mesh.rotation.y += dt * 1.8;
+        mesh.rotation.y += dt * (c.kind === 'ice_wall' ? 0 : c.kind === 'safe_zone' ? 0.6 : 1.8);
       }
 
       this.vfx.syncTelegraphAndHazards(snapshot.bossTelegraph, snapshot.hazards);

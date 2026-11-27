@@ -571,6 +571,23 @@ export class SpellVfxSystem {
       );
       this.spawnShockwave(tx, 1.8, tz, elColor, 0.8, 5.4, 0.65);
       this.spawnParticles(tx, 1.8, tz, elColor, 28, 8.8, false);
+    } else if (ev.type === 'field_reaction') {
+      const fxColor = ev.colorHex ? Number.parseInt(ev.colorHex.replace('#', ''), 16) : elColor;
+      this.spawnMagicRing(tx, tz, fxColor, 1.0, 6.2, 0.85, 0.11, 2.6, 'reaction');
+      this.spawnBurstModel('React_Dual', tx, 0.15, tz, fxColor, 0.45, 1.35, 0.72, 2.5, undefined, ev.element);
+      this.spawnShockwave(tx, 1.2, tz, fxColor, 0.7, 4.8, 0.52);
+      this.spawnParticles(tx, 1.4, tz, fxColor, 22, 7.2, false);
+    } else if (ev.type === 'stagger_break') {
+      this.spawnMagicRing(tx, tz, 0xfde047, 1.1, 7.6, 0.95, 0.14, -2.8, 'tri');
+      this.spawnBurstModel('React_Break', tx, 0.25, tz, 0xfde047, 0.5, 1.65, 0.85, 3.2, undefined, ev.element);
+      this.spawnShockwave(tx, 1.9, tz, 0xf59e0b, 0.9, 6.2, 0.68);
+      this.spawnParticles(tx, 1.9, tz, 0xfde047, 32, 9.4, false);
+    } else if (ev.type === 'punish_burst') {
+      this.spawnMagicRing(tx, tz, 0xf43f5e, 1.3, 8.6, 1.05, 0.15, 3.2, 'tri');
+      this.spawnMagicRing(tx, tz, 0xfde047, 0.9, 6.4, 0.9, 0.12, -2.6, ev.element);
+      this.spawnBurstModel('React_Tri', tx, 0.25, tz, 0xf43f5e, 0.55, 1.85, 0.95, 3.4, undefined, ev.element);
+      this.spawnShockwave(tx, 2.0, tz, 0xfde047, 1.0, 7.0, 0.72);
+      this.spawnParticles(tx, 2.0, tz, 0xf43f5e, 36, 10.5, false);
     }
   }
 
@@ -724,9 +741,24 @@ export class SpellVfxSystem {
       }
       group.position.set(hz.x, 0.068, hz.z);
       group.scale.setScalar(hz.radius);
-      const baseRing = group.getObjectByName('base_ring');
+      const baseRing = group.getObjectByName('base_ring') as THREE.Mesh | undefined;
       if (baseRing) {
         baseRing.rotation.y += hz.fieldKind === 'gravity' ? -0.05 : hz.friendly ? 0.018 : 0.028;
+        const baseMat = baseRing.material as THREE.MeshBasicMaterial;
+        if (hz.mutation?.color) {
+          baseMat.color.set(hz.mutation.color);
+          baseMat.opacity = 0.85;
+        } else if (hz.hazardKind === 'death_bomb' || hz.hazardKind === 'teleporter_warn') {
+          const pulse = 0.6 + Math.abs(Math.sin(this.elapsed * 12)) * 0.35;
+          baseMat.color.setHex(hz.hazardKind === 'death_bomb' ? 0xfb7185 : 0xc084fc);
+          baseMat.opacity = pulse;
+        }
+      }
+      const haloRing = group.getObjectByName('halo_ring') as THREE.Mesh | undefined;
+      if (haloRing && hz.mutation?.color) {
+        const haloMat = haloRing.material as THREE.MeshBasicMaterial;
+        haloMat.color.set(hz.mutation.color);
+        haloMat.opacity = 0.85;
       }
       const totem = group.getObjectByName('totem_crystal');
       if (totem) {
