@@ -8,11 +8,11 @@ IndexedDB được đề xuất làm kho save chính vì hỗ trợ dữ liệu 
 | --- | --- |
 | metadata | `saveVersion` (`4`), createdAt, updatedAt, playTime, lastOfflineTimestamp. |
 | player | Level, EXP, `attributes` (`int/vit/wis/agi`), `starterElement`, `talents` (90 nút thiên phú), `unlockedTalentNodes` (danh sách nút đã khai mở vĩnh viễn bằng vật phẩm), currencies (`essence`, `holyDust`, `astralShards`). |
-| progression | Unlocked zones, bosses, dungeons, quests (bao gồm thưởng Lõi Đột Phá & Cổ Thư), achievements. |
+| progression | Unlocked zones, bosses, dungeons, quests (bao gồm thưởng Lõi Đột Phá & Cổ Thư), achievements, `pityCounters`, **`activeTowerMutators`**, **`selectedContractId`**, **`pinnacleTrophies`**, **`riftRecords`**, **`clearSpeed`**, **`restedInsight`**. |
 | magic | Unlocked spells (tới 45 phép), equipped spells (`2..5` ô theo cấp), mastery, aspects, reaction journal. |
-| inventory | Items, equipment slots, 9 elemental `materials`, **9 `breakthroughCores`**, **3 `spellTomes`** (`support/control/environment`), relics. |
+| inventory | Items (gồm `uniquePowerId`, `sockets`, `temperAffix`, `temperCharges`, `locked`), equipment slots, 9 elemental `materials`, **9 `breakthroughCores`**, **3 `spellTomes`** (`support/control/environment`), **`runes`**, **`runeHammers`**, **`restoreStones`**, **`pinnacleKeys`**, **`dungeonContracts`**, relics. |
 | idle | Active expeditions, selected farming activity, last claim state. |
-| settings | Audio (`soundEnabled`), graphics (`vfxQuality`), `screenShake`, control preferences, language. |
+| settings | Audio (`soundEnabled`, `sfxVolume`), graphics (`vfxQuality`), `screenShake`, `autoSalvage`, control preferences, language. |
 
 ### 13.3. Autosave và transaction
 

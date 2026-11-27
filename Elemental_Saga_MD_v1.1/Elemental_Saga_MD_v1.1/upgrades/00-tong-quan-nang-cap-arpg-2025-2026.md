@@ -3,7 +3,7 @@
 - **Trạng thái:** ĐANG TRIỂN KHAI (Đã hoàn tất & kiểm thử **Mục 1**, **Mục 2** và **Mục 3**; các mục 5, 6 đang ở trạng thái ĐỀ XUẤT)
 - **Phiên bản mục tiêu:** v1.5 (xây dựng trực tiếp trên nền v1.4 đã triển khai)
 - **Ngày cập nhật:** 27/11/2026
-- **Báo cáo triển khai chi tiết:** [07-bao-cao-trien-khai-muc-01-va-02.md](07-bao-cao-trien-khai-muc-01-va-02.md)
+- **Báo cáo triển khai chi tiết:** [07-bao-cao-trien-khai-muc-01-va-02.md](07-bao-cao-trien-khai-muc-01-va-02.md) · [08-bao-cao-trien-khai-muc-03.md](08-bao-cao-trien-khai-muc-03.md)
 - **Phạm vi:** Nâng tầm chiều sâu chiến đấu, itemization, vòng lặp endgame, đồ họa/VFX/âm thanh 3D và kiến trúc hiệu năng theo chuẩn ARPG hiện đại 2025–2026, giữ vững nguyên tắc **Offline-first Single-player** trên nền Web/Browser.
 
 ---
@@ -34,7 +34,8 @@ Tuy nhiên, đối chiếu với kỳ vọng trải nghiệm **Action RPG / Hybr
 | **Mục 4** | **Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026** | **TẠM BỎ QUA (DEFERRED)** | *Không tạo tài liệu triển khai ở đợt này theo chỉ đạo chủ sản phẩm.* | Giữ nguyên hiện trạng [13-ui-ux-va-hinh-anh.md](../13-ui-ux-va-hinh-anh.md) |
 | **Mục 5** | **Nâng cấp Đồ họa 3D, VFX Nguyên tố, Khí quyển Vùng & Âm thanh Đa lớp** | **ĐỀ XUẤT (Ưu tiên P2)** | [05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md](05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md) | [15-kien-truc-ky-thuat-de-xuat.md](../15-kien-truc-ky-thuat-de-xuat.md), [16-can-bang-hieu-nang-va-kiem-thu.md](../16-can-bang-hieu-nang-va-kiem-thu.md) |
 | **Mục 6** | **Nâng cấp Kiến trúc Kỹ thuật, Pooling, Balance Simulator & Save v5** | **ĐỀ XUẤT (Ưu tiên P1–P2)** | [06-nang-cap-kien-truc-hieu-nang-va-save-v5.md](06-nang-cap-kien-truc-hieu-nang-va-save-v5.md) | [14-luu-tru-du-lieu-va-trai-nghiem-offline.md](../14-luu-tru-du-lieu-va-trai-nghiem-offline.md), [15-kien-truc-ky-thuat-de-xuat.md](../15-kien-truc-ky-thuat-de-xuat.md) |
-| **Báo cáo** | **Báo cáo Triển khai & Nghiệm thu Mục 01 & Mục 02** | **ĐÃ HOÀN TẤT** | [07-bao-cao-trien-khai-muc-01-va-02.md](07-bao-cao-trien-khai-muc-01-va-02.md) | Tổng hợp chi tiết code, thông số & kết quả kiểm thử `53/53` tests |
+| **Báo cáo 01–02** | **Báo cáo Triển khai & Nghiệm thu Mục 01 & Mục 02** | **ĐÃ HOÀN TẤT** | [07-bao-cao-trien-khai-muc-01-va-02.md](07-bao-cao-trien-khai-muc-01-va-02.md) | Tổng hợp chi tiết code, thông số & kết quả kiểm thử `53/53` tests |
+| **Báo cáo 03** | **Báo cáo Triển khai & Nghiệm thu Mục 03** | **ĐÃ HOÀN TẤT** | [08-bao-cao-trien-khai-muc-03.md](08-bao-cao-trien-khai-muc-03.md) | Tổng hợp chi tiết Endgame, Mutators, Room Events, Pinnacle, Rift, Synergy & `60/60` tests |
 
 > **Lưu ý quan trọng về Mục 4:** Hạng mục **4. Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026** (ví dụ: đại tu bố cục HUD diegetic, so sánh tooltip nâng cao, điều hướng mới) **tạm thời bỏ qua** trong gói v1.5 để tập trung toàn lực vào chiều sâu gameplay cốt lõi, itemization, endgame, đồ họa 3D/âm thanh và nền tảng kỹ thuật. Mọi hạng mục khác trong gói v1.5 đều được thiết kế để gắn vừa khít vào cấu trúc UI hiện hành mà không đòi hỏi đại tu giao diện.
 
