@@ -1,8 +1,8 @@
 # Mục 3 — Nâng Cấp Endgame Loop, Ấn Ký Hầm Ngục, Sự Kiện Động & Cộng Hưởng Idle (v1.5)
 
-- **Trạng thái:** ĐỀ XUẤT
+- **Trạng thái:** ĐÃ TRIỂN KHAI & KIỂM THỬ (v1.5 — 60/60 unit tests & browser verified)
 - **Liên kết tài liệu gốc:** [10-noi-dung-pve-va-hoat-dong.md](../10-noi-dung-pve-va-hoat-dong.md), [11-idle-expedition-va-offline-rewards.md](../11-idle-expedition-va-offline-rewards.md)
-- **Module dự kiến tác động:** `src/core/types.ts`, `src/sim/dungeonMap.ts`, `src/sim/combatSim.ts`, `src/sim/offlineCalculator.ts`, `src/content/areas.ts`
+- **Module đã triển khai:** `src/core/types.ts`, `src/content/endgame.ts`, `src/sim/dungeonMap.ts`, `src/sim/combatSim.ts`, `src/sim/offlineCalculator.ts`, `src/persistence/saveManager.ts`, `src/scene/GameViewport.ts`, `src/ui/panels/WorldAndIdlePanels.tsx`, `src/ui/combat/CombatHud.tsx`, `src/ui/modals/GameModals.tsx`, `src/App.tsx`, `src/tests/endgameUpgrade03.test.ts`
 
 ---
 

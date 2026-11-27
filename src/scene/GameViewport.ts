@@ -101,6 +101,7 @@ export class GameViewportEngine {
   private currentDungeonKey: string | null = null;
   private dungeonEnemyRigs: Map<string, DungeonEnemyRig> = new Map();
   private lootDropRigs: Map<string, LootDropRig> = new Map();
+  private dungeonEventMeshes: Map<string, THREE.Group> = new Map();
   private targetReticle: THREE.Group;
   private followCamLookAt = new THREE.Vector3(0, 1.4, 20);
   private mageRig: MageRig;
@@ -183,7 +184,7 @@ export class GameViewportEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 0.65 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -484,6 +485,10 @@ export class GameViewportEngine {
       this.scene.remove(drop.root);
     }
     this.lootDropRigs.clear();
+    for (const evMesh of this.dungeonEventMeshes.values()) {
+      this.scene.remove(evMesh);
+    }
+    this.dungeonEventMeshes.clear();
     this.targetReticle.visible = false;
   }
 
@@ -653,7 +658,7 @@ export class GameViewportEngine {
         this.frameId = window.setTimeout(poll, 5);
       } else {
         if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 80);
+        this.frameId = window.setTimeout(cb, 24);
       }
     };
     this.frameId = window.setTimeout(poll, 5);
@@ -967,6 +972,96 @@ export class GameViewportEngine {
           if (!activeLootIds.has(id)) {
             this.scene.remove(rig.root);
             this.lootDropRigs.delete(id);
+          }
+        }
+
+        // Doc 03 §2.2: Sync glowing 3D Dynamic Dungeon Room Event shrines/chests/altars/rifts
+        const activeEventIds = new Set<string>();
+        for (const ev of dSnap.events ?? []) {
+          activeEventIds.add(ev.id);
+          let evGroup = this.dungeonEventMeshes.get(ev.id);
+          if (!evGroup) {
+            evGroup = new THREE.Group();
+            const color = new THREE.Color(ev.colorHex);
+            const pedestal = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.95, 1.15, 0.36, 8),
+              this.isSoftwareGl
+                ? new THREE.MeshLambertMaterial({ color: 0x1e293b })
+                : new THREE.MeshStandardMaterial({
+                    color: 0x1e293b,
+                    roughness: 0.72,
+                    metalness: 0.28,
+                  }),
+            );
+            pedestal.position.y = 0.18;
+            evGroup.add(pedestal);
+
+            const beaconGeom =
+              ev.kind === 'cursed_chest'
+                ? new THREE.BoxGeometry(1.15, 0.72, 0.85)
+                : ev.kind === 'secret_rift'
+                  ? new THREE.TorusGeometry(0.95, 0.16, 10, 24)
+                  : ev.kind === 'pact_altar'
+                    ? new THREE.ConeGeometry(0.65, 1.6, 6)
+                    : new THREE.OctahedronGeometry(0.68, 0);
+            const beacon = new THREE.Mesh(
+              beaconGeom,
+              this.isSoftwareGl
+                ? new THREE.MeshLambertMaterial({
+                    color,
+                    emissive: color,
+                    emissiveIntensity: 0.9,
+                  })
+                : new THREE.MeshStandardMaterial({
+                    color,
+                    emissive: color,
+                    emissiveIntensity: 1.1,
+                    roughness: 0.3,
+                    metalness: 0.45,
+                  }),
+            );
+            beacon.name = 'beacon';
+            beacon.position.y = ev.kind === 'cursed_chest' ? 0.72 : 1.35;
+            evGroup.add(beacon);
+
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(1.3, 1.55, 24),
+              new THREE.MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity: 0.55,
+                side: THREE.DoubleSide,
+              }),
+            );
+            ring.name = 'ring';
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.05;
+            evGroup.add(ring);
+
+            evGroup.position.set(ev.x, 0, ev.z);
+            this.scene.add(evGroup);
+            this.dungeonEventMeshes.set(ev.id, evGroup);
+          }
+
+          const beaconObj = evGroup.getObjectByName('beacon');
+          const ringObj = evGroup.getObjectByName('ring');
+          const isDone = ev.status === 'resolved' || ev.status === 'failed';
+          if (beaconObj) {
+            beaconObj.rotation.y += dt * (isDone ? 0.25 : 1.6);
+            if (ev.kind !== 'cursed_chest') {
+              beaconObj.position.y = (isDone ? 0.95 : 1.35) + Math.sin(this.elapsed * 3.0 + ev.x) * (isDone ? 0.03 : 0.14);
+            }
+            beaconObj.scale.setScalar(isDone ? 0.62 : 1.0);
+          }
+          if (ringObj) {
+            ringObj.visible = !isDone;
+            ringObj.rotation.z += dt * (ev.status === 'active' ? 2.4 : 0.8);
+          }
+        }
+        for (const [id, mesh] of this.dungeonEventMeshes.entries()) {
+          if (!activeEventIds.has(id)) {
+            this.scene.remove(mesh);
+            this.dungeonEventMeshes.delete(id);
           }
         }
 

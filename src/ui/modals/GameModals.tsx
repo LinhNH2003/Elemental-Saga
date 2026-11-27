@@ -110,6 +110,15 @@ export interface BattleResultSummary {
   floorNumber?: number;
   sessionKills?: number;
   sessionLootCount?: number;
+  /** Doc 03: Pinnacle & Seeded Rift summary rewards */
+  rewardAstralShards?: number;
+  pinnacleTrophyTitle?: string;
+  riftSummary?: {
+    seedCode: string;
+    floorReached: number;
+    highestCombo: number;
+    isNewRecord: boolean;
+  };
 }
 
 export const BattleOutcomeModal: React.FC<{
@@ -226,6 +235,23 @@ export const BattleOutcomeModal: React.FC<{
             </div>
           )}
           {summary.autoDismantled && <AutoDismantleNotice summary={summary.autoDismantled} />}
+          {summary.rewardAstralShards && summary.rewardAstralShards > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-[#b8c8e2]">Mảnh Tinh Tú</span>
+              <span className="font-bold text-[#c084fc]">+{summary.rewardAstralShards}</span>
+            </div>
+          )}
+          {summary.pinnacleTrophyTitle && (
+            <div className="pt-1 border-t border-[#f43f5e]/40 text-[#fda4af] font-extrabold">
+              ★ Chiến Tích Thủ Hộ Giác Tỉnh: Danh hiệu 「{summary.pinnacleTrophyTitle}」 đã khắc vào Khu Trưng Bày!
+            </div>
+          )}
+          {summary.riftSummary && (
+            <div className="pt-1 border-t border-[#a855f7]/40 text-[#e9d5ff] font-bold">
+              ◈ Khe Nứt {summary.riftSummary.seedCode}: Đạt Tầng {summary.riftSummary.floorReached} · Chuỗi PỨ {summary.riftSummary.highestCombo}
+              {summary.riftSummary.isNewRecord ? ' (★ Kỷ Lục Mới!)' : ''}
+            </div>
+          )}
           {summary.unlockedAreaName && (
             <div className="pt-1 border-t border-[#293554] text-[#4ade80] font-bold">
               Mở khóa khu vực mới: {summary.unlockedAreaName}!
@@ -306,9 +332,18 @@ export const OfflineReportModal: React.FC<{
         <p className="text-xs text-[#9cb0cf] mt-1 tabular-nums">
           Thời gian tích lũy: {hours} giờ {mins} phút ({report.cyclesCompleted} lượt hoàn thành · Tối đa 8 giờ)
         </p>
+        {(report.clearSpeedBonusRatio ?? 0) > 0 && (
+          <p className="text-[11px] text-[#4ade80] font-bold mt-1 tabular-nums">
+            ✦ Cộng hưởng Clear-Speed: +{Math.round((report.clearSpeedBonusRatio ?? 0) * 100)}% sản lượng ngoại tuyến!
+          </p>
+        )}
         {report.elapsedSeconds > report.cappedSeconds && (
-          <p className="text-[11px] text-[#fbbf24] mt-0.5 tabular-nums">
-            Vắng mặt {Math.floor(report.elapsedSeconds / 3600)} giờ — phần vượt quá 8 giờ không được tính.
+          <p className="text-[11px] text-[#67e8f9] mt-0.5 tabular-nums">
+            Vắng mặt {Math.floor(report.elapsedSeconds / 3600)} giờ — phần vượt quá 8 giờ đã chuyển hóa thành{' '}
+            <strong className="text-[#fde047]">
+              +{Math.max(1, Math.round((report.restedInsightSecondsAdded ?? 0) / 60))} phút Tĩnh Tâm (+25% EXP & +15% Cổ Ngữ)
+            </strong>
+            !
           </p>
         )}
 
@@ -375,6 +410,30 @@ export const OfflineReportModal: React.FC<{
             </span>
           ))}
         </div>
+
+        {(report.awardedContract || report.pinnacleKeyDropped) && (
+          <div className="mb-4 space-y-2">
+            {report.awardedContract && (
+              <div
+                data-testid="offline-awarded-contract"
+                className="rounded-lg border p-2.5 bg-[#121c33] text-xs"
+                style={{ borderColor: `${report.awardedContract.colorHex}80` }}
+              >
+                <div className="font-extrabold" style={{ color: report.awardedContract.colorHex }}>
+                  ✦ Nhận Khế Ước Hầm Ngục: {report.awardedContract.titleVi}
+                </div>
+                <div className="text-[11px] text-[#cbd8ed] mt-0.5">
+                  {report.awardedContract.descriptionVi}
+                </div>
+              </div>
+            )}
+            {report.pinnacleKeyDropped && (
+              <div className="rounded-lg border border-[#f43f5e]/60 bg-[#2b1321] p-2 text-xs font-extrabold text-[#fda4af]">
+                ✦ Nhặt +1 Chìa Khóa Thủ Hộ Giác Tỉnh!
+              </div>
+            )}
+          </div>
+        )}
 
         {report.autoDismantled && (
           <div className="mb-4">

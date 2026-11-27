@@ -1,8 +1,8 @@
 # Mục 1 — Nâng Cấp Chiến Đấu Hành Động, Cảm Giác Tay & Tương Tác Môi Trường (v1.5)
 
-- **Trạng thái:** ĐỀ XUẤT
+- **Trạng thái:** ĐÃ TRIỂN KHAI & KIỂM THỬ (v1.5 — 27/11/2026) · Xem [Báo cáo triển khai](07-bao-cao-trien-khai-muc-01-va-02.md)
 - **Liên kết tài liệu gốc:** [07-he-thong-chien-dau.md](../07-he-thong-chien-dau.md), [06-he-thong-nguyen-to-va-phep-thuat.md](../06-he-thong-nguyen-to-va-phep-thuat.md)
-- **Module dự kiến tác động:** `src/core/types.ts`, `src/sim/combatSim.ts`, `src/sim/reactionEngine.ts`, `src/sim/damageResolver.ts`, `src/content/areas.ts`
+- **Module đã triển khai:** `src/core/types.ts`, `src/sim/combatMechanics.ts`, `src/content/eliteAffixes.ts`, `src/sim/combatSim.ts`, `src/sim/reactionEngine.ts`, `src/sim/damageResolver.ts`, `src/sim/dungeonMap.ts`, `src/ui/CombatHud.tsx`, `src/tests/combatUpgrade01.test.ts`
 
 ---
 

@@ -1,15 +1,31 @@
 import { AREA_MAP, BOSSES } from '../content/areas';
 import { ELEMENT_IDS } from '../content/elements';
+import {
+  computeClearSpeedIdleBonus,
+  computeRestedInsightFromOverflow,
+  MAX_CLEAR_SPEED_IDLE_BONUS,
+  rollExpeditionContract,
+} from '../content/endgame';
 import { IDLE_HOLY_DUST_EFFICIENCY } from '../content/itemization';
 import { SeededRandom } from '../core/random';
-import { ElementId, EquipmentItem, OfflineReport, SaveGame } from '../core/types';
+import {
+  DungeonContract,
+  ElementId,
+  EquipmentItem,
+  OfflineReport,
+  SaveGame,
+} from '../core/types';
 import { computePlayerStats } from './characterStats';
 import { generateEquipmentItem } from './crafting';
 
 export const MAX_OFFLINE_SECONDS = 8 * 3600; // 8-hour cap (GDD 10.2)
 
 /**
- * Calculates deterministic Offline Idle rewards without frame-by-frame simulation (GDD 10.2).
+ * Calculates deterministic Offline Idle rewards without frame-by-frame simulation (GDD 10.2)
+ * plus Doc 03 §2.4 Active x Idle Bidirectional Synergy:
+ * - Clear-Speed Snapshot bonus (capped at +45%)
+ * - DungeonContract reward from Expeditions / multi-cycle idle runs
+ * - Rested Insight conversion for elapsed time beyond the 8-hour cap (capped at 30 minutes)
  */
 export function calculateOfflineRewards(
   save: SaveGame,
@@ -21,7 +37,16 @@ export function calculateOfflineRewards(
 
   const cappedSeconds = Math.min(MAX_OFFLINE_SECONDS, Math.max(0, rawElapsedSec));
   const stats = computePlayerStats(save);
-  const bonusMult = 1 + stats.offlineBonus;
+
+  // Doc 03 §2.4: Active -> Idle Clear-Speed Snapshot (capped at +45%)
+  const clearSpeedRaw =
+    typeof save.progression.clearSpeed?.idleBonusRatio === 'number' &&
+    save.progression.clearSpeed.idleBonusRatio > 0
+      ? save.progression.clearSpeed.idleBonusRatio
+      : computeClearSpeedIdleBonus(save.progression.clearSpeed?.bestClearDps ?? 0);
+  const clearSpeedBonusRatio = Math.min(MAX_CLEAR_SPEED_IDLE_BONUS, Math.max(0, clearSpeedRaw));
+
+  const bonusMult = (1 + stats.offlineBonus) * (1 + clearSpeedBonusRatio);
   const rng = new SeededRandom((save.idle.lastLogoutAt ^ nowMs) >>> 0);
 
   const activity = save.idle.activity;
@@ -33,7 +58,8 @@ export function calculateOfflineRewards(
   let essencePerCycle = 180;
   let expPerCycle = 140;
   let dustPerCycle = 1.2;
-  let primaryMaterial: ElementId = area.element === 'mixed' || area.element === 'chaos' ? 'fire' : area.element;
+  let primaryMaterial: ElementId =
+    area.element === 'mixed' || area.element === 'chaos' ? 'fire' : area.element;
   let maxItems = 3;
 
   if (activity === 'boss_farm') {
@@ -92,6 +118,24 @@ export function calculateOfflineRewards(
     );
   }
 
+  // Doc 03 §2.4: Idle -> Active DungeonContract reward from Expeditions or >= 4 idle cycles
+  let awardedContract: DungeonContract | null = null;
+  if ((activity === 'expedition' && cyclesCompleted >= 2) || cyclesCompleted >= 4) {
+    awardedContract = rollExpeditionContract(rng, area.recommendedLevel, nowMs);
+  }
+
+  // Optional Pinnacle Key from high-tier long offline runs
+  let pinnacleKeyDropped = 0;
+  if (area.recommendedLevel >= 30 && cyclesCompleted >= 6 && rng.next() < 0.35) {
+    pinnacleKeyDropped = 1;
+  }
+
+  // Doc 03 §2.4: Post-8h overflow converted into Rested Insight active buff (max 30 minutes)
+  const restedInsightSecondsAdded = computeRestedInsightFromOverflow(
+    rawElapsedSec,
+    MAX_OFFLINE_SECONDS,
+  );
+
   return {
     elapsedSeconds: rawElapsedSec,
     cappedSeconds,
@@ -103,5 +147,9 @@ export function calculateOfflineRewards(
     holyDust,
     materials,
     droppedItems,
+    clearSpeedBonusRatio,
+    awardedContract,
+    restedInsightSecondsAdded,
+    pinnacleKeyDropped: pinnacleKeyDropped > 0 ? pinnacleKeyDropped : undefined,
   };
 }
