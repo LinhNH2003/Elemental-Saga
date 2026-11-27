@@ -1,8 +1,8 @@
 # Mục 2 — Nâng Cấp Itemization 2.0, Khảm Cổ Ngữ, Chế Tạo & Kinh Tế Endgame (v1.5)
 
-- **Trạng thái:** ĐỀ XUẤT
+- **Trạng thái:** ĐÃ TRIỂN KHAI & KIỂM THỬ (v1.5 — 27/11/2026) · Xem [Báo cáo triển khai](07-bao-cao-trien-khai-muc-01-va-02.md)
 - **Liên kết tài liệu gốc:** [09-trang-bi-che-tao-va-kinh-te.md](../09-trang-bi-che-tao-va-kinh-te.md)
-- **Module dự kiến tác động:** `src/core/types.ts`, `src/content/equipment.ts`, `src/sim/crafting.ts`, `src/sim/characterStats.ts`, `src/sim/dungeonMap.ts`
+- **Module đã triển khai:** `src/core/types.ts`, `src/content/itemization.ts`, `src/content/equipment.ts`, `src/sim/crafting.ts`, `src/sim/characterStats.ts`, `src/sim/offlineCalculator.ts`, `src/sim/dungeonMap.ts`, `src/sim/damageResolver.ts`, `src/sim/reactionEngine.ts`, `src/sim/combatSim.ts`, `src/persistence/saveManager.ts`, `src/ui/panels/ForgeAndInventoryPanels.tsx`, `src/App.tsx`, `src/tests/itemizationUpgrade02.test.ts`
 
 ---
 

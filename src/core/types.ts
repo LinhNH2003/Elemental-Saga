@@ -52,7 +52,7 @@ export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
 export type EquipmentSetId = 'elemental' | 'reaction' | 'critical' | 'mana' | 'hybrid';
 
-export type CombatMode = 'boss' | 'dungeon' | 'survival' | 'tower';
+export type CombatMode = 'boss' | 'dungeon' | 'survival' | 'tower' | 'pinnacle' | 'rift';
 
 export type DungeonDifficulty = 'normal' | 'hard' | 'nightmare';
 
@@ -127,6 +127,190 @@ export type BiomeObjectKind =
   | 'void_obelisk';
 
 export type TowerBranchKind = 'elite_vault' | 'arcane_altar' | 'forge_cache' | 'boss_gauntlet';
+
+export type TowerMutatorId =
+  | 'volatile_foes'
+  | 'elemental_storm'
+  | 'iron_posture'
+  | 'mana_drought'
+  | 'elite_swarm'
+  | 'glass_cannon';
+
+export interface TowerMutatorDef {
+  id: TowerMutatorId;
+  nameVi: string;
+  shortTag: string;
+  colorHex: string;
+  penaltyVi: string;
+  rewardVi: string;
+  lootContribution: number;
+  gearDropBonus?: number;
+  essenceBonus?: number;
+  crystalRuneBonus?: number;
+  shardCoreBonus?: number;
+  expBonus?: number;
+  tomeBonus?: number;
+  highRarityBonus?: number;
+  ultChargeBonus?: number;
+  bossChestBonus?: number;
+}
+
+export interface TowerMutatorProfile {
+  activeMutators: TowerMutatorId[];
+  hazardRank: 0 | 1 | 2 | 3;
+  rawLootMultiplier: number;
+  lootMultiplier: number;
+  gearDropBonus: number;
+  essenceBonus: number;
+  crystalRuneBonus: number;
+  shardCoreBonus: number;
+  expBonus: number;
+  tomeBonus: number;
+  highRarityBonus: number;
+  ultChargeBonus: number;
+  bossChestBonus: number;
+  playerDamageMult: number;
+  enemyDamageMult: number;
+  bossDamageMult: number;
+  postureMult: number;
+  manaRegenMult: number;
+  reactionManaRestore: number;
+  extraElitePacks: number;
+  extraEliteAffix: number;
+  hasVolatileFoes: boolean;
+  hasElementalStorm: boolean;
+}
+
+export type DungeonRoomEventKind =
+  | 'elemental_shrine'
+  | 'cursed_chest'
+  | 'pact_altar'
+  | 'secret_rift';
+
+export type DungeonRoomEventStatus = 'available' | 'active' | 'resolved' | 'failed';
+
+export type ShrineBlessingId = 'infinite_mana' | 'gale_haste' | 'guaranteed_crit';
+
+export interface ShrineBlessingDef {
+  id: ShrineBlessingId;
+  nameVi: string;
+  descriptionVi: string;
+  duration: number;
+  element: ElementId;
+  colorHex: string;
+}
+
+export type PactAltarOptionId = 'blood_reaction' | 'storm_overdrive' | 'decline';
+
+export interface PactAltarOptionDef {
+  id: PactAltarOptionId;
+  nameVi: string;
+  tradeoffVi: string;
+  rewardVi: string;
+  colorHex: string;
+  maxHpPenaltyRatio: number;
+  reactionDamageBonus: number;
+  bonusBossChestDrops: number;
+  castSpeedBonus?: number;
+  ultGainBonus?: number;
+}
+
+export interface DungeonRoomEvent {
+  id: string;
+  kind: DungeonRoomEventKind;
+  roomId: string;
+  titleVi: string;
+  subtitleVi: string;
+  x: number;
+  z: number;
+  radius: number;
+  colorHex: string;
+  status: DungeonRoomEventStatus;
+  timerRemaining?: number;
+  maxTimer?: number;
+  wavesRemaining?: number;
+  chosenOptionId?: string;
+}
+
+export type DungeonContractKind = 'cursed_chest' | 'secret_rift' | 'pinnacle_key';
+
+export interface DungeonContract {
+  id: string;
+  kind: DungeonContractKind;
+  titleVi: string;
+  descriptionVi: string;
+  colorHex: string;
+  createdAt: number;
+}
+
+export type PinnacleBossId = 'pinnacle_ignis' | 'pinnacle_voltaris' | 'pinnacle_chaos_prime';
+
+export interface PinnacleBossDef {
+  id: PinnacleBossId;
+  baseBossId: string;
+  nameVi: string;
+  titleVi: string;
+  trophyTitleVi: string;
+  element: ElementId;
+  areaId: string;
+  archetype: BossArchetype;
+  recommendedLevel: number;
+  unlockFloor: number;
+  maxHp: number;
+  attack: number;
+  def: number;
+  enrageTime: number;
+  guaranteedUniquePowerId: UniquePowerId;
+  guaranteedSlot: EquipmentSlot;
+  rewardAstralShards: number;
+  rewardEssence: number;
+  rewardExp: number;
+  dropMaterial: ElementId;
+  colorHex: string;
+  mechanicSummaryVi: string;
+  phases: BossPhaseDef[];
+}
+
+export interface PinnacleTrophyRecord {
+  bossId: PinnacleBossId;
+  kills: number;
+  fastestClearSec: number;
+  firstClearedAt: number;
+  titleVi: string;
+}
+
+export type RiftSeedMode = 'daily' | 'weekly' | 'custom';
+
+export interface RiftBuildSnapshot {
+  level: number;
+  equippedSpells: string[];
+  activeMutators: TowerMutatorId[];
+  spellPower: number;
+}
+
+export interface RiftRecord {
+  seedCode: string;
+  mode: RiftSeedMode;
+  bestFloor: number;
+  fastestClearSec: number;
+  highestReactionCombo: number;
+  updatedAt: number;
+  buildSnapshot: RiftBuildSnapshot;
+}
+
+export interface ClearSpeedSnapshot {
+  bestClearDps: number;
+  fastestBossSec: number;
+  fastestFloorSec: number;
+  idleBonusRatio: number; // 0 .. 0.45
+}
+
+export interface RestedInsightState {
+  remainingSeconds: number; // 0 .. 1800 (30 min)
+  maxSeconds: number;
+  expBonus: number; // 0.25
+  runeDropBonus: number; // 0.15
+}
 
 export interface FamiliarState {
   element: ElementId;
@@ -929,6 +1113,18 @@ export interface SaveGame {
     totalDismantles: number;
     activeRiftModifiers?: RiftModifierId[];
     pityCounters?: LootPityState;
+    /** Doc 03: Active Tower Mutators (0..3). */
+    activeTowerMutators?: TowerMutatorId[];
+    /** Doc 03: Equipped DungeonContract consumed on next Tower run. */
+    selectedContractId?: string | null;
+    /** Doc 03: Pinnacle Boss trophies & clears. */
+    pinnacleTrophies?: Partial<Record<PinnacleBossId, PinnacleTrophyRecord>>;
+    /** Doc 03: Deterministic Seeded Rift personal best records by seedCode. */
+    riftRecords?: Record<string, RiftRecord>;
+    /** Doc 03: Active -> Idle clear speed snapshot (up to +45% idle yield). */
+    clearSpeed?: ClearSpeedSnapshot;
+    /** Doc 03: Post-8h offline overflow converted into up to 30m active combat buff. */
+    restedInsight?: RestedInsightState;
   };
   magic: {
     learnedSpells: string[];
@@ -950,6 +1146,10 @@ export interface SaveGame {
     runes?: Partial<Record<RuneId, number>>;
     runeHammers?: number;
     restoreStones?: number;
+    /** Doc 03: Keys required to challenge Pinnacle Awakened Bosses. */
+    pinnacleKeys?: number;
+    /** Doc 03: Contracts awarded by Expeditions/Offline runs to force Tower events/drops. */
+    dungeonContracts?: DungeonContract[];
   };
   idle: {
     activity: IdleActivityType;
@@ -981,6 +1181,14 @@ export interface OfflineReport {
   droppedItems: EquipmentItem[];
   /** Drops that did not fit the bag and were auto-dismantled on claim. */
   autoDismantled?: AutoDismantleSummary;
+  /** Doc 03: Active -> Idle Clear-Speed Snapshot multiplier bonus (0..0.45). */
+  clearSpeedBonusRatio?: number;
+  /** Doc 03: DungeonContract awarded from Expeditions / long Idle sessions. */
+  awardedContract?: DungeonContract | null;
+  /** Doc 03: Post-8h offline overflow converted into Rested Insight seconds. */
+  restedInsightSecondsAdded?: number;
+  /** Doc 03: Bonus Pinnacle Key rolled from high-tier expeditions. */
+  pinnacleKeyDropped?: number;
 }
 
 export interface AutoDismantleSummary {
@@ -1158,6 +1366,8 @@ export interface DungeonFloorLayout {
   spawnZ: number;
   portalX: number;
   portalZ: number;
+  /** Doc 03: Deterministic dynamic room events (never on entry or sanctum). */
+  events?: DungeonRoomEvent[];
 }
 
 export interface DungeonEnemySnapshot {
@@ -1238,12 +1448,16 @@ export interface DungeonRewardEvent {
   runeDrop?: RuneId;
   runeHammerDrop?: number;
   restoreStoneDrop?: number;
+  pinnacleKeyDrop?: number;
+  contractDrop?: DungeonContract;
   item?: EquipmentItem;
   floorCleared?: number;
   bossId?: string;
   areaId?: string;
   isKill?: boolean;
   isPickup?: boolean;
+  isMimicKill?: boolean;
+  isCursedChestClear?: boolean;
 }
 
 export interface DungeonSnapshot {
@@ -1274,6 +1488,26 @@ export interface DungeonSnapshot {
   pendingTowerBoons?: TowerBoonDef[] | null;
   activeTowerBoons?: TowerBoonDef[];
   activeBranchKind?: TowerBranchKind | null;
+  /** Doc 03: Dynamic Room Events & Tower Mutators state. */
+  events?: DungeonRoomEvent[];
+  nearbyEventId?: string | null;
+  pendingEventChoice?: {
+    eventId: string;
+    kind: 'elemental_shrine' | 'pact_altar';
+    titleVi: string;
+    subtitleVi: string;
+  } | null;
+  activeMutators?: TowerMutatorId[];
+  hazardRank?: 0 | 1 | 2 | 3;
+  mutatorLootMult?: number;
+  activeContract?: DungeonContract | null;
+  activePact?: PactAltarOptionDef | null;
+  cursedChestTimer?: number;
+  mimicTimer?: number;
+  riftSeedCode?: string | null;
+  riftSeedMode?: RiftSeedMode | null;
+  riftComboCurrent?: number;
+  riftComboMax?: number;
 }
 
 export interface CombatSnapshot {
@@ -1352,4 +1586,13 @@ export interface CombatSnapshot {
   outcome: 'ongoing' | 'victory' | 'defeat';
   combatLog: CombatLogEntry[];
   dungeon?: DungeonSnapshot;
+  /** Doc 03: Pinnacle Boss, Active Mutators, and Rested Insight status. */
+  isPinnacle?: boolean;
+  pinnacleBossId?: PinnacleBossId | null;
+  activeMutators?: TowerMutatorId[];
+  hazardRank?: 0 | 1 | 2 | 3;
+  mutatorLootMult?: number;
+  restedInsightRemainingSec?: number;
+  restedInsightActive?: boolean;
+  riftSeedCode?: string | null;
 }

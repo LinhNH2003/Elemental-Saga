@@ -1,14 +1,23 @@
 import { AREAS, AREA_MAP, BOSSES } from '../content/areas';
 import { ELEMENT_IDS, ELEMENTS } from '../content/elements';
-import { rollEliteAffixes } from '../content/eliteAffixes';
+import { ALL_ELITE_AFFIX_IDS, rollEliteAffixes } from '../content/eliteAffixes';
+import {
+  computeTowerMutatorProfile,
+  DUNGEON_EVENT_META,
+  RESTED_INSIGHT_EXP_BONUS,
+  RESTED_INSIGHT_RUNE_BONUS,
+} from '../content/endgame';
 import { ELEMENTAL_RUNE_BY_ELEMENT } from '../content/itemization';
 import { RARITY_META } from '../content/equipment';
 import { SeededRandom } from '../core/random';
 import {
   AreaDef,
   BossDef,
+  DungeonContract,
   DungeonFloorLayout,
   DungeonProp,
+  DungeonRoomEvent,
+  DungeonRoomEventKind,
   DungeonRoomRect,
   ElementId,
   EnemyAffixId,
@@ -19,6 +28,7 @@ import {
   LootPityState,
   RuneId,
   SpellTomeType,
+  TowerMutatorId,
 } from '../core/types';
 import { generateEquipmentItem, rollRarityWithPity } from './crafting';
 
@@ -182,20 +192,59 @@ function getAreaPrimaryElement(area: AreaDef, boss: BossDef, rng: SeededRandom):
   return boss.element;
 }
 
+export interface GenerateDungeonOptions {
+  mutators?: TowerMutatorId[];
+  contract?: DungeonContract | null;
+  customSeed?: number;
+}
+
+/**
+ * Verifies that every generated DungeonRoomEvent lies strictly inside a non-entry,
+ * non-sanctum room (e.g., wing_w, wing_e, or atrium) and never overlaps spawn or Boss room.
+ */
+export function validateRoomEventPlacement(layout: DungeonFloorLayout): boolean {
+  const events = layout.events ?? [];
+  const entryRoom = layout.rooms.find((r) => r.role === 'entry');
+  const sanctumRoom = layout.rooms.find((r) => r.role === 'sanctum');
+  const inRect = (x: number, z: number, r?: DungeonRoomRect) => {
+    if (!r) return false;
+    return (
+      x >= r.x - r.w * 0.5 &&
+      x <= r.x + r.w * 0.5 &&
+      z >= r.z - r.d * 0.5 &&
+      z <= r.z + r.d * 0.5
+    );
+  };
+  for (const ev of events) {
+    if (ev.roomId === 'entry' || ev.roomId === 'sanctum') return false;
+    if (inRect(ev.x, ev.z, entryRoom) || inRect(ev.x, ev.z, sanctumRoom)) return false;
+    const hostRoom = layout.rooms.find((r) => r.id === ev.roomId);
+    if (!inRect(ev.x, ev.z, hostRoom)) return false;
+  }
+  return true;
+}
+
 /**
  * Generates a wide (~54m x 64m), multi-chamber explorable dungeon/tower floor
  * with safe south spawn, central atrium, optional left/right treasure wings with Big Elites,
+ * dynamic room events (Shrine, Cursed Chest, Pact Altar, Secret Rift),
  * and a spacious northern Boss Sanctum housing the Floor Guardian & Next-Floor Portal.
  */
 export function generateDungeonFloor(
   floor: number,
   forcedAreaId?: string,
   seedOffset = 0,
+  options?: GenerateDungeonOptions,
 ): GeneratedDungeonFloor {
   const safeFloor = Math.max(1, Math.floor(floor));
-  const rng = new SeededRandom(safeFloor * 7919 + 1337 + seedOffset * 97);
+  const baseSeed =
+    typeof options?.customSeed === 'number'
+      ? Math.abs(Math.floor(options.customSeed)) + safeFloor * 1009 + seedOffset * 97
+      : safeFloor * 7919 + 1337 + seedOffset * 97;
+  const rng = new SeededRandom(baseSeed);
+  const mutatorProfile = computeTowerMutatorProfile(options?.mutators);
   const { area, boss } = getTowerFloorTheme(safeFloor, forcedAreaId);
-  const variant = safeFloor % 3;
+  const variant = (safeFloor + (typeof options?.customSeed === 'number' ? options.customSeed % 3 : 0)) % 3;
 
   // Wide overlapping chambers & corridors (>= 6.6m corridor width for smooth movement & camera framing)
   const wingZ = variant === 1 ? -4 : variant === 2 ? 6 : 2;
@@ -238,6 +287,59 @@ export function generateDungeonFloor(
     { x: 8.2, z: -26.2, kind: 'crystal' },
   ];
 
+  // Deterministic 1-2 Dynamic Room Events strictly inside wing_w / wing_e (NEVER entry or sanctum)
+  const events: DungeonRoomEvent[] = [];
+  const candidateSlots: { roomId: 'wing_w' | 'wing_e'; x: number; z: number }[] = [
+    { roomId: 'wing_w', x: -23.6, z: wingZ },
+    { roomId: 'wing_e', x: 23.6, z: wingZ },
+  ];
+  const standardEventPool: DungeonRoomEventKind[] = [
+    'elemental_shrine',
+    'cursed_chest',
+    'pact_altar',
+  ];
+  const chosenKinds: DungeonRoomEventKind[] = [];
+
+  if (options?.contract?.kind === 'cursed_chest') {
+    chosenKinds.push('cursed_chest');
+  } else if (options?.contract?.kind === 'secret_rift') {
+    chosenKinds.push('secret_rift');
+  }
+
+  const desiredCount = chosenKinds.length > 0 ? 2 : rng.next() < 0.72 ? 2 : 1;
+  while (chosenKinds.length < desiredCount) {
+    // 18% chance to roll Secret Rift if not already chosen (Doc 03 §2.2)
+    if (!chosenKinds.includes('secret_rift') && rng.next() < 0.18) {
+      chosenKinds.push('secret_rift');
+      continue;
+    }
+    const available = standardEventPool.filter((k) => !chosenKinds.includes(k));
+    const pick = available.length > 0 ? rng.pick(available) : 'elemental_shrine';
+    chosenKinds.push(pick);
+  }
+
+  // Deterministic slot ordering
+  const slots = rng.next() < 0.5 ? candidateSlots : [candidateSlots[1], candidateSlots[0]];
+  chosenKinds.forEach((kind, idx) => {
+    const slot = slots[idx % slots.length];
+    const meta = DUNGEON_EVENT_META[kind];
+    events.push({
+      id: `ev_f${safeFloor}_${idx + 1}_${kind}`,
+      kind,
+      roomId: slot.roomId,
+      titleVi: meta.titleVi,
+      subtitleVi: meta.subtitleVi,
+      x: slot.x,
+      z: slot.z,
+      radius: 2.8,
+      colorHex: meta.colorHex,
+      status: 'available',
+      maxTimer: kind === 'cursed_chest' ? 30 : kind === 'secret_rift' ? 15 : undefined,
+      timerRemaining: kind === 'cursed_chest' ? 30 : kind === 'secret_rift' ? 15 : undefined,
+      wavesRemaining: kind === 'cursed_chest' ? 2 : undefined,
+    });
+  });
+
   const layout: DungeonFloorLayout = {
     floor: safeFloor,
     areaId: area.id,
@@ -252,6 +354,7 @@ export function generateDungeonFloor(
     spawnZ: 23.2,
     portalX: 0,
     portalZ: -26.0,
+    events,
   };
 
   // Smooth exponential-linear RPG scaling per Tower Floor (zero reset!)
@@ -286,6 +389,14 @@ export function generateDungeonFloor(
 
   const addElite = (x: number, z: number, archetype: 'brute' | 'warden', el: ElementId) => {
     const affixes = rollEliteAffixes(safeFloor, () => rng.next());
+    // Doc 03 §2.1: volatile_foes grants +1 extra distinct Affix to every Elite
+    if (mutatorProfile.extraEliteAffix > 0) {
+      const remaining = ALL_ELITE_AFFIX_IDS.filter((id) => !affixes.includes(id));
+      for (let extra = 0; extra < mutatorProfile.extraEliteAffix && remaining.length > 0; extra++) {
+        const idx = Math.floor(rng.next() * remaining.length) % remaining.length;
+        affixes.push(remaining.splice(idx, 1)[0]);
+      }
+    }
     spawns.push({
       id: `elite_f${safeFloor}_${seq++}`,
       name: ELITE_WARDEN_NAMES[el],
@@ -319,12 +430,18 @@ export function generateDungeonFloor(
   // 3. West Wing Farming Chamber (2 small mobs + 1 Big Elite)
   addSmallMob(-18.2, wingZ + 2.8, 'swarmer', altEl);
   addSmallMob(-22.5, wingZ - 2.6, 'ranged', primaryEl);
-  addElite(-20.8, wingZ, 'warden', altEl);
+  addElite(-19.2, wingZ, 'warden', altEl);
 
   // 4. East Wing Farming Chamber (2 small mobs + 1 Big Elite)
   addSmallMob(18.2, wingZ - 2.6, 'swarmer', primaryEl);
   addSmallMob(22.5, wingZ + 2.8, 'ranged', altEl);
-  addElite(20.8, wingZ, 'brute', primaryEl);
+  addElite(19.2, wingZ, 'brute', primaryEl);
+
+  // Doc 03 §2.1: elite_swarm spawns +2 additional Elites (4 Elite clusters across the floor)
+  if (mutatorProfile.extraElitePacks > 0) {
+    addElite(-4.6, -2.2, 'warden', altEl);
+    addElite(4.6, -2.2, 'brute', primaryEl);
+  }
 
   // 5. North Boss Sanctum (2 small escorts + Floor Guardian Boss)
   addSmallMob(-5.2, -16.2, 'ranged', altEl);
@@ -464,6 +581,7 @@ export interface RolledEnemyDrop {
   runeDrop?: RuneId;
   runeHammerDrop?: number;
   restoreStoneDrop?: number;
+  pinnacleKeyDrop?: number;
   item?: EquipmentItem;
   nextPity?: LootPityState;
   pityTriggered?: 'mythic' | 'legendary' | null;
@@ -476,8 +594,8 @@ const TACTICAL_RUNE_POOL: RuneId[] = ['rune_breaker', 'rune_fury', 'rune_aegis']
 
 /**
  * Deterministic per-tier drop roll for Small Mob / Big Elite / Floor Boss.
- * Elites & Bosses also drop Elemental Breakthrough Cores, Tactical Spell Tomes, Runes,
- * and (Floor 5+/10+ Bosses) Rune Hammers & Restore Stones (Doc 02 §2.2-2.3).
+ * Applies Doc 03 Tower Mutators (capped <= 2.6x), Rested Insight (+25% EXP, +15% Rune),
+ * and Pinnacle Key drops from Floor Bosses / DungeonContracts.
  */
 export function rollEnemyLootDrop(params: {
   tier: EnemyTier;
@@ -487,47 +605,87 @@ export function rollEnemyLootDrop(params: {
   rng: SeededRandom;
   pity?: LootPityState;
   bossId?: string;
+  mutators?: TowerMutatorId[];
+  restedInsightActive?: boolean;
+  contract?: DungeonContract | null;
 }): RolledEnemyDrop {
-  const { tier, element, floor, playerLevel, rng, pity, bossId } = params;
+  const {
+    tier,
+    element,
+    floor,
+    playerLevel,
+    rng,
+    pity,
+    bossId,
+    mutators,
+    restedInsightActive,
+    contract,
+  } = params;
   const profile = ENEMY_DROP_RATES[tier];
+  const mutatorProfile = computeTowerMutatorProfile(mutators);
   const floorMult = 1 + (floor - 1) * 0.22;
 
-  const exp = Math.round(58 * profile.expMult * floorMult);
-  const essence = Math.round(32 * profile.essenceMult * floorMult * rng.range(0.9, 1.15));
+  const restedExpMult = restedInsightActive ? 1 + RESTED_INSIGHT_EXP_BONUS : 1;
+  const expMultTotal = Math.min(2.6, (1 + mutatorProfile.expBonus) * restedExpMult);
+  const essenceMultTotal = Math.min(
+    2.6,
+    (1 + mutatorProfile.essenceBonus) *
+      (tier === 'boss' ? 1 + mutatorProfile.bossChestBonus : 1),
+  );
+
+  const exp = Math.round(58 * profile.expMult * floorMult * expMultTotal);
+  const essence = Math.round(
+    32 * profile.essenceMult * floorMult * rng.range(0.9, 1.15) * essenceMultTotal,
+  );
   const holyDust =
     profile.holyDustRange[1] > 0
       ? rng.int(profile.holyDustRange[0], profile.holyDustRange[1])
       : 0;
-  const astralShards = rng.next() < profile.astralShardChance ? 1 : 0;
+  const shardChance = Math.min(
+    1,
+    profile.astralShardChance * (1 + mutatorProfile.shardCoreBonus),
+  );
+  const astralShards = rng.next() < shardChance ? (tier === 'boss' && mutatorProfile.hazardRank >= 2 ? 2 : 1) : 0;
 
   let materialElement: ElementId | undefined;
   let materialAmount: number | undefined;
-  if (rng.next() < profile.materialChance) {
+  const matChance = Math.min(1, profile.materialChance * (1 + mutatorProfile.crystalRuneBonus));
+  if (rng.next() < matChance) {
     materialElement = element;
-    materialAmount = tier === 'boss' ? rng.int(3, 5) : tier === 'elite' ? rng.int(1, 3) : 1;
+    const baseAmt = tier === 'boss' ? rng.int(3, 5) : tier === 'elite' ? rng.int(1, 3) : 1;
+    materialAmount = Math.max(1, Math.round(baseAmt * (1 + mutatorProfile.crystalRuneBonus * 0.6)));
   }
 
   let coreElement: ElementId | undefined;
   let coreAmount: number | undefined;
   if (tier === 'boss') {
     coreElement = element;
-    coreAmount = 1;
-  } else if (tier === 'elite' && rng.next() < 0.35) {
+    coreAmount = mutatorProfile.shardCoreBonus > 0 && rng.next() < 0.4 ? 2 : 1;
+  } else if (tier === 'elite' && rng.next() < Math.min(0.85, 0.35 * (1 + mutatorProfile.shardCoreBonus))) {
     coreElement = element;
     coreAmount = 1;
   }
 
   let tomeType: SpellTomeType | undefined;
   let tomeAmount: number | undefined;
-  const tomeChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.30 : 0.06;
+  const baseTomeChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.3 : 0.06;
+  const tomeChance = Math.min(0.95, baseTomeChance * (1 + mutatorProfile.tomeBonus));
   if (rng.next() < tomeChance) {
     tomeType = rng.pick(TOME_POOL);
     tomeAmount = 1;
   }
 
-  // Doc 02 §2.2A: Rune drops from Elites & Bosses
+  // Doc 02 §2.2A + Doc 03 §2.1 & §2.4: Rune drops boosted by elemental_storm & Rested Insight (+15%)
   let runeDrop: RuneId | undefined;
-  const runeChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.22 : 0;
+  const baseRuneChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.22 : 0;
+  const runeChance =
+    baseRuneChance > 0
+      ? Math.min(
+          0.98,
+          baseRuneChance *
+            (1 + mutatorProfile.crystalRuneBonus + (restedInsightActive ? RESTED_INSIGHT_RUNE_BONUS : 0)),
+        )
+      : 0;
   if (runeChance > 0 && rng.next() < runeChance) {
     runeDrop = rng.next() < 0.7 ? ELEMENTAL_RUNE_BY_ELEMENT[element] : rng.pick(TACTICAL_RUNE_POOL);
   }
@@ -535,19 +693,39 @@ export function rollEnemyLootDrop(params: {
   // Doc 02 §2.2A-B: Rune Hammer & Restore Stone drops from Mid/Endgame Bosses (Floor 5+/10+)
   let runeHammerDrop: number | undefined;
   let restoreStoneDrop: number | undefined;
+  let pinnacleKeyDrop: number | undefined;
   if (tier === 'boss') {
     const hammerChance = floor >= 10 ? 0.45 : floor >= 5 ? 0.2 : 0;
     const restoreChance = floor >= 10 ? 0.35 : floor >= 5 ? 0.15 : 0;
     if (hammerChance > 0 && rng.next() < hammerChance) runeHammerDrop = 1;
     if (restoreChance > 0 && rng.next() < restoreChance) restoreStoneDrop = 1;
+
+    // Doc 03 §2.3A & §2.4: Pinnacle Key drop (guaranteed via Contract or scaling chance Floor 10+)
+    if (contract?.kind === 'pinnacle_key') {
+      pinnacleKeyDrop = 1;
+    } else if (floor >= 10) {
+      const keyChance = Math.min(0.65, 0.22 + (floor - 10) * 0.03 + mutatorProfile.hazardRank * 0.08);
+      if (rng.next() < keyChance) pinnacleKeyDrop = 1;
+    }
   }
 
   let item: EquipmentItem | undefined;
   let nextPity: LootPityState | undefined = pity;
   let pityTriggered: 'mythic' | 'legendary' | null = null;
 
-  if (rng.next() < profile.gearChance) {
-    const rawRarity = rollWeightedRarity(rng, profile.rarityWeights, floor);
+  const gearChance = Math.min(
+    1,
+    profile.gearChance * (1 + mutatorProfile.gearDropBonus) * (tier === 'boss' ? 1 : mutatorProfile.lootMultiplier >= 2 ? 1.15 : 1),
+  );
+  if (rng.next() < gearChance) {
+    const boostedWeights: Record<ItemRarity, number> = {
+      common: profile.rarityWeights.common,
+      rare: profile.rarityWeights.rare,
+      epic: profile.rarityWeights.epic * (1 + mutatorProfile.highRarityBonus),
+      legendary: profile.rarityWeights.legendary * (1 + mutatorProfile.highRarityBonus),
+      mythic: profile.rarityWeights.mythic * (1 + mutatorProfile.highRarityBonus),
+    };
+    const rawRarity = rollWeightedRarity(rng, boostedWeights, floor);
     let finalRarity = rawRarity;
     if (tier === 'boss' && pity) {
       const pityRes = rollRarityWithPity(rawRarity, pity);
@@ -588,6 +766,7 @@ export function rollEnemyLootDrop(params: {
     runeDrop,
     runeHammerDrop,
     restoreStoneDrop,
+    pinnacleKeyDrop,
     item,
     nextPity,
     pityTriggered,

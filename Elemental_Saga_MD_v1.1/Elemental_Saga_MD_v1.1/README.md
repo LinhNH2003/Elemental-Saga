@@ -2,13 +2,16 @@
 
 **Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển, gói nâng cấp ARPG 2025–2026 và đối chiếu với bản triển khai thực tế.**
 
-- Phiên bản: 1.5 — Đồng bộ hiện trạng v1.4 (**Cây Thiên Phú 5 Tầng / 90 nút / 30 Đột Phá**, **45 Phép Thuật đa vai trò**, **Điều Chế Lò Rèn**, **Save v4**) và bổ sung **Bộ Tài Liệu Nâng Cấp ARPG 2025–2026 (v1.5 — ĐỀ XUẤT)** cho các mục 1, 2, 3, 5, 6 (*Mục 4: Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026 tạm bỏ qua theo chỉ đạo*).
-- Ngày cập nhật: 26/11/2026
+- Phiên bản: 1.5 — Đã triển khai & kiểm thử hoàn tất **Mục 1 (Chiến đấu & Cảm giác tay)**, **Mục 2 (Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame)** và **Mục 3 (Endgame Loop, Ấn Ký Hầm Ngục, Sự Kiện Động & Cộng Hưởng Idle)** trên nền v1.4 (`60/60` unit tests PASS); **Mục 4 (UI/UX ARPG)**, **Mục 5** và **Mục 6** đã có đặc tả ở trạng thái ĐỀ XUẤT.
+- Ngày cập nhật: 27/11/2026
 - Định dạng: Markdown (`.md`)
 - Ngôn ngữ: Tiếng Việt
 
-## Các tính năng đã triển khai & đồng bộ tài liệu (v1.4)
+## Các tính năng đã triển khai & đồng bộ tài liệu (v1.4 → v1.5)
 
+- **[Mục 1 — v1.5] Chiến Đấu Hành Động, Cảm Giác Tay & Tương Tác Môi Trường** ([Báo cáo triển khai](upgrades/07-bao-cao-trien-khai-muc-01-va-02.md), [Mục 1](upgrades/01-nang-cap-chien-dau-va-cam-giac-tay.md)): Input Buffering (`140ms`), Dodge Cancel, Slide-Cast, Micro-Hitstop Slow-mo (`0.25×`), Phá Tư Thế Boss 2.0 (`posture / maxPosture` + Choáng Phá Thế + Punish Burst), Phản ứng Phép × Vùng Môi Trường 3D, 10 Biến thể Quái Tinh Anh, Chaos Prime xoay pha động và Auto-Battle AI thông minh.
+- **[Mục 2 — v1.5] Itemization 2.0, Khảm Cổ Ngữ, Tôi Luyện & Kinh Tế Endgame** ([Báo cáo triển khai](upgrades/07-bao-cao-trien-khai-muc-01-va-02.md), [Mục 2](upgrades/02-nang-cap-itemization-che-tao-va-kinh-te.md)): 8 Hiệu Ứng Độc Bản định hình build cho đồ Thần Thoại & 6 Cổ Vật, mốc cường hóa `+5/+10/+15` (`+25%` 1 dòng), Khảm Cổ Ngữ miễn phí tháo lắp với 12 Cổ Ngữ & 6 Từ Ngữ Cổ Ngữ 2 lỗ + Búa Cổ Ngữ, Tôi Luyện Định Hướng (5 Bí Kíp, `5` lượt + Tinh Thạch Phục Hồi 1 lần/món), Bảo Hiểm Pity (`10` Huyền Thoại / `25` Thần Thoại), Boss Target Farm `3×`, Bộ Lọc Tự Động Phân Giải an toàn có nút Khóa đồ, Chuyển Hóa Tinh Thể (`3 → 2`), Ghép Cổ Ngữ và hiệu suất Bụi Thánh ngoại tuyến `60%`.
+- **[Mục 3 — v1.5] Endgame Loop, Ấn Ký Hầm Ngục, Sự Kiện Động & Cộng Hưởng Idle** ([Báo cáo triển khai](upgrades/08-bao-cao-trien-khai-muc-03.md), [Mục 3](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md)): 6 **Ấn Ký Hầm Ngục** (chọn tối đa 3 từ Tầng 5+, `Hazard Rank 0–3`, trần thưởng `2.6×`), 4 **Sự Kiện Phòng Động 3D** (*Đền Thờ Nguyên Tố, Rương Nguyền Rủa 2 đợt 30s, Bàn Thờ Đánh Đổi, Khe Nứt Bí Mật + Arcane Mimic 15s*) tại các sảnh nhánh kèm Minimap & tương tác phím `E`, 3 **Thủ Hộ Giác Tỉnh 3 pha** (dùng `PinnacleKey`, chắc chắn rơi Mythic Độc Bản + Chiến Tích Phòng Trưng Bày), **Khe Nứt Định Mệnh** theo Seed Ngày/Tuần/Tự chọn 100% offline lưu kỷ lục cá nhân không ghi đè giảm, và **Cộng Hưởng Active × Idle hai chiều** (`Clear-Speed Snapshot` tối đa `+45%`, `DungeonContract`, buff **Tĩnh Tâm** tối đa `30 phút` sau mốc 8h).
 - **Cây Thiên Phú 5 Tầng Phân Nhánh & Đột Phá theo Vật Phẩm** ([Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): 10 nhánh độc lập (**Cốt Lõi** + **9 Nguyên Tố**, tổng **90 nút thiên phú** với **30 hiệu ứng Đột Phá / Tối Thượng** thực chiến). Tầng 4 phân nhánh đối lập (chọn 1 trong 2 nhánh chiến lược), yêu cầu thu thập **Tinh Thể**, **Lõi Đột Phá** và **Mảnh Tinh Tú** để khai mở; hỗ trợ **Tẩy Điểm Miễn Phí** mà vẫn bảo toàn vĩnh viễn các đột phá đã nộp vật phẩm (`unlockedTalentNodes`).
 - **Khung Giao Diện Cây Thiên Phú Nguyên Tố (`MagicLibraryPanel` / `TalentTreeView`)** ([Mục 12](13-ui-ux-va-hinh-anh.md)): Khung cửa sổ mở rộng (`xl`) trực quan hóa đủ **5 tầng** kèm thanh mốc tiến trình bên trái, đường nối phụ thuộc SVG tự phát sáng theo đường tổ tiên/con khi di chuột hoặc chọn nút, hiển thị **số lượng vật phẩm đột phá trực tiếp trên từng nút**, nút nhảy nhanh tiên quyết và bảng chi tiết thẻ vật phẩm trực quan.
 - **Mở Rộng 45 Phép Thuật Đa Vai Trò & Học Phép Theo Cổ Thư** ([Mục 5](06-he-thong-nguyen-to-va-phep-thuat.md), [Mục 6](07-he-thong-chien-dau.md)): Bổ sung **18 phép chiến thuật mới** (5 phép/nguyên tố, tổng **45 phép**) phân theo 5 vai trò (**Tấn Công, Phụ Trợ, Khống Chế, Diện Rộng, Môi Trường**) có Buff/Khiên, Khống Chế (`Choáng / Trói Chân / Đẩy Lùi / Hút Gom / Gây Mù`), Vùng Trận Địa 3D duy trì trên sân và dải hiển thị Buff/Vùng sống trên `CombatHud`; học phép chiến thuật yêu cầu **Cổ Thư Phụ Trợ / Khống Chế / Môi Trường** + Tinh Thể.
@@ -19,15 +22,17 @@
 - **Tiến trình Nhập Vai vĩnh viễn theo Cấp độ & Thuộc tính** ([Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md)): Hệ thống 4 chỉ số `INT / VIT / WIS / AGI` (`3 điểm / cấp`), mở bảng `Túi / Chỉ Số` nâng điểm & mặc đồ trực tiếp ngay giữa hầm ngục.
 - **Kỹ năng Né Đúng Thời Điểm & VFX viền màn hình trên `CombatHud`** ([Mục 6](07-he-thong-chien-dau.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): Phát hiện Né trong vùng cảnh báo hoặc khung i-frame né đòn, thưởng `+10 Nộ`, nhấp nháy viền lục lam + khung 4 góc + rung nhẹ viền màn hình (tôn trọng cài đặt `screenShake` & `prefers-reduced-motion`) và nhãn **Né Hoàn Hảo**.
 
-## Bộ Tài Liệu Nâng Cấp ARPG 2025–2026 (v1.5 — ĐỀ XUẤT, chưa cập nhật code)
+## Bộ Tài Liệu Nâng Cấp ARPG 2025–2026 (v1.5)
 
 - [00. Tổng quan Gói Nâng Cấp ARPG 2025–2026](upgrades/00-tong-quan-nang-cap-arpg-2025-2026.md)
-- [Mục 1. Nâng cấp Chiến đấu Hành động, Cảm giác Tay & Tương tác Môi trường](upgrades/01-nang-cap-chien-dau-va-cam-giac-tay.md) — Input Buffering, Dodge Cancel, Micro-Hitstop, Phá Tư Thế 2.0, 10 Biến thể Tinh Anh & Cộng Hưởng Phép × Vùng Môi Trường 3D.
-- [Mục 2. Nâng cấp Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame](upgrades/02-nang-cap-itemization-che-tao-va-kinh-te.md) — Nội tại Mythic/Relic biến đổi lối chơi, 12 Cổ Ngữ & Rune Word, Tôi Luyện hữu hạn, Pity chống xui & Tự Động Phân Giải (Auto-Salvage).
-- [Mục 3. Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục, Sự kiện Động & Cộng hưởng Idle](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md) — Tower Mutators, Đền Thờ/Rương Nguyền/Khe Nứt Bí Mật, Pinnacle Boss Rush, Seeded Rift & Cộng hưởng hai chiều Active ↔ Idle.
-- **Mục 4. Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026** — **`TẠM BỎ QUA (DEFERRED)`** *(không triển khai trong gói v1.5; giữ nguyên thiết kế UI hiện tại).*
-- [Mục 5. Nâng cấp Đồ họa 3D, VFX Nguyên tố, Khí quyển Vùng & Âm thanh Đa lớp](upgrades/05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md) — Phân cấp thị giác 4 tầng, Khí quyển 11 vùng, Ground Decals, Hit-Flash & Web Audio thích ứng đa lớp.
-- [Mục 6. Nâng cấp Kiến trúc Kỹ thuật, Pooling, Balance Simulator & Save v5](upgrades/06-nang-cap-kien-truc-hieu-nang-va-save-v5.md) — Headless Monte-Carlo Balance Simulator, Object Pooling/Instancing, Multi-Slot Save v5 & tách module `src/sim/combat/*`.
+- [Báo cáo Triển khai & Nghiệm thu Mục 01 & Mục 02](upgrades/07-bao-cao-trien-khai-muc-01-va-02.md) — **`ĐÃ HOÀN TẤT (53/53 tests PASS)`**
+- [Báo cáo Triển khai & Nghiệm thu Mục 03](upgrades/08-bao-cao-trien-khai-muc-03.md) — **`ĐÃ HOÀN TẤT (60/60 tests PASS)`**
+- [Mục 1. Nâng cấp Chiến đấu Hành động, Cảm giác Tay & Tương tác Môi trường](upgrades/01-nang-cap-chien-dau-va-cam-giac-tay.md) — **`ĐÃ TRIỂN KHAI (v1.5)`**
+- [Mục 2. Nâng cấp Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame](upgrades/02-nang-cap-itemization-che-tao-va-kinh-te.md) — **`ĐÃ TRIỂN KHAI (v1.5)`**
+- [Mục 3. Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục, Sự kiện Động & Cộng hưởng Idle](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md) — **`ĐÃ TRIỂN KHAI (v1.5)`**
+- [Mục 4. Nâng cấp UI / UX theo Chuẩn ARPG 2025–2026](upgrades/04-nang-cap-ui-ux-arpg-2025-2026.md) — **`ĐỀ XUẤT (Ưu tiên P0–P1)`**
+- [Mục 5. Nâng cấp Đồ họa 3D, VFX Nguyên tố, Khí quyển Vùng & Âm thanh Đa lớp](upgrades/05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md) — **`ĐỀ XUẤT`**
+- [Mục 6. Nâng cấp Kiến trúc Kỹ thuật, Pooling, Balance Simulator & Save v5](upgrades/06-nang-cap-kien-truc-hieu-nang-va-save-v5.md) — **`ĐỀ XUẤT`**
 
 ## Cách sử dụng
 

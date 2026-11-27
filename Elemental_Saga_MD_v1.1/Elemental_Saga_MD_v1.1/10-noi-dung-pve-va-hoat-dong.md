@@ -45,10 +45,16 @@ Quest objective cần có progress event rõ ràng. Nhiệm vụ không nên yê
 
 Mục tiêu đầy đủ đề xuất: 18–24 main boss, 15–20 sub-boss, 25–35 quái thường, 12–15 dungeon, 35–45 main quest, 50–70 side quest, 60–80 achievement. Đây là quy mô dài hạn, không phải phạm vi MVP.
 
-### 9.7. Gói Nâng Cấp Endgame, Ấn Ký Hầm Ngục & Sự Kiện Động v1.5 (ĐỀ XUẤT)
+### 9.7. Gói Nâng Cấp Endgame, Ấn Ký Hầm Ngục & Sự Kiện Động v1.5 (ĐÃ TRIỂN KHAI)
 
-Chi tiết đặc tả đầy đủ tại [Mục 3 — Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục & Sự kiện Động](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md):
+Chi tiết đặc tả & báo cáo nghiệm thu tại [Mục 3 — Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục & Sự kiện Động](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md) và [Báo cáo Triển khai Mục 03](upgrades/08-bao-cao-trien-khai-muc-03.md):
 
-- **Ấn Ký Hầm Ngục (`TowerMutatorId`):** Chọn tối đa `3` biến thể độ khó (*Quái Bất Ổn, Bão Nguyên Tố, Tư Thế Thép, Khô Cạn Linh Lực, Sào Huyệt Tinh Anh, Song Kiếm Đoạt Mệnh*) để tăng hệ số thưởng hiếm lên tới trần `2.6×`.
-- **Sự Kiện Phòng Động (`DungeonRoomEvent`):** Mỗi tầng Tháp sinh `1–2` sự kiện tại sảnh nhánh gồm **Đền Thờ Nguyên Tố**, **Rương Nguyền Rủa**, **Bàn Thờ Đánh Đổi (Pact Altar)** và **Khe Nứt Bí Mật (Arcane Mimic)**.
-- **Thử Thách Đỉnh Cao:** **Pinnacle Guardian Rematch** (dùng `PinnacleKey`, bảo đảm rơi Mythic & Mảnh Tinh Tú) và **Khe Nứt Định Mệnh (Seeded Endless Rift)** chạy 100% offline theo seed tuần/ngày hoặc seed tự chọn kèm lưu kỷ lục cá nhân.
+- **Ấn Ký Hầm Ngục (`TowerMutatorId` — mở từ Tầng 5+):** Cho phép kích hoạt tối đa `3` trong `6` biến thể thử thách (*Quái Bất Ổn `volatile_foes`, Bão Nguyên Tố `elemental_storm`, Tư Thế Thép `iron_posture`, Khô Cạn Linh Lực `mana_drought`, Sào Huyệt Tinh Anh `elite_swarm`, Song Kiếm Đoạt Mệnh `glass_cannon`*). Hệ thống tự tính **Bậc Mạo Hiểm (`Hazard Rank 0–3`)** và khóa trần hệ số thưởng ở **`maxLootMultiplier = 2.6×`**.
+- **Sự Kiện Phòng Động 3D (`DungeonRoomEvent`):** Mỗi tầng Tháp sinh tất định `1–2` sự kiện theo seed và **chỉ đặt tại các sảnh nhánh (`wing_w`, `wing_e`)** (không đè lên phòng khởi đầu hay Thánh Sảnh Boss), hiển thị trụ 3D phát sáng, chấm kim cương trên Minimap và nút tương tác / phím `E`:
+  - **Đền Thờ Nguyên Tố (`elemental_shrine`):** Chọn 1 trong 3 phúc lành tạm thời (*Vô Hạn Năng Lượng 25s*, *Tốc Độ Thần Phong*, *Chí Mạng Tuyệt Đối 20s*).
+  - **Rương Nguyền Rủa (`cursed_chest`):** Triệu hồi 2 đợt phục kích + 1 Tinh Anh trong `30s`; dọn sạch nhận chắc chắn `1` trang bị `Epic+` cùng Cổ Ngữ hoặc Lõi Đột Phá.
+  - **Bàn Thờ Đánh Đổi (`pact_altar`):** Chọn giao kèo Roguelite (ví dụ `-25% HP tối đa` đổi `+45%` ST Phản Ứng & `+1` Rương Thưởng sau Boss).
+  - **Khe Nứt Bí Mật (`secret_rift`):** Tỉ lệ `18%` (hoặc ép bằng Khế Ước) triệu hồi **Arcane Mimic** bỏ chạy `15s`; hạ gục rơi nhiều Bụi Thánh, Mảnh Tinh Tú và Cổ Thư Phép.
+- **Tái Đấu Thủ Hộ Giác Tỉnh (`PinnacleBossId`):** Mở khóa từ Cấp 50+ hoặc Tháp Tầng 15+, tiêu thụ `1 Chìa Khóa Thủ Hộ (PinnacleKey)` để đấu 3 Boss 3 pha (*IGNIS Giác Tỉnh*, *Voltaris Giác Tỉnh*, *Chaos Prime Tuyệt Đối*); bảo đảm rơi trang bị **Thần Thoại** có `uniquePowerId`, Mảnh Tinh Tú và lưu **Chiến Tích / Danh Hiệu** trưng bày tại *Phòng Trưng Bày*.
+- **Khe Nứt Định Mệnh (`Seeded Endless Rift` — 100% Offline):** Hỗ trợ Seed Hằng Ngày (`DAY-YYYYMMDD`), Seed Hằng Tuần (`WK-YYYY-WXX`) và Seed Tự Nhập; cùng seed tái tạo chính xác bố cục/quái/sự kiện và lưu kỷ lục cá nhân cục bộ (`RiftRecord`: *Best Floor*, *Fastest Clear*, *Highest Reaction Combo*, *Build Snapshot*) theo nguyên tắc không bao giờ ghi đè giảm thành tích cao hơn.
+

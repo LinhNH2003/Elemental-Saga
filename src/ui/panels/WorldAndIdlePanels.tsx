@@ -4,10 +4,29 @@ import { ELEMENTS } from '../../content/elements';
 import { RARITY_META, RELICS, SLOT_LABELS } from '../../content/equipment';
 import { ACHIEVEMENTS, QUESTS } from '../../content/talents';
 import {
+  DEFAULT_CLEAR_SPEED_SNAPSHOT,
+  DEFAULT_RESTED_INSIGHT,
+  MAX_ACTIVE_MUTATORS,
+  MAX_MUTATOR_LOOT_MULTIPLIER,
+  PINNACLE_BOSSES,
+  PINNACLE_UNLOCK_LEVEL,
+  PINNACLE_UNLOCK_TOWER_FLOOR,
+  TOWER_MUTATORS,
+  TOWER_MUTATOR_UNLOCK_FLOOR,
+  computeTowerMutatorProfile,
+  getDailyRiftSeed,
+  getWeeklyRiftSeed,
+  isPinnacleUnlocked,
+} from '../../content/endgame';
+import { UNIQUE_POWERS } from '../../content/itemization';
+import {
   CombatMode,
   DungeonDifficulty,
   IdleActivityType,
+  PinnacleBossId,
+  RiftSeedMode,
   SaveGame,
+  TowerMutatorId,
 } from '../../core/types';
 import { ENEMY_DROP_RATES, getTowerFloorTheme } from '../../sim/dungeonMap';
 import { ElementSvgIcon } from '../shared/ElementIcons';
@@ -15,6 +34,9 @@ import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, pane
 
 interface WorldPanelProps {
   save: SaveGame;
+  showDevTools?: boolean;
+  onToggleTowerMutator: (mutatorId: TowerMutatorId) => void;
+  onSelectDungeonContract: (contractId: string | null) => void;
   onClose: () => void;
   onStartCombat: (params: {
     mode: CombatMode;
@@ -22,20 +44,61 @@ interface WorldPanelProps {
     bossId: string;
     dungeonDifficulty?: DungeonDifficulty;
     towerFloor?: number;
+    mutators?: TowerMutatorId[];
+    contractId?: string | null;
+    pinnacleBossId?: PinnacleBossId;
+    riftSeedCode?: string;
+    riftSeedMode?: RiftSeedMode;
   }) => void;
 }
 
-export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStartCombat }) => {
+export const WorldMapPanel: React.FC<WorldPanelProps> = ({
+  save,
+  showDevTools = false,
+  onToggleTowerMutator,
+  onSelectDungeonContract,
+  onClose,
+  onStartCombat,
+}) => {
   const highestFloor = Math.max(1, save.progression.highestTowerFloor ?? 1);
+  const [worldTab, setWorldTab] = useState<'tower' | 'pinnacle' | 'rift'>('tower');
   const [selectedFloor, setSelectedFloor] = useState(highestFloor);
   const [selectedAreaId, setSelectedAreaId] = useState(save.progression.unlockedAreas[0] ?? 'origin_plains');
   const [dungeonDiff, setDungeonDiff] = useState<DungeonDifficulty>('normal');
+  const [showMutatorPicker, setShowMutatorPicker] = useState(false);
+
+  // Seeded Endless Rift local state
+  const dailySeed = getDailyRiftSeed();
+  const weeklySeed = getWeeklyRiftSeed();
+  const [riftMode, setRiftMode] = useState<RiftSeedMode>('daily');
+  const [customSeedInput, setCustomSeedInput] = useState('AETHER-777');
 
   const floorTheme = getTowerFloorTheme(selectedFloor);
   const selectedArea = AREAS.find((a) => a.id === selectedAreaId) ?? AREAS[0];
   const boss = BOSSES[selectedArea.bossId];
   const isUnlocked = save.progression.unlockedAreas.includes(selectedArea.id);
   const kills = save.progression.defeatedBosses[boss.id] ?? 0;
+
+  const mutatorsUnlocked = highestFloor >= TOWER_MUTATOR_UNLOCK_FLOOR || showDevTools;
+  const activeMutators = save.progression.activeTowerMutators ?? [];
+  const mutatorProfile = computeTowerMutatorProfile(mutatorsUnlocked ? activeMutators : []);
+  const ownedContracts = save.inventory.dungeonContracts ?? [];
+  const selectedContractId = save.progression.selectedContractId ?? null;
+  const activeContract = ownedContracts.find((c) => c.id === selectedContractId) ?? null;
+
+  const pinnacleUnlocked = isPinnacleUnlocked(save.player.level, highestFloor) || showDevTools;
+  const pinnacleKeys = save.inventory.pinnacleKeys ?? 0;
+  const pinnacleTrophies = save.progression.pinnacleTrophies ?? {};
+
+  const activeRiftSeedCode =
+    riftMode === 'daily'
+      ? dailySeed
+      : riftMode === 'weekly'
+        ? weeklySeed
+        : (customSeedInput.trim().toUpperCase().replace(/[^A-Z0-9-_]/g, '').slice(0, 18) || 'RIFT-001');
+  const riftRecords = Object.values(save.progression.riftRecords ?? {}).sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
 
   return (
     <div className={PANEL_OVERLAY_CLASS}>
@@ -44,25 +107,68 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
         aria-label="Bản Đồ Thế Giới"
         className={panelBoxClass('lg')}
       >
-        <div className={`flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
-          <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
-              Cổng Thám Hiểm · 11 Khu Vực & Vệ Thần
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
+                Cổng Thám Hiểm · Tháp, Thủ Hộ & Khe Nứt
+              </div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
+                Bản Đồ Thế Giới
+              </h2>
             </div>
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">Bản Đồ Thế Giới</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="sm:hidden min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
+            >
+              Đóng
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className={PANEL_CLOSE_BUTTON_CLASS}
-          >
-            Đóng
-          </button>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setWorldTab('tower')}
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                worldTab === 'tower' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
+              }`}
+            >
+              Tháp & 11 Khu Vực
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorldTab('pinnacle')}
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                worldTab === 'pinnacle' ? 'bg-[#f43f5e] text-white' : 'bg-[#1a243e] text-[#fda4af]'
+              }`}
+            >
+              Thủ Hộ Giác Tỉnh ({pinnacleKeys} Chìa)
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorldTab('rift')}
+              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                worldTab === 'rift' ? 'bg-[#a855f7] text-white' : 'bg-[#1a243e] text-[#e9d5ff]'
+              }`}
+            >
+              Khe Nứt Định Mệnh
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="hidden sm:inline-flex min-h-[36px] phone:min-h-[44px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 compact-h:p-2.5 phone:p-2.5">
-          {/* Featured RPG Dungeon Tower Card — Wide Multi-Chamber Map, Zero-Reset Progression */}
-          <div className="bg-[#141f38] border-2 border-[#e6b85c]/75 rounded-xl p-3 sm:p-3.5 shadow-[0_6px_22px_rgba(0,0,0,0.5)]">
+          {worldTab === 'tower' && (
+          <>
+          {/* Featured RPG Dungeon Tower Card — Wide Multi-Chamber Map, Mutators & Contracts */}
+          <div className="bg-[#141f38] border-2 border-[#e6b85c]/75 rounded-xl p-3 sm:p-3.5 shadow-[0_6px_22px_rgba(0,0,0,0.5)] space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -72,6 +178,11 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
                   <span className="text-[11px] font-bold text-[#67e8f9] tabular-nums">
                     Kỷ lục: Tầng {highestFloor} · Đã diệt {(save.progression.totalMonstersSlain ?? 0).toLocaleString()} quái
                   </span>
+                  {mutatorProfile.hazardRank > 0 && (
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#3b151e] border border-[#fb7185]/70 text-[#fde047] tabular-nums">
+                      Ấn Ký Bậc {mutatorProfile.hazardRank} · Loot ×{mutatorProfile.lootMultiplier.toFixed(2)}
+                    </span>
+                  )}
                 </div>
                 <h3 className="font-display text-base sm:text-lg font-extrabold text-[#f8f2e2] mt-1">
                   Tầng {selectedFloor}: {floorTheme.area.name} — Trùm {floorTheme.boss.name}
@@ -122,6 +233,8 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
                       areaId: floorTheme.area.id,
                       bossId: floorTheme.boss.id,
                       towerFloor: selectedFloor,
+                      mutators: mutatorsUnlocked ? mutatorProfile.activeMutators : [],
+                      contractId: activeContract?.id ?? null,
                     })
                   }
                   className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap shadow-[0_4px_16px_rgba(230,184,92,0.35)]"
@@ -129,6 +242,95 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
                   Vào Tháp Tầng {selectedFloor}
                 </button>
               </div>
+            </div>
+
+            {/* Tower Mutators (Ấn Ký Hầm Ngục) & Dungeon Contract Row */}
+            <div className="pt-2 border-t border-[#293a60] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMutatorPicker((v) => !v)}
+                  className="inline-flex items-center gap-2 text-xs font-bold text-[#fde047] hover:text-[#fff3c4] cursor-pointer"
+                  data-testid="toggle-mutator-picker"
+                >
+                  <span>
+                    ✦ Ấn Ký Hầm Ngục ({mutatorProfile.activeMutators.length}/{MAX_ACTIVE_MUTATORS})
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#0c1120] border border-[#364770] text-[10px] text-[#cbd8ed] tabular-nums">
+                    Bậc {mutatorProfile.hazardRank} · Loot ×{mutatorProfile.lootMultiplier.toFixed(2)} / ×{MAX_MUTATOR_LOOT_MULTIPLIER}
+                  </span>
+                  <span className="text-[10px] text-[#9cb0cf]">{showMutatorPicker ? '▲ Thu gọn' : '▼ Tùy chỉnh'}</span>
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="tower-contract-select" className="text-[11px] font-bold text-[#67e8f9] whitespace-nowrap">
+                    Khế Ước ({ownedContracts.length}):
+                  </label>
+                  <select
+                    id="tower-contract-select"
+                    value={activeContract?.id ?? ''}
+                    onChange={(e) => onSelectDungeonContract(e.target.value || null)}
+                    className="bg-[#0c1120] border border-[#34466e] rounded px-2 py-1 text-[11px] text-[#f4efe4] max-w-[210px]"
+                  >
+                    <option value="">Không gắn Khế Ước</option>
+                    {ownedContracts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.titleVi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {activeContract && (
+                <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-[#0d182d] border border-[#38bdf8]/45 text-[#bae6fd]">
+                  <strong style={{ color: activeContract.colorHex }}>{activeContract.titleVi}:</strong>{' '}
+                  {activeContract.descriptionVi}
+                </div>
+              )}
+
+              {showMutatorPicker && (
+                <div className="space-y-1.5">
+                  {!mutatorsUnlocked && (
+                    <div className="text-[11px] text-[#fbbf24] bg-[#2a1f0e] border border-[#f59e0b]/40 rounded-lg px-2.5 py-1.5">
+                      Ấn Ký Hầm Ngục mở khóa từ <strong>Tháp Tầng {TOWER_MUTATOR_UNLOCK_FLOOR}+</strong> (hiện tại: Tầng {highestFloor}).
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {TOWER_MUTATORS.map((m) => {
+                      const selected = activeMutators.includes(m.id);
+                      const disabled = !mutatorsUnlocked || (!selected && activeMutators.length >= MAX_ACTIVE_MUTATORS);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={disabled}
+                          data-testid={`mutator-${m.id}`}
+                          onClick={() => onToggleTowerMutator(m.id)}
+                          className={`text-left p-2 rounded-lg border transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-[#211b36] border-[#fde047] shadow-[0_0_12px_rgba(253,224,71,0.22)]'
+                              : disabled
+                                ? 'bg-[#0e1424] border-[#1f2940] opacity-55 cursor-not-allowed'
+                                : 'bg-[#0f172b] border-[#2c3b5e] hover:border-[#64748b]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-extrabold" style={{ color: m.colorHex }}>
+                              {selected ? '✓ ' : ''}{m.nameVi}
+                            </span>
+                            <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-[#0a0f1c] text-[#cbd8ed] whitespace-nowrap">
+                              {m.shortTag}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-[#fda4af] mt-1 leading-snug">{m.penaltyVi}</p>
+                          <p className="text-[10.5px] text-[#4ade80] mt-0.5 font-semibold leading-snug">{m.rewardVi}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -308,6 +510,230 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({ save, onClose, onStar
             </div>
           </div>
           </div>
+          </>
+          )}
+
+          {/* PINNACLE GUARDIAN REMATCH TAB */}
+          {worldTab === 'pinnacle' && (
+            <div className="space-y-3">
+              <div className="bg-[#1b1224] border border-[#f43f5e]/60 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#fb7185] font-extrabold">
+                    Tái Đấu Thủ Hộ Giác Tỉnh · 3 Giai Đoạn Tốc Độ Cao
+                  </div>
+                  <p className="text-xs text-[#cbd8ed] mt-1">
+                    Mở khóa ở <strong>Cấp {PINNACLE_UNLOCK_LEVEL}+</strong> hoặc <strong>Tháp Tầng {PINNACLE_UNLOCK_TOWER_FLOOR}+</strong>. Tiêu hao 1 Chìa Khóa Thủ Hộ mỗi lượt — chắc chắn rơi <strong>Trang bị Thần Thoại có Unique Power</strong>, Mảnh Tinh Tú & Danh hiệu Trưng Bày.
+                  </p>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-[#0e0b16] border border-[#f43f5e]/50 text-center shrink-0 tabular-nums">
+                  <div className="text-[10px] uppercase text-[#fda4af] font-bold">Chìa Khóa Thủ Hộ</div>
+                  <div className="text-lg font-extrabold text-[#fde047]">{pinnacleKeys}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {PINNACLE_BOSSES.map((pb) => {
+                  const trophy = pinnacleTrophies[pb.id];
+                  const up = UNIQUE_POWERS[pb.guaranteedUniquePowerId];
+                  const canChallenge = pinnacleUnlocked && (pinnacleKeys > 0 || showDevTools);
+                  return (
+                    <div
+                      key={pb.id}
+                      data-testid={`pinnacle-card-${pb.id}`}
+                      className="bg-[#121a2e] border-2 rounded-xl p-3.5 flex flex-col justify-between gap-3"
+                      style={{ borderColor: `${pb.colorHex}80` }}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: pb.colorHex }}>
+                              Cấp đề xuất {pb.recommendedLevel} · 3 Giai Đoạn
+                            </div>
+                            <h3 className="font-display text-base font-extrabold text-[#f8f2e2] truncate">
+                              {pb.nameVi}
+                            </h3>
+                            <div className="text-[11px] text-[#9cb0cf] truncate">{pb.titleVi}</div>
+                          </div>
+                          <ElementSvgIcon element={pb.element} className="w-8 h-8 shrink-0" />
+                        </div>
+
+                        <p className="text-[11px] text-[#cbd8ed] leading-relaxed">{pb.mechanicSummaryVi}</p>
+
+                        <div className="bg-[#0d1424] border border-[#263455] rounded-lg p-2 space-y-1 text-[11px]">
+                          <div className="text-[#f97316] font-bold">
+                            ★ Chắc chắn rơi Thần Thoại: {up?.nameVi ?? pb.guaranteedUniquePowerId}
+                          </div>
+                          <div className="text-[#c084fc] font-semibold tabular-nums">
+                            +{pb.rewardAstralShards} Mảnh Tinh Tú · +{pb.rewardEssence.toLocaleString()} Tinh Hoa
+                          </div>
+                          <div className="text-[#fde047] font-semibold">
+                            Danh hiệu: 「{pb.trophyTitleVi}」
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-[#9cb0cf] tabular-nums flex items-center justify-between">
+                          <span>HP: <strong className="text-[#fda4af]">{pb.maxHp.toLocaleString()}</strong></span>
+                          <span>
+                            {trophy && trophy.kills > 0
+                              ? `Đã hạ ${trophy.kills}× (${trophy.fastestClearSec.toFixed(1)}s)`
+                              : 'Chưa chinh phục'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!canChallenge}
+                        onClick={() =>
+                          onStartCombat({
+                            mode: 'pinnacle',
+                            areaId: pb.areaId,
+                            bossId: pb.baseBossId,
+                            pinnacleBossId: pb.id,
+                          })
+                        }
+                        className="w-full min-h-[42px] py-2 px-3 rounded-lg bg-[#f43f5e] hover:bg-[#fb7185] disabled:bg-[#1e2638] disabled:text-[#6f82a3] text-white font-extrabold text-xs cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {!pinnacleUnlocked
+                          ? `Cần Cấp ${PINNACLE_UNLOCK_LEVEL} hoặc Tầng ${PINNACLE_UNLOCK_TOWER_FLOOR}`
+                          : pinnacleKeys > 0
+                            ? 'Khiêu Chiến (1 Chìa Khóa)'
+                            : showDevTools
+                              ? '[DEV] Khiêu Chiến Thử'
+                              : 'Cần 1 Chìa Khóa Thủ Hộ'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* SEEDED ENDLESS RIFT TAB (100% OFFLINE) */}
+          {worldTab === 'rift' && (
+            <div className="space-y-3">
+              <div className="bg-[#18142e] border-2 border-[#a855f7]/70 rounded-xl p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-[#d8b4fe] font-extrabold">
+                      Khe Nứt Định Mệnh · 100% Offline · Deterministic Seed
+                    </div>
+                    <h3 className="font-display text-lg font-extrabold text-[#f8f2e2]">
+                      Seed Đang Chọn: <span className="text-[#fde047] tabular-nums">{activeRiftSeedCode}</span>
+                    </h3>
+                    <p className="text-xs text-[#cbd8ed] mt-0.5">
+                      Cùng 1 mã Seed luôn sinh bản đồ phòng, quái Tinh Anh và Sự Kiện Hầm Ngục giống hệt nhau để so tốc độ tối ưu build!
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="launch-seeded-rift"
+                    onClick={() =>
+                      onStartCombat({
+                        mode: 'rift',
+                        areaId: 'chaos_rift',
+                        bossId: 'boss_chaos_prime',
+                        towerFloor: 1,
+                        mutators: mutatorsUnlocked ? mutatorProfile.activeMutators : [],
+                        riftSeedCode: activeRiftSeedCode,
+                        riftSeedMode: riftMode,
+                      })
+                    }
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#a855f7] hover:bg-[#c084fc] text-white font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap shadow-[0_4px_18px_rgba(168,85,247,0.4)]"
+                  >
+                    Vào Khe Nứt Định Mệnh →
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRiftMode('daily')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                      riftMode === 'daily'
+                        ? 'bg-[#a855f7] text-white border-[#e9d5ff]'
+                        : 'bg-[#101628] text-[#cbd8ed] border-[#313f66]'
+                    }`}
+                  >
+                    Seed Hôm Nay ({dailySeed})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRiftMode('weekly')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                      riftMode === 'weekly'
+                        ? 'bg-[#a855f7] text-white border-[#e9d5ff]'
+                        : 'bg-[#101628] text-[#cbd8ed] border-[#313f66]'
+                    }`}
+                  >
+                    Seed Tuần Này ({weeklySeed})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRiftMode('custom')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                      riftMode === 'custom'
+                        ? 'bg-[#a855f7] text-white border-[#e9d5ff]'
+                        : 'bg-[#101628] text-[#cbd8ed] border-[#313f66]'
+                    }`}
+                  >
+                    Tự Nhập Seed
+                  </button>
+
+                  {riftMode === 'custom' && (
+                    <input
+                      type="text"
+                      value={customSeedInput}
+                      onChange={(e) => setCustomSeedInput(e.target.value)}
+                      placeholder="VD: AETHER-777"
+                      aria-label="Nhập mã Seed Khe Nứt"
+                      className="bg-[#0c1120] border border-[#a855f7]/60 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#fde047] uppercase w-40"
+                    />
+                  )}
+                </div>
+
+                {mutatorProfile.hazardRank > 0 && (
+                  <div className="text-[11px] text-[#fde68a] bg-[#2a1f0e] border border-[#f59e0b]/40 rounded-lg px-2.5 py-1.5">
+                    Đang áp dụng {mutatorProfile.hazardRank} Ấn Ký Hầm Ngục (Loot ×{mutatorProfile.lootMultiplier.toFixed(2)}).
+                  </div>
+                )}
+              </div>
+
+              {/* Offline Personal Best Leaderboard */}
+              <div className="bg-[#121a2e] border border-[#2a3759] rounded-xl p-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#e6b85c] mb-2">
+                  Bảng Kỷ Lục Cá Nhân (Offline · {riftRecords.length} Seed)
+                </div>
+                {riftRecords.length === 0 ? (
+                  <p className="text-xs text-[#9cb0cf]">
+                    Chưa có kỷ lục Khe Nứt Định Mệnh nào. Hãy hoàn thành ít nhất 1 tầng để ghi nhận Tầng cao nhất, Thời gian nhanh nhất và Chuỗi Phản Ứng!
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {riftRecords.slice(0, 8).map((rec) => (
+                      <div
+                        key={rec.seedCode}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0d1424] border border-[#243252] text-xs tabular-nums"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-[#d8b4fe]">{rec.seedCode}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1b243d] text-[#9cb0cf] uppercase">
+                            {rec.mode}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                          <span>Tầng: <strong className="text-[#fde047]">{rec.bestFloor}</strong></span>
+                          <span>Nhanh nhất: <strong className="text-[#67e8f9]">{rec.fastestClearSec.toFixed(1)}s</strong></span>
+                          <span>Chuỗi PỨ: <strong className="text-[#4ade80]">{rec.highestReactionCombo}</strong></span>
+                          <span className="text-[#9cb0cf]">Lv.{rec.buildSnapshot.level}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -612,6 +1038,75 @@ export const QuestPanel: React.FC<{
               </div>
             </div>
 
+            {/* Pinnacle Guardian Trophies & Titles (Doc 03 §2.3A) */}
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#fb7185] mb-2">
+                Chiến Tích Thủ Hộ Giác Tỉnh (Pinnacle Trophies)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {PINNACLE_BOSSES.map((pb) => {
+                  const rec = save.progression.pinnacleTrophies?.[pb.id];
+                  const conquered = Boolean(rec && rec.kills > 0);
+                  return (
+                    <div
+                      key={pb.id}
+                      className={`rounded-lg p-3 border ${
+                        conquered
+                          ? 'bg-[#221426] border-[#f43f5e]/75'
+                          : 'bg-[#0f1525] border-[#1f2942] opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs text-[#f8f2e2] truncate">{pb.nameVi}</span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
+                            conquered ? 'bg-[#3b1524] text-[#fda4af]' : 'bg-[#1c2336] text-[#7b8eac]'
+                          }`}
+                        >
+                          {conquered ? `Hạ ${rec!.kills}×` : 'Chưa hạ'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-extrabold text-[#fde047] mt-1">
+                        Danh hiệu: 「{pb.trophyTitleVi}」
+                      </div>
+                      <div className="text-[10px] text-[#9cb0cf] mt-0.5 tabular-nums">
+                        {conquered ? `Kỷ lục: ${rec!.fastestClearSec.toFixed(1)}s` : 'Chinh phục ở Bản Đồ → Thủ Hộ Giác Tỉnh'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Seeded Endless Rift Personal Records Summary (Doc 03 §2.3B) */}
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#d8b4fe] mb-2">
+                Kỷ Lục Khe Nứt Định Mệnh (Seeded Rift)
+              </div>
+              {Object.keys(save.progression.riftRecords ?? {}).length === 0 ? (
+                <div className="text-xs text-[#8fa4c4] bg-[#111829] border border-[#222f4d] rounded-lg p-3">
+                  Chưa ghi nhận kỷ lục Khe Nứt Định Mệnh. Hãy thử sức tại Bản Đồ Thế Giới → Khe Nứt Định Mệnh!
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 tabular-nums">
+                  {Object.values(save.progression.riftRecords ?? {}).slice(0, 6).map((rec) => (
+                    <div
+                      key={rec.seedCode}
+                      className="rounded-lg p-2.5 bg-[#16142c] border border-[#7e22ce]/50 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-extrabold text-[#e9d5ff]">{rec.seedCode}</div>
+                        <div className="text-[10px] text-[#9cb0cf]">
+                          Tầng {rec.bestFloor} · {rec.fastestClearSec.toFixed(1)}s · Combo PỨ {rec.highestReactionCombo}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold text-[#fde047] uppercase">{rec.mode}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Rare / Legendary Gear Trophy Display */}
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-[#e6b85c] mb-2">
@@ -786,23 +1281,92 @@ export const IdlePanel: React.FC<{
             </div>
           </div>
 
+          {/* Active x Idle Bidirectional Synergy Card (Doc 03 §2.4) */}
+          {(() => {
+            const clearSpeed = save.progression.clearSpeed ?? DEFAULT_CLEAR_SPEED_SNAPSHOT;
+            const rested = save.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT;
+            const contracts = save.inventory.dungeonContracts ?? [];
+            const restedMins = Math.ceil((rested.remainingSeconds ?? 0) / 60);
+            const maxRestedMins = Math.round((rested.maxSeconds ?? 1800) / 60);
+            return (
+              <div className="bg-[#121c33] border border-[#38bdf8]/45 rounded-xl p-3.5 space-y-2.5">
+                <div className="text-[10px] uppercase tracking-[0.16em] text-[#67e8f9] font-extrabold">
+                  Cộng Hưởng Active × Idle Hai Chiều
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 tabular-nums">
+                  <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5">
+                    <div className="text-[10px] text-[#9cb0cf] font-bold uppercase">Active → Idle (Clear-Speed)</div>
+                    <div className="text-sm font-extrabold text-[#4ade80] mt-0.5">
+                      +{Math.round((clearSpeed.idleBonusRatio ?? 0) * 100)}% Sản Lượng Idle
+                    </div>
+                    <div className="text-[10px] text-[#8fa4c4] mt-0.5">
+                      DPS Kỷ Lục: {clearSpeed.bestClearDps.toLocaleString()} (Tối đa +45%)
+                    </div>
+                  </div>
+                  <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5">
+                    <div className="text-[10px] text-[#9cb0cf] font-bold uppercase">Tĩnh Tâm (Rested Insight)</div>
+                    <div className="text-sm font-extrabold text-[#67e8f9] mt-0.5">
+                      {restedMins}/{maxRestedMins} phút
+                    </div>
+                    <div className="text-[10px] text-[#8fa4c4] mt-0.5">
+                      +25% EXP & +15% Cổ Ngữ từ giờ Idle vượt mốc 8h
+                    </div>
+                  </div>
+                  <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5">
+                    <div className="text-[10px] text-[#9cb0cf] font-bold uppercase">Idle → Active (Khế Ước)</div>
+                    <div className="text-sm font-extrabold text-[#fde047] mt-0.5">
+                      {contracts.length} Khế Ước Hầm Ngục
+                    </div>
+                    <div className="text-[10px] text-[#8fa4c4] mt-0.5">
+                      Gắn tại Bản Đồ → Tháp để ép sự kiện đặc biệt
+                    </div>
+                  </div>
+                </div>
+                {contracts.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {contracts.slice(0, 6).map((c) => (
+                      <span
+                        key={c.id}
+                        className="px-2 py-0.5 rounded bg-[#0c1324] border text-[10.5px] font-bold"
+                        style={{ borderColor: `${c.colorHex}80`, color: c.colorHex }}
+                        title={c.descriptionVi}
+                      >
+                        ✦ {c.titleVi}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <p className="text-[11px] text-[#9cb0cf]">
-            Khi thoát game và quay lại, phần thưởng ngoại tuyến sẽ tự động tính lên tới 8 giờ.
+            Khi thoát game và quay lại, phần thưởng ngoại tuyến sẽ tự động tính lên tới 8 giờ; thời gian vượt 8 giờ sẽ chuyển hóa thành buff Tĩnh Tâm (tối đa 30 phút).
           </p>
 
           {showDevTools && (
             <div className="bg-[#151e34] border border-dashed border-[#38bdf8]/60 rounded-lg p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-bold text-[#67e8f9]">[DEV] Tua nhanh đồng hồ ngoại tuyến 2 giờ</div>
-                <p className="text-[11px] text-[#9cb0cf] mt-0.5">Chỉ hiện với ?dev=1 — dùng để QA luồng thưởng.</p>
+                <div className="text-xs font-bold text-[#67e8f9]">[DEV] Tua nhanh đồng hồ ngoại tuyến</div>
+                <p className="text-[11px] text-[#9cb0cf] mt-0.5">Chỉ hiện với ?dev=1 — Tua 10h để kiểm tra Tĩnh Tâm vượt mốc 8h & Khế Ước.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => onSimulateOfflineClaim(2)}
-                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-[#38bdf8] hover:bg-[#5ccbfa] text-[#090d18] font-extrabold text-xs shrink-0 cursor-pointer"
-              >
-                Tua 2 Giờ
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onSimulateOfflineClaim(2)}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#38bdf8] hover:bg-[#5ccbfa] text-[#090d18] font-extrabold text-xs cursor-pointer"
+                >
+                  Tua 2 Giờ
+                </button>
+                <button
+                  type="button"
+                  data-testid="dev-offline-10h"
+                  onClick={() => onSimulateOfflineClaim(10)}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#a855f7] hover:bg-[#c084fc] text-white font-extrabold text-xs cursor-pointer"
+                >
+                  Tua 10 Giờ (+Tĩnh Tâm)
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -1,8 +1,15 @@
 import { AREA_MAP, BOSSES, SURVIVAL_UPGRADES } from '../content/areas';
 import { ELEMENTS } from '../content/elements';
 import { ELITE_AFFIXES, getWardPairForSeed } from '../content/eliteAffixes';
+import {
+  computeTowerMutatorProfile,
+  hashRiftSeed,
+  PACT_ALTAR_MAP,
+  PINNACLE_BOSS_MAP,
+  SHRINE_BLESSING_MAP,
+} from '../content/endgame';
 import { RARITY_META } from '../content/equipment';
-import { RUNES } from '../content/itemization';
+import { ELEMENTAL_RUNE_BY_ELEMENT, RUNES } from '../content/itemization';
 import { findReactionByElements } from '../content/reactions';
 import { SPELL_MAP } from '../content/spells';
 import { SeededRandom } from '../core/random';
@@ -18,9 +25,11 @@ import {
   CombatSnapshot,
   CombatVfxEvent,
   ComputedPlayerStats,
+  DungeonContract,
   DungeonDifficulty,
   DungeonFloorLayout,
   DungeonRewardEvent,
+  DungeonRoomEvent,
   DungeonSnapshot,
   ElementId,
   EnemyAffixId,
@@ -29,14 +38,22 @@ import {
   EnvironmentalFieldKind,
   HazardZone,
   InputBufferState,
+  PactAltarOptionDef,
+  PactAltarOptionId,
+  PinnacleBossId,
   ReactionDef,
+  RiftSeedMode,
+  ShrineBlessingId,
   SpellDef,
   SurvivalUpgradeDef,
   TalentKeystoneId,
   ThermalCoreEntity,
+  TowerMutatorId,
+  TowerMutatorProfile,
   UniquePowerId,
   WorldLootDrop,
 } from '../core/types';
+import { generateEquipmentItem } from './crafting';
 import { BREAKTHROUGH_CORE_META, SPELL_TOME_META } from './talentTree';
 import {
   MAX_SPELL_SLOTS,
@@ -87,6 +104,17 @@ export interface CombatInitConfig {
   autoEnabled: boolean;
   strategy: AutoBattleStrategy;
   reducedEffects?: boolean;
+  /** Doc 03: Tower Mutators (0..3). */
+  mutators?: TowerMutatorId[];
+  /** Doc 03: DungeonContract applied to first floor of Tower run. */
+  contract?: DungeonContract | null;
+  /** Doc 03: Pinnacle Boss ID when mode === 'pinnacle'. */
+  pinnacleBossId?: PinnacleBossId;
+  /** Doc 03: Deterministic Seeded Endless Rift code & mode. */
+  riftSeedCode?: string;
+  riftSeedMode?: RiftSeedMode;
+  /** Doc 03: Remaining Rested Insight seconds carried from SaveGame. */
+  restedInsightSeconds?: number;
 }
 
 export interface CombatPlayerInput {
@@ -169,6 +197,9 @@ interface DungeonEnemyRuntime {
   teleporterDestZ: number;
   summonerTimer: number;
   summonedById?: string;
+  /** Doc 03: Event-linked enemies (Cursed Chest ambush / Secret Rift Arcane Mimic). */
+  eventId?: string;
+  isMimic?: boolean;
 }
 
 export interface ActiveDot {
@@ -253,7 +284,7 @@ export class CombatSimulation {
   private fieldInsideFriendly = false;
   private activeFieldLabels: string[] = [];
 
-  // Dungeon / Tower Exploration state (active when mode === 'tower' | 'dungeon')
+  // Dungeon / Tower Exploration state (active when mode === 'tower' | 'dungeon' | 'rift')
   public towerFloor = 1;
   private dungeonLayout: DungeonFloorLayout | null = null;
   private dungeonEnemies: DungeonEnemyRuntime[] = [];
@@ -267,6 +298,31 @@ export class CombatSimulation {
   public sessionEssenceGained = 0;
   private pendingRewards: DungeonRewardEvent[] = [];
   private nextRewardId = 1;
+
+  // Doc 03 Endgame state: Mutators, Dynamic Room Events, Pinnacle Boss, Seeded Rift, Rested Insight
+  public mutatorProfile: TowerMutatorProfile = computeTowerMutatorProfile([]);
+  private elementalStormTimer = 18.0;
+  public activeContract: DungeonContract | null = null;
+  private contractConsumedOnFloor = false;
+  public dungeonEvents: DungeonRoomEvent[] = [];
+  public nearbyEventId: string | null = null;
+  public pendingEventChoice: {
+    eventId: string;
+    kind: 'elemental_shrine' | 'pact_altar';
+    titleVi: string;
+    subtitleVi: string;
+  } | null = null;
+  public activePact: PactAltarOptionDef | null = null;
+  private floorBaseMaxHp = 0;
+  public pinnacleBossId: PinnacleBossId | null = null;
+  public riftSeedCode: string | null = null;
+  public riftSeedMode: RiftSeedMode | null = null;
+  public riftComboCurrent = 0;
+  public riftComboMax = 0;
+  private riftComboTimer = 0;
+  public restedInsightRemainingSec = 0;
+  private floorStartElapsed = 0;
+  public lastFloorClearSec = 0;
 
   public playerHp: number;
   public playerMaxHp: number;
@@ -345,6 +401,43 @@ export class CombatSimulation {
     this.activeKeystones = new Set(this.stats.activeKeystones ?? []);
     this.activeUniquePowers = new Set(this.stats.activeUniquePowers ?? []);
     this.baseBoss = BOSSES[config.bossId] ?? BOSSES['boss_aetherion'];
+    this.mutatorProfile = computeTowerMutatorProfile(
+      config.mode === 'tower' || config.mode === 'rift' ? config.mutators : [],
+    );
+    this.activeContract = config.contract ?? null;
+    this.riftSeedCode = config.mode === 'rift' ? (config.riftSeedCode ?? 'DAY-DEFAULT') : null;
+    this.riftSeedMode = config.mode === 'rift' ? (config.riftSeedMode ?? 'daily') : null;
+    this.restedInsightRemainingSec = Math.max(0, config.restedInsightSeconds ?? 0);
+
+    // Doc 03 §2.3A: Pinnacle Awakened Guardian Boss overrides baseBoss with 3-phase enhanced kit
+    if (config.mode === 'pinnacle' && config.pinnacleBossId && PINNACLE_BOSS_MAP[config.pinnacleBossId]) {
+      const pDef = PINNACLE_BOSS_MAP[config.pinnacleBossId];
+      this.pinnacleBossId = pDef.id;
+      this.areaId = pDef.areaId;
+      this.baseBoss = {
+        id: pDef.id,
+        name: pDef.nameVi,
+        title: pDef.titleVi,
+        areaId: pDef.areaId,
+        tier: 'legendary',
+        archetype: pDef.archetype,
+        element: pDef.element,
+        recommendedLevel: pDef.recommendedLevel,
+        maxHp: pDef.maxHp,
+        attack: pDef.attack,
+        def: pDef.def,
+        resistances: BOSSES[pDef.baseBossId]?.resistances ?? { [pDef.element]: 0.35 },
+        enrageTime: pDef.enrageTime,
+        weakReactionHint: pDef.mechanicSummaryVi,
+        phases: pDef.phases,
+        lore: pDef.mechanicSummaryVi,
+        rewardEssence: pDef.rewardEssence,
+        rewardExp: pDef.rewardExp,
+        dropMaterial: pDef.dropMaterial,
+      };
+      this.bossMechanicTimer = 6.2;
+    }
+
     this.spellMastery = config.spellMastery;
     this.autoEnabled = config.autoEnabled;
     this.strategy = config.strategy;
@@ -364,14 +457,19 @@ export class CombatSimulation {
     const diffMult = this.getDifficultyHpMult();
     this.bossMaxHp = Math.round(this.baseBoss.maxHp * diffMult);
     this.bossHp = this.bossMaxHp;
-    this.bossPosture = createPostureState(Math.round(110 + this.baseBoss.def * 2.2));
-    if (this.baseBoss.id === 'boss_chaos_prime') {
+    const basePosture =
+      this.pinnacleBossId !== null
+        ? Math.round(180 + this.baseBoss.def * 2.6)
+        : Math.round((110 + this.baseBoss.def * 2.2) * this.mutatorProfile.postureMult);
+    this.bossPosture = createPostureState(basePosture);
+    if (this.baseBoss.id === 'boss_chaos_prime' || this.pinnacleBossId === 'pinnacle_chaos_prime') {
       this.chaosPhases = rollChaosPrimePhases(() => this.rng.next());
       this.bossChaosPhaseElement = this.chaosPhases[0];
       this.bossMechanicHint = `Hỗn Nguyên: Pha ${ELEMENTS[this.bossChaosPhaseElement].name}`;
     }
 
     this.playerMaxHp = this.stats.maxHp;
+    this.floorBaseMaxHp = this.stats.maxHp;
     this.playerHp = this.playerMaxHp;
     this.playerMaxMana = this.stats.maxMana;
     this.playerMana = this.playerMaxMana;
@@ -380,15 +478,25 @@ export class CombatSimulation {
       this.initializeDungeonFloor(this.towerFloor, false);
     } else {
       this.pushLog(
-        `Bước vào ${AREA_MAP[this.areaId]?.name ?? 'Đấu Trường'} — đối đầu ${this.baseBoss.name}!`,
-        '#fde047',
+        this.pinnacleBossId
+          ? `★ THỬ THÁCH THỦ HỘ GIÁC TỈNH — đối đầu ${this.baseBoss.name}!`
+          : `Bước vào ${AREA_MAP[this.areaId]?.name ?? 'Đấu Trường'} — đối đầu ${this.baseBoss.name}!`,
+        this.pinnacleBossId ? '#f97316' : '#fde047',
         true,
       );
     }
   }
 
   public isDungeonMode(): boolean {
-    return this.mode === 'tower' || this.mode === 'dungeon';
+    return this.mode === 'tower' || this.mode === 'dungeon' || this.mode === 'rift';
+  }
+
+  public getRestedInsightRemaining(): number {
+    return Math.max(0, Math.floor(this.restedInsightRemainingSec));
+  }
+
+  public getAverageDps(): number {
+    return this.elapsedTime > 0.5 ? Math.round(this.totalDamageDealt / this.elapsedTime) : 0;
   }
 
   /**
@@ -474,9 +582,33 @@ export class CombatSimulation {
 
   private initializeDungeonFloor(floor: number, carryResources: boolean) {
     this.towerFloor = Math.max(1, floor);
+    this.floorStartElapsed = this.elapsedTime;
+    // Restore floor-level Max HP before clearing previous floor's Pact Altar trade-off
+    if (this.activePact) {
+      this.activePact = null;
+      this.playerMaxHp = this.floorBaseMaxHp || this.stats.maxHp;
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp);
+    }
+    this.floorBaseMaxHp = this.stats.maxHp;
+
     const forcedArea = this.mode === 'dungeon' ? this.initialForcedAreaId : undefined;
-    const generated = generateDungeonFloor(this.towerFloor, forcedArea, this.baseSeed % 1000);
+    const floorContract = !this.contractConsumedOnFloor ? this.activeContract : null;
+    if (floorContract) {
+      this.contractConsumedOnFloor = true;
+    }
+    const customSeed =
+      this.mode === 'rift' && this.riftSeedCode ? hashRiftSeed(this.riftSeedCode) : undefined;
+
+    const generated = generateDungeonFloor(this.towerFloor, forcedArea, this.baseSeed % 1000, {
+      mutators: this.mutatorProfile.activeMutators,
+      contract: floorContract,
+      customSeed,
+    });
     this.dungeonLayout = generated.layout;
+    this.dungeonEvents = (generated.layout.events ?? []).map((ev) => ({ ...ev }));
+    this.nearbyEventId = null;
+    this.pendingEventChoice = null;
+    this.elementalStormTimer = 18.0;
     this.areaId = generated.area.id;
     this.baseBoss = generated.boss;
 
@@ -488,10 +620,12 @@ export class CombatSimulation {
       const affixes: EnemyAffixId[] = sp.affixes ? [...sp.affixes] : [];
       const posture =
         sp.tier === 'boss'
-          ? createPostureState(Math.round(130 + sp.def * 2.2))
+          ? createPostureState(Math.round((130 + sp.def * 2.2) * this.mutatorProfile.postureMult))
           : sp.tier === 'elite'
-            ? createPostureState(Math.round(90 + sp.def * 1.8))
+            ? createPostureState(Math.round((90 + sp.def * 1.8) * this.mutatorProfile.postureMult))
             : undefined;
+      const mutatorAtkMult =
+        sp.tier === 'boss' ? this.mutatorProfile.bossDamageMult : this.mutatorProfile.enemyDamageMult;
       return {
         id: sp.id,
         name: sp.name,
@@ -505,7 +639,7 @@ export class CombatSimulation {
         radius: sp.radius,
         hp: maxHp,
         maxHp,
-        attack: Math.round(sp.attack * atkMult),
+        attack: Math.round(sp.attack * atkMult * mutatorAtkMult),
         def: sp.def,
         moveSpeed: sp.moveSpeed,
         aggroRadius: sp.aggroRadius,
@@ -573,11 +707,474 @@ export class CombatSimulation {
 
     const smallCount = this.dungeonEnemies.filter((e) => e.tier === 'normal').length;
     const eliteCount = this.dungeonEnemies.filter((e) => e.tier === 'elite').length;
+    const hazardSuffix =
+      this.mutatorProfile.hazardRank > 0
+        ? ` · Ấn Ký Bậc ${this.mutatorProfile.hazardRank} (×${this.mutatorProfile.lootMultiplier} Loot)`
+        : '';
+    const riftSuffix = this.riftSeedCode ? ` · Seed ${this.riftSeedCode}` : '';
     this.pushLog(
-      `Khám phá ${generated.layout.floorName} (${smallCount} Quái Nhỏ · ${eliteCount} Tinh Anh · 1 Trùm Tầng)!`,
+      `Khám phá ${generated.layout.floorName} (${smallCount} Quái Nhỏ · ${eliteCount} Tinh Anh · ${this.dungeonEvents.length} Sự Kiện Phòng)${hazardSuffix}${riftSuffix}!`,
       '#67e8f9',
       true,
     );
+  }
+
+  /** Doc 03 §2.2: Interacts with a nearby or specified Dynamic Dungeon Room Event. */
+  public interactDungeonEvent(eventId?: string, choiceId?: string): boolean {
+    if (!this.isDungeonMode() || !this.dungeonLayout) return false;
+    const targetId = eventId ?? this.pendingEventChoice?.eventId ?? this.nearbyEventId;
+    if (!targetId) return false;
+    const ev = this.dungeonEvents.find((e) => e.id === targetId);
+    if (!ev || ev.status !== 'available') return false;
+
+    if (ev.kind === 'elemental_shrine') {
+      if (!choiceId) {
+        this.pendingEventChoice = {
+          eventId: ev.id,
+          kind: 'elemental_shrine',
+          titleVi: ev.titleVi,
+          subtitleVi: ev.subtitleVi,
+        };
+        return true;
+      }
+      const blessing = SHRINE_BLESSING_MAP[choiceId as ShrineBlessingId];
+      if (!blessing) return false;
+      ev.status = 'resolved';
+      ev.chosenOptionId = blessing.id;
+      this.pendingEventChoice = null;
+      if (blessing.id === 'infinite_mana') {
+        this.playerMana = this.playerMaxMana;
+        this.addOrRefreshBuff({
+          id: 'shrine_infinite_mana',
+          name: blessing.nameVi,
+          element: blessing.element,
+          remaining: blessing.duration,
+          maxDuration: blessing.duration,
+          cdrBonus: 0.45,
+        });
+      } else if (blessing.id === 'gale_haste') {
+        this.addOrRefreshBuff({
+          id: 'shrine_gale_haste',
+          name: blessing.nameVi,
+          element: blessing.element,
+          remaining: blessing.duration,
+          maxDuration: blessing.duration,
+          castSpeedBonus: 0.45,
+          moveSpeedBonus: 0.35,
+          spellPowerBonus: 0.25,
+        });
+      } else if (blessing.id === 'guaranteed_crit') {
+        this.addOrRefreshBuff({
+          id: 'shrine_guaranteed_crit',
+          name: blessing.nameVi,
+          element: blessing.element,
+          remaining: blessing.duration,
+          maxDuration: blessing.duration,
+          critRateBonus: 0.9,
+          critDamageBonus: 0.45,
+        });
+      }
+      this.emitVfx({
+        type: 'level_up',
+        element: blessing.element,
+        toX: ev.x,
+        toZ: ev.z,
+        label: `PHÚC LỢI: ${blessing.nameVi.toUpperCase()}`,
+        colorHex: blessing.colorHex,
+      });
+      this.pushLog(`★ Kích hoạt Đền Thờ: ${blessing.nameVi} (${blessing.duration}s)!`, blessing.colorHex, true);
+      return true;
+    }
+
+    if (ev.kind === 'pact_altar') {
+      if (!choiceId) {
+        this.pendingEventChoice = {
+          eventId: ev.id,
+          kind: 'pact_altar',
+          titleVi: ev.titleVi,
+          subtitleVi: ev.subtitleVi,
+        };
+        return true;
+      }
+      const pact = PACT_ALTAR_MAP[choiceId as PactAltarOptionId];
+      if (!pact) return false;
+      ev.status = 'resolved';
+      ev.chosenOptionId = pact.id;
+      this.pendingEventChoice = null;
+      if (pact.id !== 'decline') {
+        this.activePact = pact;
+        const reducedMax = Math.max(80, Math.round(this.floorBaseMaxHp * (1 - pact.maxHpPenaltyRatio)));
+        this.playerMaxHp = reducedMax;
+        this.playerHp = Math.min(this.playerHp, this.playerMaxHp);
+        this.emitVfx({
+          type: 'phase_shift',
+          element: 'dark',
+          toX: ev.x,
+          toZ: ev.z,
+          label: `GIAO KÈO: ${pact.nameVi.toUpperCase()}`,
+          colorHex: pact.colorHex,
+        });
+        this.pushLog(`✦ Chấp nhận ${pact.nameVi}: ${pact.rewardVi}!`, pact.colorHex, true);
+      } else {
+        this.pushLog('Bạn từ chối Bàn Thờ Đánh Đổi và giữ nguyên sinh lực.', '#94a3b8');
+      }
+      return true;
+    }
+
+    if (ev.kind === 'cursed_chest') {
+      ev.status = 'active';
+      ev.timerRemaining = ev.maxTimer ?? 30;
+      ev.wavesRemaining = 2;
+      this.spawnCursedChestWave(ev, 1);
+      this.emitVfx({
+        type: 'phase_shift',
+        element: 'fire',
+        toX: ev.x,
+        toZ: ev.z,
+        label: 'RƯƠNG NGUYỀN RỦA: PHỤC KÍCH!',
+        colorHex: '#f59e0b',
+      });
+      this.pushLog('⚠ Rương Nguyền Rủa đã mở! Hạ sạch 2 đợt quái phục kích trong 30s để nhận kho báu Sử Thi+!', '#f59e0b', true);
+      return true;
+    }
+
+    if (ev.kind === 'secret_rift') {
+      ev.status = 'active';
+      ev.timerRemaining = ev.maxTimer ?? 15;
+      this.spawnArcaneMimic(ev);
+      this.emitVfx({
+        type: 'phase_shift',
+        element: 'dark',
+        toX: ev.x,
+        toZ: ev.z,
+        label: 'KHE NỨT BÍ MẬT: ARCANE MIMIC!',
+        colorHex: '#c084fc',
+      });
+      this.pushLog('★ Khe Nứt Bí Mật mở ra! Hạ gục Arcane Mimic trước khi nó chạy thoát trong 15s!', '#c084fc', true);
+      return true;
+    }
+
+    return false;
+  }
+
+  public dismissEventChoice(): void {
+    this.pendingEventChoice = null;
+  }
+
+  private spawnCursedChestWave(ev: DungeonRoomEvent, waveNum: 1 | 2) {
+    if (!this.dungeonLayout) return;
+    const floorScale = 1 + (this.towerFloor - 1) * 0.25;
+    const atkScale = 1 + (this.towerFloor - 1) * 0.14;
+    const count = waveNum === 1 ? 3 : 2;
+    const el = this.baseBoss.element;
+
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2;
+      const pos = resolveDungeonCollision(
+        ev.x + Math.cos(ang) * 2.6,
+        ev.z + Math.sin(ang) * 2.6,
+        ev.x,
+        ev.z,
+        0.85,
+        this.dungeonLayout,
+      );
+      const hp = Math.round(185 * floorScale);
+      this.dungeonEnemies.push({
+        id: `chest_mob_${ev.id}_w${waveNum}_${this.nextEventId++}`,
+        name: 'Vệ Binh Rương Nguyền',
+        tier: 'normal',
+        archetype: i % 2 === 0 ? 'swarmer' : 'ranged',
+        element: el,
+        x: pos.x,
+        z: pos.z,
+        facing: 0,
+        radius: 0.9,
+        hp,
+        maxHp: hp,
+        attack: Math.round(18 * atkScale * this.mutatorProfile.enemyDamageMult),
+        def: Math.round(10 + this.towerFloor * 2),
+        moveSpeed: 4.1,
+        aggroRadius: 18,
+        attackRange: i % 2 === 0 ? 2.3 : 7.5,
+        attackInterval: 1.9,
+        attackTimer: 1.0,
+        auras: [],
+        icd: 0,
+        dots: [],
+        stunned: 0,
+        slowRatio: 0,
+        slowTimer: 0,
+        rootTimer: 0,
+        blindTimer: 0,
+        dmgReduction: 0,
+        dmgReductionTimer: 0,
+        burnStacks: 0,
+        burnTimer: 0,
+        frostTime: 0,
+        armorShred: 0,
+        armorShredTimer: 0,
+        isAggro: true,
+        isAlive: true,
+        telegraph: null,
+        phaseIndex: 0,
+        affixes: [],
+        frostAegisActive: false,
+        wardIndex: 0,
+        wardTimer: 8,
+        moltenTrailTimer: 99,
+        orbitAngle: 0,
+        orbitTickCd: 99,
+        stormLinkCd: 99,
+        teleporterTimer: 99,
+        teleporterWarnTimer: 0,
+        teleporterDestX: pos.x,
+        teleporterDestZ: pos.z,
+        summonerTimer: 99,
+        eventId: ev.id,
+      });
+    }
+
+    if (waveNum === 2) {
+      const pos = resolveDungeonCollision(ev.x, ev.z + 2.2, ev.x, ev.z, 1.4, this.dungeonLayout);
+      const eliteHp = Math.round(620 * floorScale);
+      this.dungeonEnemies.push({
+        id: `chest_elite_${ev.id}_${this.nextEventId++}`,
+        name: 'Kẻ Canh Giữ Rương Nguyền (Tinh Anh)',
+        tier: 'elite',
+        archetype: 'warden',
+        element: el,
+        x: pos.x,
+        z: pos.z,
+        facing: 0,
+        radius: 1.4,
+        hp: eliteHp,
+        maxHp: eliteHp,
+        attack: Math.round(30 * atkScale * this.mutatorProfile.enemyDamageMult),
+        def: Math.round(22 + this.towerFloor * 3.5),
+        moveSpeed: 3.3,
+        aggroRadius: 20,
+        attackRange: 6.2,
+        attackInterval: 2.5,
+        attackTimer: 1.1,
+        auras: [],
+        icd: 0,
+        dots: [],
+        stunned: 0,
+        slowRatio: 0,
+        slowTimer: 0,
+        rootTimer: 0,
+        blindTimer: 0,
+        dmgReduction: 0,
+        dmgReductionTimer: 0,
+        burnStacks: 0,
+        burnTimer: 0,
+        frostTime: 0,
+        armorShred: 0,
+        armorShredTimer: 0,
+        isAggro: true,
+        isAlive: true,
+        telegraph: null,
+        phaseIndex: 0,
+        posture: createPostureState(Math.round((85 + this.towerFloor * 3) * this.mutatorProfile.postureMult)),
+        affixes: ['frenzied'],
+        frostAegisActive: false,
+        wardIndex: 0,
+        wardTimer: 8,
+        moltenTrailTimer: 99,
+        orbitAngle: 0,
+        orbitTickCd: 99,
+        stormLinkCd: 99,
+        teleporterTimer: 99,
+        teleporterWarnTimer: 0,
+        teleporterDestX: pos.x,
+        teleporterDestZ: pos.z,
+        summonerTimer: 99,
+        eventId: ev.id,
+      });
+    }
+  }
+
+  private spawnArcaneMimic(ev: DungeonRoomEvent) {
+    if (!this.dungeonLayout) return;
+    const floorScale = 1 + (this.towerFloor - 1) * 0.24;
+    const hp = Math.round(420 * floorScale);
+    const pos = resolveDungeonCollision(ev.x, ev.z + 1.5, ev.x, ev.z, 1.0, this.dungeonLayout);
+    this.dungeonEnemies.push({
+      id: `mimic_${ev.id}_${this.nextEventId++}`,
+      name: 'Arcane Mimic Kho Báu',
+      tier: 'elite',
+      archetype: 'swarmer',
+      element: 'light',
+      x: pos.x,
+      z: pos.z,
+      facing: 0,
+      radius: 1.05,
+      hp,
+      maxHp: hp,
+      attack: 12,
+      def: 12,
+      moveSpeed: 4.5,
+      aggroRadius: 25,
+      attackRange: 1.5,
+      attackInterval: 5.0,
+      attackTimer: 5.0,
+      auras: [],
+      icd: 0,
+      dots: [],
+      stunned: 0,
+      slowRatio: 0,
+      slowTimer: 0,
+      rootTimer: 0,
+      blindTimer: 0,
+      dmgReduction: 0,
+      dmgReductionTimer: 0,
+      burnStacks: 0,
+      burnTimer: 0,
+      frostTime: 0,
+      armorShred: 0,
+      armorShredTimer: 0,
+      isAggro: true,
+      isAlive: true,
+      telegraph: null,
+      phaseIndex: 0,
+      affixes: [],
+      frostAegisActive: false,
+      wardIndex: 0,
+      wardTimer: 8,
+      moltenTrailTimer: 99,
+      orbitAngle: 0,
+      orbitTickCd: 99,
+      stormLinkCd: 99,
+      teleporterTimer: 99,
+      teleporterWarnTimer: 0,
+      teleporterDestX: pos.x,
+      teleporterDestZ: pos.z,
+      summonerTimer: 99,
+      eventId: ev.id,
+      isMimic: true,
+    });
+  }
+
+  private updateDungeonEvents(dt: number) {
+    if (!this.dungeonLayout) return;
+
+    // 1. Proximity detection for available events
+    let nearestId: string | null = null;
+    let nearestDist = Infinity;
+    for (const ev of this.dungeonEvents) {
+      if (ev.status === 'available') {
+        const d = Math.hypot(this.playerX - ev.x, this.playerZ - ev.z);
+        if (d <= ev.radius + 1.6 && d < nearestDist) {
+          nearestDist = d;
+          nearestId = ev.id;
+        }
+      } else if (ev.status === 'active') {
+        if (typeof ev.timerRemaining === 'number') {
+          ev.timerRemaining = Math.max(0, ev.timerRemaining - dt);
+        }
+
+        if (ev.kind === 'cursed_chest') {
+          const aliveAmbush = this.dungeonEnemies.filter((e) => e.isAlive && e.eventId === ev.id);
+          if (aliveAmbush.length === 0) {
+            if ((ev.wavesRemaining ?? 0) > 1) {
+              ev.wavesRemaining = 1;
+              this.spawnCursedChestWave(ev, 2);
+              this.pushLog('⚠ Rương Nguyền Rủa: Đợt phục kích cuối cùng + Tinh Anh xuất hiện!', '#f59e0b', true);
+            } else {
+              // Cursed Chest cleared -> guaranteed Epic+ item + Rune or Breakthrough Core!
+              ev.status = 'resolved';
+              ev.wavesRemaining = 0;
+              const rewardRarity = this.rng.next() < 0.35 ? 'legendary' : 'epic';
+              const bonusItem = generateEquipmentItem({
+                rng: this.rng,
+                itemLevel: Math.max(this.playerLevel, this.towerFloor * 2 + 2),
+                rarity: rewardRarity,
+                elementBias: this.baseBoss.element,
+              });
+              const runeReward = ELEMENTAL_RUNE_BY_ELEMENT[this.baseBoss.element];
+              this.lootDrops.push({
+                id: `loot_cursed_${this.nextEventId++}`,
+                x: ev.x,
+                z: ev.z,
+                kind: 'equipment',
+                rarity: bonusItem.rarity,
+                label: `[Rương Nguyền] ${bonusItem.name} + ${RUNES[runeReward].nameVi}`,
+                colorHex: RARITY_META[bonusItem.rarity].colorHex,
+                sourceTier: 'elite',
+                sourceName: 'Rương Nguyền Rủa',
+                essence: Math.round(160 * (1 + this.towerFloor * 0.2)),
+                exp: Math.round(140 * (1 + this.towerFloor * 0.2)),
+                holyDust: 3,
+                astralShards: 1,
+                coreElement: this.baseBoss.element,
+                coreAmount: 1,
+                runeDrop: runeReward,
+                item: bonusItem,
+                age: 0,
+              });
+              this.emitVfx({
+                type: 'level_up',
+                element: 'light',
+                toX: ev.x,
+                toZ: ev.z,
+                label: 'PHÁ GIẢI RƯƠNG NGUYỀN!',
+                colorHex: '#f59e0b',
+              });
+              this.pushLog(
+                `★ Phá giải Rương Nguyền Rủa! Rơi ${bonusItem.name} (${RARITY_META[bonusItem.rarity].label}) + ${RUNES[runeReward].nameVi}!`,
+                '#fde047',
+                true,
+              );
+            }
+          } else if ((ev.timerRemaining ?? 0) <= 0) {
+            ev.status = 'failed';
+            for (const e of aliveAmbush) {
+              e.isAlive = false;
+              e.telegraph = null;
+            }
+            this.pushLog('Rương Nguyền Rủa đã đóng lại vì hết thời gian phục kích.', '#fb7185');
+          }
+        } else if (ev.kind === 'secret_rift') {
+          const mimic = this.dungeonEnemies.find((e) => e.isAlive && e.eventId === ev.id && e.isMimic);
+          if (!mimic) {
+            ev.status = 'resolved';
+          } else if ((ev.timerRemaining ?? 0) <= 0) {
+            ev.status = 'failed';
+            mimic.isAlive = false;
+            this.pushLog('Arcane Mimic đã chạy thoát vào Khe Nứt Bí Mật!', '#c084fc');
+          }
+        }
+      }
+    }
+    this.nearbyEventId = nearestId;
+
+    // 2. Tower Mutator: elemental_storm spawns a telegraphed lightning or ice storm every 18s
+    if (this.mutatorProfile.hasElementalStorm) {
+      this.elementalStormTimer -= dt;
+      if (this.elementalStormTimer <= 0) {
+        this.elementalStormTimer = 18.0;
+        const stormEl: ElementId = this.rng.next() < 0.5 ? 'lightning' : 'ice';
+        const stormDmg = Math.max(24, Math.round((26 + this.towerFloor * 5) * this.mutatorProfile.enemyDamageMult));
+        this.hazards.push({
+          id: `hz_storm_${this.nextEventId++}`,
+          x: this.playerX + this.rng.range(-1.8, 1.8),
+          z: this.playerZ + this.rng.range(-1.8, 1.8),
+          radius: 3.4,
+          remaining: 2.2,
+          maxDuration: 2.2,
+          element: stormEl,
+          dps: Math.round(stormDmg * 0.4),
+          isPlayerOwned: false,
+          hazardKind: 'death_bomb',
+          explodeDamage: stormDmg,
+        });
+        this.pushLog(
+          `⚡ Ấn Ký Bão Nguyên Tố: Cơn bão ${ELEMENTS[stormEl].name} giáng xuống đấu trường!`,
+          ELEMENTS[stormEl].colorHex,
+          true,
+        );
+      }
+    }
   }
 
   /** Seamless zero-reset floor progression to Floor N+1 once Floor Boss is slain. */
@@ -891,13 +1488,27 @@ export class CombatSimulation {
     // 3. Player movement, Slide-Casting & Dodge Cancel
     this.updatePlayerMovement(dt, input);
 
-    // 4. Mana regeneration & Tụ Linh channeling
+    // Doc 03 §2.4: Consume Rested Insight timer during active combat & decay Rift reaction combo
+    if (this.restedInsightRemainingSec > 0) {
+      this.restedInsightRemainingSec = Math.max(0, this.restedInsightRemainingSec - dt);
+    }
+    if (this.riftComboTimer > 0) {
+      this.riftComboTimer = Math.max(0, this.riftComboTimer - dt);
+      if (this.riftComboTimer === 0) this.riftComboCurrent = 0;
+    }
+
+    // 4. Mana regeneration & Tụ Linh channeling (Doc 03: mana_drought -30% base MP regen; shrine_infinite_mana +120 MP/s)
     const areaManaMult = this.areaId === 'origin_plains' ? 1.15 : 1.0;
+    const shrineManaBonus = this.playerBuffs.some((b) => b.id === 'shrine_infinite_mana') ? 120 : 0;
     this.playerChanneling = Boolean(input.channelHeld && !this.playerCasting);
     const channelBonus = this.playerChanneling ? 26 : 0;
     this.playerMana = Math.min(
       this.playerMaxMana,
-      this.playerMana + (this.stats.manaRegen * areaManaMult + channelBonus) * dt,
+      this.playerMana +
+        (this.stats.manaRegen * areaManaMult * this.mutatorProfile.manaRegenMult +
+          channelBonus +
+          shrineManaBonus) *
+          dt,
     );
     if (this.playerChanneling) {
       this.playerShield = Math.min(
@@ -940,11 +1551,12 @@ export class CombatSimulation {
       }
     }
 
-    // 6. Tick Enemies / Boss & World Loot
+    // 6. Tick Enemies / Boss, Dynamic Room Events & World Loot
     if (this.isDungeonMode()) {
       if (this.portalTransitionCooldown > 0) {
         this.portalTransitionCooldown = Math.max(0, this.portalTransitionCooldown - dt);
       }
+      this.updateDungeonEvents(dt);
       this.updateDungeonEnemies(dt);
       this.updateHazards(dt);
       this.updateDungeonLoot(dt);
@@ -1439,6 +2051,15 @@ export class CombatSimulation {
       spellPowerMult += 0.2;
     }
 
+    // Doc 03: glass_cannon (+35% player damage & +30% ult charge) + Pact Altar bonuses
+    spellPowerMult *= this.mutatorProfile.playerDamageMult;
+    if (this.activePact) {
+      reactionDamage += this.activePact.reactionDamageBonus;
+      if (this.activePact.castSpeedBonus) castSpeed += this.activePact.castSpeedBonus;
+    }
+    const extraUltCharge =
+      this.mutatorProfile.ultChargeBonus + (this.activePact?.ultGainBonus ?? 0);
+
     return {
       ...this.stats,
       spellPower: Math.round(this.stats.spellPower * spellPowerMult),
@@ -1447,6 +2068,7 @@ export class CombatSimulation {
       critDamage: Math.min(4.8, critDamage),
       cdr: Math.min(0.62, cdr),
       reactionDamage,
+      ultimateChargeBonus: (this.stats.ultimateChargeBonus ?? 0) + extraUltCharge,
     };
   }
 
@@ -2393,7 +3015,10 @@ export class CombatSimulation {
       const gain = Math.round(this.playerMaxHp * reaction.shieldRatio * this.stats.shieldPower);
       this.playerShield = Math.min(this.getShieldCap(), this.playerShield + gain);
     }
-    const manaBack = (reaction.manaRestore ?? 0) + this.stats.manaOnReaction;
+    const manaBack =
+      (reaction.manaRestore ?? 0) +
+      this.stats.manaOnReaction +
+      this.mutatorProfile.reactionManaRestore;
     if (manaBack > 0) {
       this.playerMana = Math.min(this.playerMaxMana, this.playerMana + manaBack);
     }
@@ -3118,9 +3743,18 @@ export class CombatSimulation {
       const gain = Math.round(this.playerMaxHp * reaction.shieldRatio * this.stats.shieldPower);
       this.playerShield = Math.min(this.getShieldCap(), this.playerShield + gain);
     }
-    const manaBack = (reaction.manaRestore ?? 0) + this.stats.manaOnReaction;
+    const manaBack =
+      (reaction.manaRestore ?? 0) +
+      this.stats.manaOnReaction +
+      this.mutatorProfile.reactionManaRestore;
     if (manaBack > 0) {
       this.playerMana = Math.min(this.playerMaxMana, this.playerMana + manaBack);
+    }
+    // Doc 03: Track Seeded Rift Reaction Combo chain (6s window)
+    this.riftComboCurrent += 1;
+    this.riftComboTimer = 6.0;
+    if (this.riftComboCurrent > this.riftComboMax) {
+      this.riftComboMax = this.riftComboCurrent;
     }
 
     this.emitVfx({
@@ -3187,6 +3821,23 @@ export class CombatSimulation {
       this.pushLog(`Cảnh báo: ${enemy.name} (Hỏa Tích) sắp phát nổ sau 1.8 giây!`, '#fb923c', true);
     }
 
+    // Doc 03 §2.1: volatile_foes Mutator — normal enemies leave a 1.2s delayed explosion zone on death!
+    if (this.mutatorProfile.hasVolatileFoes && enemy.tier === 'normal' && !enemy.isMimic) {
+      this.hazards.push({
+        id: `hz_vol_${this.nextEventId++}`,
+        x: enemy.x,
+        z: enemy.z,
+        radius: 2.5,
+        remaining: 1.2,
+        maxDuration: 1.2,
+        element: enemy.element,
+        dps: Math.max(6, Math.round(enemy.attack * 0.2)),
+        isPlayerOwned: false,
+        hazardKind: 'death_bomb',
+        explodeDamage: Math.max(18, Math.round(enemy.attack * 1.25)),
+      });
+    }
+
     // On-kill Keystones
     if (enemy.burnStacks > 0 && this.hasKeystone('fire_burn_spread')) {
       const infernoMult = this.hasKeystone('fire_inferno_lord') ? 1.35 : 1.0;
@@ -3198,6 +3849,44 @@ export class CombatSimulation {
       this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 12);
     }
 
+    // Doc 03 §2.2: Secret Rift Arcane Mimic burst treasure kill!
+    if (enemy.isMimic) {
+      const mimicEvent = this.dungeonEvents.find((ev) => ev.id === enemy.eventId);
+      if (mimicEvent) mimicEvent.status = 'resolved';
+      const mimicTome = this.rng.pick(['support', 'control', 'environment'] as const);
+      const mimicDust = this.rng.int(6, 11);
+      const mimicShards = this.rng.int(2, 4);
+      this.pendingRewards.push({
+        id: this.nextRewardId++,
+        sourceTier: 'elite',
+        sourceName: enemy.name,
+        exp: Math.round(180 * (1 + this.towerFloor * 0.2)),
+        essence: Math.round(240 * (1 + this.towerFloor * 0.22)),
+        holyDust: mimicDust,
+        astralShards: mimicShards,
+        tomeType: mimicTome,
+        tomeAmount: 1,
+        areaId: this.areaId,
+        isKill: true,
+        isMimicKill: true,
+      });
+      this.emitVfx({
+        type: 'level_up',
+        element: 'light',
+        toX: enemy.x,
+        toZ: enemy.z,
+        label: `MIMIC BÙNG NỔ! +${mimicDust} BỤI · +${mimicShards} MẢNH`,
+        colorHex: '#c084fc',
+      });
+      this.pushLog(
+        `★ Hạ gục Arcane Mimic! Nhận +${mimicDust} Bụi Thánh Quang, +${mimicShards} Mảnh Tinh Tú & 1 ${SPELL_TOME_META[mimicTome].name}!`,
+        '#c084fc',
+        true,
+      );
+      if (this.targetEnemyId === enemy.id) this.selectNearestDungeonTarget();
+      return;
+    }
+
     const rolled = rollEnemyLootDrop({
       tier: enemy.tier,
       element: enemy.element,
@@ -3205,10 +3894,16 @@ export class CombatSimulation {
       playerLevel: this.playerLevel,
       rng: this.rng,
       bossId: enemy.tier === 'boss' ? enemy.bossDef?.id : undefined,
+      mutators: this.mutatorProfile.activeMutators,
+      restedInsightActive: this.restedInsightRemainingSec > 0,
+      contract: enemy.tier === 'boss' ? this.activeContract : null,
     });
 
-    // Immediate persistent Kill EXP so player levels up live inside the dungeon!
+    // Immediate persistent Kill EXP + Pinnacle Key notification
     this.sessionExpGained += rolled.exp;
+    if (enemy.tier === 'boss') {
+      this.lastFloorClearSec = Math.max(1, Number((this.elapsedTime - this.floorStartElapsed).toFixed(1)));
+    }
     this.pendingRewards.push({
       id: this.nextRewardId++,
       sourceTier: enemy.tier,
@@ -3217,13 +3912,14 @@ export class CombatSimulation {
       essence: 0,
       holyDust: 0,
       astralShards: 0,
+      pinnacleKeyDrop: rolled.pinnacleKeyDrop,
       floorCleared: enemy.tier === 'boss' ? this.towerFloor : undefined,
       bossId: enemy.tier === 'boss' ? enemy.bossDef?.id : undefined,
       areaId: this.areaId,
       isKill: true,
     });
 
-    // Build clear drop label including Breakthrough Core, Spell Tome & Doc 02 Runes/Hammers/Stones!
+    // Build clear drop label including Breakthrough Core, Spell Tome & Doc 02/03 drops!
     const dropParts: string[] = [`+${rolled.essence} Tinh Hoa`];
     if (rolled.materialAmount) dropParts.push(`+${rolled.materialAmount} NL`);
     if (rolled.coreElement && rolled.coreAmount) {
@@ -3241,6 +3937,9 @@ export class CombatSimulation {
     if (rolled.restoreStoneDrop) {
       dropParts.push('+1 Tinh Thạch');
     }
+    if (rolled.pinnacleKeyDrop) {
+      dropParts.push('+1 Chìa Khóa Thủ Hộ');
+    }
 
     // Spawn glowing Essence/Material/Core/Tome/Rune orb on ground
     this.lootDrops.push({
@@ -3252,7 +3951,11 @@ export class CombatSimulation {
           ? 'material'
           : 'essence',
       rarity:
-        rolled.coreElement || rolled.tomeType || rolled.runeHammerDrop || rolled.restoreStoneDrop
+        rolled.coreElement ||
+        rolled.tomeType ||
+        rolled.runeHammerDrop ||
+        rolled.restoreStoneDrop ||
+        rolled.pinnacleKeyDrop
           ? 'legendary'
           : rolled.runeDrop
             ? 'epic'
@@ -3263,15 +3966,17 @@ export class CombatSimulation {
                 : 'common',
       label: dropParts.join(' · '),
       colorHex:
-        rolled.coreElement
-          ? BREAKTHROUGH_CORE_META[rolled.coreElement].colorHex
-          : rolled.runeDrop
-            ? RUNES[rolled.runeDrop].colorHex
-            : rolled.tomeType
-              ? SPELL_TOME_META[rolled.tomeType].colorHex
-              : rolled.essence >= 120
-                ? '#fde047'
-                : '#38bdf8',
+        rolled.pinnacleKeyDrop
+          ? '#38bdf8'
+          : rolled.coreElement
+            ? BREAKTHROUGH_CORE_META[rolled.coreElement].colorHex
+            : rolled.runeDrop
+              ? RUNES[rolled.runeDrop].colorHex
+              : rolled.tomeType
+                ? SPELL_TOME_META[rolled.tomeType].colorHex
+                : rolled.essence >= 120
+                  ? '#fde047'
+                  : '#38bdf8',
       sourceTier: enemy.tier,
       sourceName: enemy.name,
       essence: rolled.essence,
@@ -3311,12 +4016,42 @@ export class CombatSimulation {
       });
     }
 
+    // Doc 03 §2.2: Pact Altar grants +1 bonus Boss Chest item drop when Floor Boss is slain!
+    if (enemy.tier === 'boss' && this.activePact && this.activePact.bonusBossChestDrops > 0) {
+      for (let b = 0; b < this.activePact.bonusBossChestDrops; b++) {
+        const bonusGear = generateEquipmentItem({
+          rng: this.rng,
+          itemLevel: Math.max(this.playerLevel, this.towerFloor * 2 + 2),
+          rarity: this.rng.next() < 0.35 ? 'legendary' : 'epic',
+          elementBias: enemy.element,
+          bossId: enemy.bossDef?.id,
+        });
+        this.lootDrops.push({
+          id: `loot_pact_${this.nextEventId++}`,
+          x: enemy.x + this.rng.range(-1.3, 1.3),
+          z: enemy.z + this.rng.range(-1.3, 1.3),
+          kind: 'equipment',
+          rarity: bonusGear.rarity,
+          label: `[Giao Kèo] ${bonusGear.name}`,
+          colorHex: RARITY_META[bonusGear.rarity].colorHex,
+          sourceTier: 'boss',
+          sourceName: `Rương Giao Kèo · ${enemy.name}`,
+          essence: 0,
+          exp: 0,
+          holyDust: 2,
+          astralShards: 0,
+          item: bonusGear,
+          age: 0,
+        });
+      }
+    }
+
     if (enemy.tier === 'boss') {
       this.portalUnlocked = true;
       this.portalTransitionCooldown = 0.6;
       this.hitstopTimer = 0.08;
       this.pushLog(
-        `★ Đã hạ ${enemy.name}! Cổng Sang Tầng ${this.towerFloor + 1} đã mở${rolled.coreElement ? ` · Rơi ${BREAKTHROUGH_CORE_META[rolled.coreElement].name}!` : '!'}`,
+        `★ Đã hạ ${enemy.name}! Cổng Sang Tầng ${this.towerFloor + 1} đã mở${rolled.pinnacleKeyDrop ? ' · Rơi +1 Chìa Khóa Thủ Hộ!' : ''}${rolled.coreElement ? ` · Rơi ${BREAKTHROUGH_CORE_META[rolled.coreElement].shortName}!` : '!'}`,
         '#4ade80',
         true,
       );
@@ -3597,6 +4332,25 @@ export class CombatSimulation {
             this.pushLog(`${enemy.name} (Triệu Hồi Sư) gọi thêm ${toSpawn} quái con!`, '#a3e635');
           }
         }
+      }
+
+      // Doc 03 §2.2: Arcane Mimic flees away from the Mage along corridors instead of attacking!
+      if (enemy.isMimic) {
+        const fleeDist = Math.max(0.05, dist);
+        const fleeX = (-dx / fleeDist) * enemy.moveSpeed * dt;
+        const fleeZ = (-dz / fleeDist) * enemy.moveSpeed * dt;
+        const nextPos = resolveDungeonCollision(
+          enemy.x + fleeX,
+          enemy.z + fleeZ,
+          enemy.x,
+          enemy.z,
+          enemy.radius * 0.75,
+          this.dungeonLayout,
+        );
+        enemy.x = nextPos.x;
+        enemy.z = nextPos.z;
+        enemy.facing = Math.atan2(-dx, -dz);
+        continue;
       }
 
       enemy.facing = Math.atan2(dx, dz);
@@ -4886,6 +5640,24 @@ export class CombatSimulation {
         sessionLootCount: this.sessionLootCount,
         sessionExpGained: this.sessionExpGained,
         sessionEssenceGained: this.sessionEssenceGained,
+        events: this.dungeonEvents.map((ev) => ({ ...ev })),
+        nearbyEventId: this.nearbyEventId,
+        pendingEventChoice: this.pendingEventChoice ? { ...this.pendingEventChoice } : null,
+        activeMutators: [...this.mutatorProfile.activeMutators],
+        hazardRank: this.mutatorProfile.hazardRank,
+        mutatorLootMult: this.mutatorProfile.lootMultiplier,
+        activeContract: this.activeContract ? { ...this.activeContract } : null,
+        activePact: this.activePact ? { ...this.activePact } : null,
+        cursedChestTimer: this.dungeonEvents.find(
+          (ev) => ev.kind === 'cursed_chest' && ev.status === 'active',
+        )?.timerRemaining,
+        mimicTimer: this.dungeonEvents.find(
+          (ev) => ev.kind === 'secret_rift' && ev.status === 'active',
+        )?.timerRemaining,
+        riftSeedCode: this.riftSeedCode,
+        riftSeedMode: this.riftSeedMode,
+        riftComboCurrent: this.riftComboCurrent,
+        riftComboMax: this.riftComboMax,
       };
     }
 
@@ -4980,6 +5752,14 @@ export class CombatSimulation {
       outcome: this.outcome,
       combatLog: [...this.combatLog],
       dungeon,
+      isPinnacle: this.pinnacleBossId !== null,
+      pinnacleBossId: this.pinnacleBossId,
+      activeMutators: [...this.mutatorProfile.activeMutators],
+      hazardRank: this.mutatorProfile.hazardRank,
+      mutatorLootMult: this.mutatorProfile.lootMultiplier,
+      restedInsightRemainingSec: Math.floor(this.restedInsightRemainingSec),
+      restedInsightActive: this.restedInsightRemainingSec > 0,
+      riftSeedCode: this.riftSeedCode,
     };
   }
 }

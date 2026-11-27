@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ELITE_AFFIXES } from '../../content/eliteAffixes';
 import { ELEMENTS } from '../../content/elements';
+import {
+  DUNGEON_EVENT_META,
+  PACT_ALTAR_OPTIONS,
+  SHRINE_BLESSINGS,
+  TOWER_MUTATOR_MAP,
+} from '../../content/endgame';
 import { SPELL_MAP } from '../../content/spells';
 import {
   AnimationQuality,
@@ -50,6 +56,8 @@ interface CombatHudProps {
   onSelectSurvivalUpgrade: (upgradeId: string) => void;
   onCycleTarget?: () => void;
   onAdvanceFloor?: () => void;
+  onInteractDungeonEvent?: (eventId?: string, choiceId?: string) => void;
+  onDismissEventChoice?: () => void;
   onOpenCharacterBag?: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -179,11 +187,27 @@ const DungeonMinimap: React.FC<{
             width={r.w}
             height={r.d}
             rx={0.9}
-            fill={r.id === 'boss_sanctum' ? '#24172b' : '#162038'}
+            fill={r.role === 'sanctum' ? '#24172b' : '#162038'}
             stroke="#59709e"
             strokeWidth={0.55}
           />
         ))}
+
+        {/* Dynamic Room Event Markers (Side Chambers) */}
+        {(dungeon.events ?? []).map((ev) => {
+          const meta = DUNGEON_EVENT_META[ev.kind];
+          const done = ev.status === 'resolved' || ev.status === 'failed';
+          return (
+            <polygon
+              key={ev.id}
+              points={`${ev.x},${ev.z - 2.2} ${ev.x + 2.2},${ev.z} ${ev.x},${ev.z + 2.2} ${ev.x - 2.2},${ev.z}`}
+              fill={done ? '#334155' : meta.colorHex}
+              stroke={ev.status === 'active' ? '#fde047' : '#ffffff'}
+              strokeOpacity={done ? 0.35 : 0.9}
+              strokeWidth={0.55}
+            />
+          );
+        })}
 
         {/* North Floor Portal */}
         <circle
@@ -284,6 +308,8 @@ export const CombatHud: React.FC<CombatHudProps> = ({
   onSelectSurvivalUpgrade,
   onCycleTarget,
   onAdvanceFloor,
+  onInteractDungeonEvent,
+  onDismissEventChoice,
   onOpenCharacterBag,
   onToggleMute,
   onPause,
@@ -1065,6 +1091,83 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             </div>
           </div>
 
+          {/* Endgame Status Chips: Mutators, Rested Insight, Seeded Rift, Pinnacle, Active Event Timers */}
+          {((snapshot.activeMutators && snapshot.activeMutators.length > 0) ||
+            (snapshot.restedInsightRemainingSec ?? 0) > 0 ||
+            Boolean(snapshot.riftSeedCode) ||
+            Boolean(snapshot.pinnacleBossId) ||
+            Boolean(dungeon?.activePact) ||
+            (dungeon?.events ?? []).some((ev) => ev.status === 'active')) && (
+            <div className="flex flex-wrap items-center justify-center gap-1 text-[9.5px] font-extrabold tabular-nums">
+              {snapshot.pinnacleBossId && (
+                <span className="px-2 py-0.5 rounded bg-[#3b1524]/95 border border-[#f43f5e]/80 text-[#fda4af]">
+                  ★ THỦ HỘ GIÁC TỈNH
+                </span>
+              )}
+              {snapshot.riftSeedCode && (
+                <span
+                  data-testid="hud-rift-badge"
+                  className="px-2 py-0.5 rounded bg-[#211338]/95 border border-[#a855f7]/80 text-[#e9d5ff]"
+                >
+                  ◈ Seed {snapshot.riftSeedCode} · Combo PỨ {dungeon?.riftComboCurrent ?? 0} (Max {dungeon?.riftComboMax ?? 0})
+                </span>
+              )}
+              {snapshot.activeMutators && snapshot.activeMutators.length > 0 && (
+                <span
+                  data-testid="hud-mutator-badge"
+                  title={snapshot.activeMutators.map((id) => TOWER_MUTATOR_MAP[id]?.nameVi).join(', ')}
+                  className="px-2 py-0.5 rounded bg-[#2b151a]/95 border border-[#fb923c]/75 text-[#fde047]"
+                >
+                  Ấn Ký Bậc {snapshot.hazardRank ?? snapshot.activeMutators.length} · ×{(snapshot.mutatorLootMult ?? 1).toFixed(2)}
+                </span>
+              )}
+              {(snapshot.restedInsightRemainingSec ?? 0) > 0 && (
+                <span className="px-2 py-0.5 rounded bg-[#0c2334]/95 border border-[#38bdf8]/75 text-[#7dd3fc]">
+                  ✦ Tĩnh Tâm {Math.ceil((snapshot.restedInsightRemainingSec ?? 0) / 60)}m
+                </span>
+              )}
+              {dungeon?.activePact && (
+                <span className="px-2 py-0.5 rounded bg-[#321220]/95 border border-[#f43f5e]/75 text-[#fecdd3]">
+                  ☥ {dungeon.activePact.nameVi}
+                </span>
+              )}
+              {(dungeon?.events ?? [])
+                .filter((ev) => ev.status === 'active')
+                .map((ev) => (
+                  <span
+                    key={ev.id}
+                    className="px-2 py-0.5 rounded bg-[#2f1d0b]/95 border border-[#fde047] text-[#fef08a] animate-pulse"
+                  >
+                    {ev.kind === 'cursed_chest'
+                      ? `⚠ Rương Nguyền (Còn ${ev.wavesRemaining ?? 1} đợt) · ${(ev.timerRemaining ?? 0).toFixed(1)}s`
+                      : `⚡ Arcane Mimic bỏ chạy · ${(ev.timerRemaining ?? 0).toFixed(1)}s`}
+                  </span>
+                ))}
+            </div>
+          )}
+
+          {/* Nearby Dungeon Room Event Interaction CTA */}
+          {dungeon && dungeon.nearbyEventId && !dungeon.pendingEventChoice && onInteractDungeonEvent && (() => {
+            const nearby = (dungeon.events ?? []).find((ev) => ev.id === dungeon.nearbyEventId);
+            if (!nearby || nearby.status !== 'available') return null;
+            const meta = DUNGEON_EVENT_META[nearby.kind];
+            return (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="interact-dungeon-event-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onInteractDungeonEvent(nearby.id);
+                }}
+                className="px-4 py-1.5 rounded-xl bg-[#101c36] hover:bg-[#1a2b50] text-[#f8f2e2] border-2 font-extrabold text-xs shadow-[0_0_20px_rgba(56,189,248,0.45)] cursor-pointer whitespace-nowrap active:scale-95"
+                style={{ borderColor: meta.colorHex }}
+              >
+                ✦ Tương Tác: {nearby.titleVi} [E]
+              </button>
+            );
+          })()}
+
           {/* Unlocked Next-Floor Portal CTA (Seamless Zero-Reset Progression) */}
           {dungeon && dungeon.portal.unlocked && onAdvanceFloor && (
             <button
@@ -1255,6 +1358,89 @@ export const CombatHud: React.FC<CombatHudProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dynamic Dungeon Room Event Choice Modal (Elemental Shrine / Pact Altar) */}
+      {dungeon?.pendingEventChoice && onInteractDungeonEvent && (
+        <div className="fixed inset-0 z-40 pointer-events-auto bg-[#060912]/80 flex items-center justify-center p-3 sm:p-4">
+          <div
+            role="dialog"
+            aria-label={dungeon.pendingEventChoice.kind === 'elemental_shrine' ? 'Đền Thờ Nguyên Tố' : 'Bàn Thờ Đánh Đổi'}
+            className="w-full max-w-2xl bg-[#101628] border-2 rounded-xl p-4 sm:p-5 shadow-2xl max-h-[88dvh] overflow-y-auto"
+            style={{
+              borderColor:
+                dungeon.pendingEventChoice.kind === 'elemental_shrine' ? '#38bdf8' : '#f43f5e',
+            }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div
+                  className="text-[11px] uppercase tracking-[0.2em] font-extrabold"
+                  style={{
+                    color:
+                      dungeon.pendingEventChoice.kind === 'elemental_shrine' ? '#38bdf8' : '#fb7185',
+                  }}
+                >
+                  {dungeon.pendingEventChoice.kind === 'elemental_shrine'
+                    ? 'Đền Thờ Nguyên Tố · Chọn 1 Phúc Lợi'
+                    : 'Bàn Thờ Đánh Đổi · Giao Kèo Rủi Ro Cao'}
+                </div>
+                <h3 className="font-display text-base sm:text-xl font-bold text-[#f8f2e2] mt-0.5">
+                  {dungeon.pendingEventChoice.kind === 'elemental_shrine'
+                    ? 'Nhận 1 Trong 3 Phúc Lợi Tạm Thời'
+                    : 'Hiến Tế Sinh Lực Đổi Sức Mạnh & Rương Trùm'}
+                </h3>
+              </div>
+              {onDismissEventChoice && (
+                <button
+                  type="button"
+                  onClick={onDismissEventChoice}
+                  className="px-2.5 py-1 rounded bg-[#1a243e] hover:bg-[#253358] text-xs font-bold text-[#cbd8ed] cursor-pointer"
+                >
+                  Để Sau
+                </button>
+              )}
+            </div>
+
+            {dungeon.pendingEventChoice.kind === 'elemental_shrine' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3.5">
+                {SHRINE_BLESSINGS.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    data-testid={`shrine-choice-${b.id}`}
+                    onClick={() => onInteractDungeonEvent(dungeon.pendingEventChoice!.eventId, b.id)}
+                    className="text-left p-3 sm:p-4 rounded-xl bg-[#132038] hover:bg-[#1b2e50] border border-[#38bdf8]/55 hover:border-[#fde047] transition-colors cursor-pointer"
+                  >
+                    <div className="font-extrabold text-sm" style={{ color: b.colorHex }}>
+                      ✦ {b.nameVi}
+                    </div>
+                    <p className="text-xs text-[#cbd8ed] mt-1.5 leading-relaxed">{b.descriptionVi}</p>
+                    <div className="text-[10px] text-[#9cb0cf] mt-2 font-bold">Thời lượng: {b.duration}s</div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3.5">
+                {PACT_ALTAR_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`pact-choice-${opt.id}`}
+                    onClick={() => onInteractDungeonEvent(dungeon.pendingEventChoice!.eventId, opt.id)}
+                    className="text-left p-3 sm:p-4 rounded-xl bg-[#181628] hover:bg-[#241f3a] border border-[#f43f5e]/55 hover:border-[#fde047] transition-colors cursor-pointer"
+                  >
+                    <div className="font-extrabold text-sm" style={{ color: opt.colorHex }}>
+                      ☥ {opt.nameVi}
+                    </div>
+                    <p className="text-[11px] text-[#fda4af] mt-1.5 font-semibold">{opt.tradeoffVi}</p>
+                    <p className="text-[11px] text-[#4ade80] mt-1 leading-relaxed">{opt.rewardVi}</p>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -9,6 +9,15 @@ import { ACHIEVEMENTS, QUESTS } from './content/talents';
 import { SeededRandom } from './core/random';
 import { RARITY_META } from './content/equipment';
 import {
+  DEFAULT_RESTED_INSIGHT,
+  MAX_ACTIVE_MUTATORS,
+  PINNACLE_BOSS_MAP,
+  addRestedInsightSeconds,
+  mergeRiftRecord,
+  sanitizeActiveMutators,
+  updateClearSpeedSnapshot,
+} from './content/endgame';
+import {
   ActiveSceneMode,
   AnimationQuality,
   AttributeKey,
@@ -16,6 +25,7 @@ import {
   CombatMode,
   CombatSnapshot,
   CombatVfxEvent,
+  DungeonContract,
   DungeonDifficulty,
   DungeonRewardEvent,
   ElementId,
@@ -26,10 +36,14 @@ import {
   HubPanelId,
   IdleActivityType,
   OfflineReport,
+  PinnacleBossId,
   ReactionDef,
+  RiftRecord,
+  RiftSeedMode,
   SaveGame,
   SpellDef,
   SpellTomeType,
+  TowerMutatorId,
 } from './core/types';
 import {
   archiveCorruptSaveAndUnblock,
@@ -145,6 +159,11 @@ interface ActiveCombatRequest {
   bossId: string;
   dungeonDifficulty?: DungeonDifficulty;
   towerFloor?: number;
+  mutators?: TowerMutatorId[];
+  contractId?: string | null;
+  pinnacleBossId?: PinnacleBossId;
+  riftSeedCode?: string;
+  riftSeedMode?: RiftSeedMode;
 }
 
 const QUALITY_ORDER: AnimationQuality[] = ['cinematic', 'balanced', 'performance'];
@@ -243,6 +262,15 @@ function applyOfflineReport(
       ? ensureUnlockedSlotsEquipped(save.magic.equippedSpells, save.magic.learnedSpells, lv.level)
       : save.magic.equippedSpells;
 
+  const existingContracts = save.inventory.dungeonContracts ?? [];
+  const nextContracts = report.awardedContract
+    ? [...existingContracts, report.awardedContract].slice(-12)
+    : existingContracts;
+  const nextRestedInsight = addRestedInsightSeconds(
+    save.progression.restedInsight,
+    report.restedInsightSecondsAdded ?? 0,
+  );
+
   return {
     save: {
       ...save,
@@ -253,11 +281,21 @@ function applyOfflineReport(
         essence: save.player.essence + report.essence + combinedAutoDismantle.essence,
         holyDust: save.player.holyDust + report.holyDust + combinedAutoDismantle.holyDust,
       },
+      progression: {
+        ...save.progression,
+        restedInsight: nextRestedInsight,
+      },
       magic: {
         ...save.magic,
         equippedSpells: nextEquippedSpells,
       },
-      inventory: { ...save.inventory, materials: nextMats, items: bag.items },
+      inventory: {
+        ...save.inventory,
+        materials: nextMats,
+        items: bag.items,
+        pinnacleKeys: (save.inventory.pinnacleKeys ?? 0) + (report.pinnacleKeyDropped ? 1 : 0),
+        dungeonContracts: nextContracts,
+      },
       idle: { ...save.idle, lastLogoutAt: nowMs },
     },
     report:
@@ -372,6 +410,7 @@ export function App() {
       const runesDelta: Partial<Record<import('./core/types').RuneId, number>> = {};
       let hammersDelta = 0;
       let stonesDelta = 0;
+      let pinnacleKeysDelta = 0;
       for (const ev of events) {
         totalExp += ev.exp;
         totalEssence += ev.essence;
@@ -406,6 +445,16 @@ export function App() {
         if (ev.restoreStoneDrop) {
           stonesDelta += ev.restoreStoneDrop;
           pushLootFeed(`★ Nhặt Tinh Thạch Phục Hồi ×${ev.restoreStoneDrop}!`, '#4ade80');
+        }
+        if (ev.pinnacleKeyDrop) {
+          pinnacleKeysDelta += ev.pinnacleKeyDrop;
+          pushLootFeed(`✦ Nhặt Chìa Khóa Thủ Hộ ×${ev.pinnacleKeyDrop}!`, '#fda4af');
+        }
+        if (ev.isMimicKill) {
+          pushLootFeed(
+            `✦ Hạ Arcane Mimic! +${ev.holyDust} Bụi · +${ev.astralShards} Mảnh Tinh Tú!`,
+            '#d8b4fe',
+          );
         }
         if (ev.item) {
           itemsToAdd.push(ev.item);
@@ -492,10 +541,50 @@ export function App() {
           }
         }
 
-        const nextHighestFloor = Math.max(
-          prev.progression.highestTowerFloor ?? 1,
-          highestClearedFloor > 0 ? highestClearedFloor + 1 : 1,
-        );
+        const nextHighestFloor =
+          sim.mode === 'rift'
+            ? prev.progression.highestTowerFloor ?? 1
+            : Math.max(
+                prev.progression.highestTowerFloor ?? 1,
+                highestClearedFloor > 0 ? highestClearedFloor + 1 : 1,
+              );
+
+        const nextClearSpeed =
+          highestClearedFloor > 0
+            ? updateClearSpeedSnapshot(
+                prev.progression.clearSpeed,
+                sim.getAverageDps(),
+                sim.lastFloorClearSec || sim.elapsedTime,
+                'floor',
+              )
+            : prev.progression.clearSpeed;
+
+        let nextRiftRecords = prev.progression.riftRecords ?? {};
+        if (sim.mode === 'rift' && sim.riftSeedCode && highestClearedFloor > 0) {
+          const candidate: RiftRecord = {
+            seedCode: sim.riftSeedCode,
+            mode: sim.riftSeedMode ?? 'custom',
+            bestFloor: highestClearedFloor,
+            fastestClearSec: Number((sim.lastFloorClearSec || sim.elapsedTime).toFixed(1)),
+            highestReactionCombo: sim.riftComboMax,
+            updatedAt: Date.now(),
+            buildSnapshot: {
+              level: lv.level,
+              equippedSpells: [...prev.magic.equippedSpells],
+              activeMutators: [...sim.mutatorProfile.activeMutators],
+              spellPower: Math.round(computePlayerStats(prev).spellPower),
+            },
+          };
+          nextRiftRecords = {
+            ...nextRiftRecords,
+            [sim.riftSeedCode]: mergeRiftRecord(nextRiftRecords[sim.riftSeedCode], candidate),
+          };
+        }
+
+        const nextRestedInsight = {
+          ...(prev.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT),
+          remainingSeconds: Math.max(0, Math.floor(sim.getRestedInsightRemaining())),
+        };
 
         const nextEquippedSpells =
           lv.level > prev.player.level
@@ -523,6 +612,9 @@ export function App() {
             totalMonstersSlain: (prev.progression.totalMonstersSlain ?? 0) + killsAdded,
             totalDismantles:
               (prev.progression.totalDismantles ?? 0) + bag.salvaged.names.length,
+            clearSpeed: nextClearSpeed,
+            restedInsight: nextRestedInsight,
+            riftRecords: nextRiftRecords,
           },
           magic: {
             ...prev.magic,
@@ -539,6 +631,7 @@ export function App() {
             runes: nextRunes,
             runeHammers: (prev.inventory.runeHammers ?? 0) + hammersDelta,
             restoreStones: (prev.inventory.restoreStones ?? 0) + stonesDelta,
+            pinnacleKeys: (prev.inventory.pinnacleKeys ?? 0) + pinnacleKeysDelta,
             items: bag.items,
           },
         };
@@ -663,13 +756,58 @@ export function App() {
   // Handle Battle Completion (Awards, Level-Up, Unlocks, Frozen Summary Snapshot)
   const finalizeCombatOutcome = useCallback(
     (sim: CombatSimulation) => {
-      // Dungeon / Tower mode uses zero-reset continuous progression & revive!
+      // Dungeon / Tower / Seeded Rift mode uses zero-reset continuous progression & revive!
       if (sim.isDungeonMode()) {
         sim.collectAllRemainingLoot();
         const leftover = sim.drainRewardEvents();
         if (leftover.length > 0) applyDungeonRewardsRef.current(leftover, sim);
         soundEngine.playDefeat();
         const snap = sim.getSnapshot();
+        let riftSummary: BattleResultSummary['riftSummary'];
+        commitSave((prev) => {
+          const nextRested = {
+            ...(prev.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT),
+            remainingSeconds: Math.max(0, Math.floor(sim.getRestedInsightRemaining())),
+          };
+          let nextRifts = prev.progression.riftRecords ?? {};
+          if (sim.mode === 'rift' && sim.riftSeedCode) {
+            const existing = nextRifts[sim.riftSeedCode];
+            const floorReached = snap.dungeon?.floor ?? 1;
+            const candidate: RiftRecord = {
+              seedCode: sim.riftSeedCode,
+              mode: sim.riftSeedMode ?? 'custom',
+              bestFloor: floorReached,
+              fastestClearSec: Number((sim.lastFloorClearSec || sim.elapsedTime).toFixed(1)),
+              highestReactionCombo: sim.riftComboMax,
+              updatedAt: Date.now(),
+              buildSnapshot: {
+                level: prev.player.level,
+                equippedSpells: [...prev.magic.equippedSpells],
+                activeMutators: [...sim.mutatorProfile.activeMutators],
+                spellPower: Math.round(computePlayerStats(prev).spellPower),
+              },
+            };
+            const merged = mergeRiftRecord(existing, candidate);
+            riftSummary = {
+              seedCode: sim.riftSeedCode,
+              floorReached,
+              highestCombo: sim.riftComboMax,
+              isNewRecord:
+                !existing ||
+                merged.bestFloor > existing.bestFloor ||
+                merged.highestReactionCombo > existing.highestReactionCombo,
+            };
+            nextRifts = { ...nextRifts, [sim.riftSeedCode]: merged };
+          }
+          return {
+            ...prev,
+            progression: {
+              ...prev.progression,
+              restedInsight: nextRested,
+              riftRecords: nextRifts,
+            },
+          };
+        });
         const frozenSummary: BattleResultSummary = {
           victory: false,
           bossName: snap.dungeon?.floorName ?? snap.bossName,
@@ -685,6 +823,7 @@ export function App() {
           floorNumber: snap.dungeon?.floor ?? 1,
           sessionKills: snap.dungeon?.sessionKills ?? 0,
           sessionLootCount: snap.dungeon?.sessionLootCount ?? 0,
+          riftSummary,
         };
         if (outcomeTimeoutRef.current) window.clearTimeout(outcomeTimeoutRef.current);
         outcomeTimeoutRef.current = window.setTimeout(() => {
@@ -696,6 +835,8 @@ export function App() {
       }
 
       const victory = sim.outcome === 'victory';
+      const pinnacleDef =
+        sim.mode === 'pinnacle' && sim.pinnacleBossId ? PINNACLE_BOSS_MAP[sim.pinnacleBossId] : null;
       const boss = BOSSES[sim.getSnapshot().bossId] ?? BOSSES['boss_aetherion'];
       const area = AREA_MAP[sim.areaId] ?? AREAS[0];
       const curSave = saveRef.current;
@@ -705,6 +846,8 @@ export function App() {
 
       let rewardEssence = 0;
       let rewardExp = 0;
+      let rewardAstralShards = 0;
+      let pinnacleTrophyTitle: string | undefined;
       let rewardMaterial: { element: ElementId; amount: number } | undefined;
       let droppedItem = null as BattleResultSummary['droppedItem'];
       let autoDismantled: BattleResultSummary['autoDismantled'];
@@ -724,8 +867,15 @@ export function App() {
               ? 0.7 + sim.wave * 0.4
               : 1.0;
 
-        rewardEssence = Math.round(boss.rewardEssence * diffMult);
-        rewardExp = Math.round(boss.rewardExp * diffMult);
+        const restedExpMult = sim.getRestedInsightRemaining() > 0 ? 1.25 : 1.0;
+        rewardEssence = pinnacleDef ? pinnacleDef.rewardEssence : Math.round(boss.rewardEssence * diffMult);
+        rewardExp = Math.round(
+          (pinnacleDef ? pinnacleDef.rewardExp : Math.round(boss.rewardExp * diffMult)) * restedExpMult,
+        );
+        if (pinnacleDef && victory) {
+          rewardAstralShards = pinnacleDef.rewardAstralShards;
+          pinnacleTrophyTitle = pinnacleDef.trophyTitleVi;
+        }
         const previewLv = applyExpAndLevelUp(curSave.player.level, curSave.player.exp, rewardExp);
         if (previewLv.level > curSave.player.level) {
           levelUpTo = previewLv.level;
@@ -733,33 +883,45 @@ export function App() {
           if (unlockedNow.length > 0) newlyUnlockedSlots = unlockedNow;
         }
         rewardMaterial = {
-          element: boss.dropMaterial,
-          amount: Math.max(2, Math.round(3 * diffMult)),
+          element: pinnacleDef ? pinnacleDef.dropMaterial : boss.dropMaterial,
+          amount: pinnacleDef ? 6 : Math.max(2, Math.round(3 * diffMult)),
         };
 
         const dropRng = new SeededRandom((Date.now() ^ Math.round(sim.totalDamageDealt)) >>> 0);
         let nextPityState = curSave.progression.pityCounters ?? DEFAULT_LOOT_PITY_STATE;
         if (victory || sim.wave >= 2) {
-          const baseRoll = dropRng.next();
-          const rawRarity =
-            baseRoll < 0.05
-              ? 'mythic'
-              : baseRoll < 0.18
-                ? 'legendary'
-                : baseRoll < 0.48
-                  ? 'epic'
-                  : baseRoll < 0.82
-                    ? 'rare'
-                    : 'common';
-          const pityRes = rollRarityWithPity(rawRarity, nextPityState);
-          nextPityState = pityRes.nextPity;
-          droppedItem = generateEquipmentItem({
-            rng: dropRng,
-            itemLevel: Math.max(1, Math.min(curSave.player.level + 2, area.recommendedLevel + 2)),
-            rarity: pityRes.rarity,
-            elementBias: boss.element,
-            bossId: boss.id,
-          });
+          if (pinnacleDef && victory) {
+            // Doc 03 §2.3A: Pinnacle Boss guarantees Mythic equipment with its signature Unique Power!
+            droppedItem = generateEquipmentItem({
+              rng: dropRng,
+              itemLevel: Math.max(curSave.player.level + 2, pinnacleDef.recommendedLevel),
+              rarity: 'mythic',
+              slot: pinnacleDef.guaranteedSlot,
+              elementBias: pinnacleDef.element,
+              preferredUniquePowerId: pinnacleDef.guaranteedUniquePowerId,
+            });
+          } else {
+            const baseRoll = dropRng.next();
+            const rawRarity =
+              baseRoll < 0.05
+                ? 'mythic'
+                : baseRoll < 0.18
+                  ? 'legendary'
+                  : baseRoll < 0.48
+                    ? 'epic'
+                    : baseRoll < 0.82
+                      ? 'rare'
+                      : 'common';
+            const pityRes = rollRarityWithPity(rawRarity, nextPityState);
+            nextPityState = pityRes.nextPity;
+            droppedItem = generateEquipmentItem({
+              rng: dropRng,
+              itemLevel: Math.max(1, Math.min(curSave.player.level + 2, area.recommendedLevel + 2)),
+              rarity: pityRes.rarity,
+              elementBias: boss.element,
+              bossId: boss.id,
+            });
+          }
           // Bag full or Auto-Salvage → item is dismantled into resources instead of vanishing
           const preview = addItemsWithAutoSalvage(
             curSave.inventory.items,
@@ -782,7 +944,7 @@ export function App() {
         // Check next area unlock on Guardian Boss defeat
         const nextArea = AREAS.find((a) => a.index === area.index + 1);
         const shouldUnlockNext =
-          victory && nextArea && !curSave.progression.unlockedAreas.includes(nextArea.id);
+          victory && !pinnacleDef && nextArea && !curSave.progression.unlockedAreas.includes(nextArea.id);
         if (shouldUnlockNext && nextArea) {
           unlockedAreaName = nextArea.name;
         }
@@ -819,8 +981,9 @@ export function App() {
           const nextCores = { ...getPlayerBreakthroughCores(prev) };
           const nextTomes = { ...getPlayerSpellTomes(prev) };
           if (victory) {
-            nextCores[boss.element] = (nextCores[boss.element] ?? 0) + 1;
-            if (dropRng.next() < 0.55) {
+            nextCores[pinnacleDef ? pinnacleDef.element : boss.element] =
+              (nextCores[pinnacleDef ? pinnacleDef.element : boss.element] ?? 0) + (pinnacleDef ? 2 : 1);
+            if (dropRng.next() < (pinnacleDef ? 0.9 : 0.55)) {
               const tomeDrop = SPELL_TOME_TYPES[Math.floor(dropRng.next() * SPELL_TOME_TYPES.length)];
               nextTomes[tomeDrop] = (nextTomes[tomeDrop] ?? 0) + 1;
             }
@@ -855,6 +1018,29 @@ export function App() {
               ? ensureUnlockedSlotsEquipped(prev.magic.equippedSpells, prev.magic.learnedSpells, lv.level)
               : prev.magic.equippedSpells;
 
+          const nextClearSpeed = victory
+            ? updateClearSpeedSnapshot(prev.progression.clearSpeed, sim.getAverageDps(), sim.elapsedTime, 'boss')
+            : prev.progression.clearSpeed;
+
+          const nextRestedInsight = {
+            ...(prev.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT),
+            remainingSeconds: Math.max(0, Math.floor(sim.getRestedInsightRemaining())),
+          };
+
+          const nextPinnacleTrophies = { ...(prev.progression.pinnacleTrophies ?? {}) };
+          if (pinnacleDef && victory) {
+            const oldTrophy = nextPinnacleTrophies[pinnacleDef.id];
+            nextPinnacleTrophies[pinnacleDef.id] = {
+              bossId: pinnacleDef.id,
+              kills: (oldTrophy?.kills ?? 0) + 1,
+              fastestClearSec: oldTrophy
+                ? Math.min(oldTrophy.fastestClearSec, Number(sim.elapsedTime.toFixed(1)))
+                : Number(sim.elapsedTime.toFixed(1)),
+              firstClearedAt: oldTrophy?.firstClearedAt ?? Date.now(),
+              titleVi: pinnacleDef.trophyTitleVi,
+            };
+          }
+
           return {
             ...prev,
             player: {
@@ -864,13 +1050,17 @@ export function App() {
               essence:
                 prev.player.essence + rewardEssence + bag.salvaged.essence + bag.overflow.essence,
               holyDust:
-                prev.player.holyDust + (victory ? 3 : 1) + bag.salvaged.holyDust + bag.overflow.holyDust,
+                prev.player.holyDust + (victory ? (pinnacleDef ? 10 : 3) : 1) + bag.salvaged.holyDust + bag.overflow.holyDust,
+              astralShards: prev.player.astralShards + rewardAstralShards,
             },
             progression: {
               ...prev.progression,
               unlockedAreas: nextUnlocked,
               clearedDungeons: nextCleared,
               pityCounters: nextPityState,
+              clearSpeed: nextClearSpeed,
+              restedInsight: nextRestedInsight,
+              pinnacleTrophies: nextPinnacleTrophies,
               defeatedBosses: victory
                 ? {
                     ...prev.progression.defeatedBosses,
@@ -900,13 +1090,17 @@ export function App() {
           };
         });
       } else {
-        // Even on defeat, record discovered reactions & total reactions triggered
+        // Even on defeat, record discovered reactions, total reactions triggered & rested insight
         commitSave((prev) => ({
           ...prev,
           progression: {
             ...prev.progression,
             totalReactionsTriggered:
               prev.progression.totalReactionsTriggered + sim.reactionsTriggered,
+            restedInsight: {
+              ...(prev.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT),
+              remainingSeconds: Math.max(0, Math.floor(sim.getRestedInsightRemaining())),
+            },
           },
           magic: {
             ...prev.magic,
@@ -919,7 +1113,7 @@ export function App() {
 
       const frozenSummary: BattleResultSummary = {
         victory,
-        bossName: boss.name,
+        bossName: pinnacleDef ? pinnacleDef.nameVi : boss.name,
         duration: sim.elapsedTime,
         totalDamage: Math.round(sim.totalDamageDealt),
         damageTaken: Math.round(sim.damageTaken),
@@ -929,6 +1123,8 @@ export function App() {
         waveReached: sim.mode === 'survival' ? sim.wave : undefined,
         rewardEssence,
         rewardExp,
+        rewardAstralShards: rewardAstralShards > 0 ? rewardAstralShards : undefined,
+        pinnacleTrophyTitle,
         rewardMaterial,
         droppedItem,
         autoDismantled,
@@ -1067,54 +1263,115 @@ export function App() {
   }, []);
 
   // Launch a fresh deterministic combat encounter
-  const startCombat = useCallback((req: ActiveCombatRequest) => {
-    if (outcomeTimeoutRef.current) {
-      window.clearTimeout(outcomeTimeoutRef.current);
-      outcomeTimeoutRef.current = null;
-    }
-    const curSave = saveRef.current;
-    const computedStats = computePlayerStats(curSave);
-    lastCombatReqRef.current = req;
-    outcomeHandledRef.current = false;
-    lastPhaseRef.current = 0;
-    lastPerfectDodgeRef.current = 0;
-    hadPendingUpgradesRef.current = false;
-    heldKeysRef.current.clear();
-    touchMoveRef.current = { x: 0, z: 0 };
-    queuedCastSlotRef.current = null;
-    queuedDodgeRef.current = false;
-    queuedUltimateRef.current = false;
-    manualChannelBtnRef.current = false;
+  const startCombat = useCallback(
+    (req: ActiveCombatRequest) => {
+      if (outcomeTimeoutRef.current) {
+        window.clearTimeout(outcomeTimeoutRef.current);
+        outcomeTimeoutRef.current = null;
+      }
+      const curSave = saveRef.current;
 
-    const sim = new CombatSimulation({
-      mode: req.mode,
-      areaId: req.areaId,
-      bossId: req.bossId,
-      dungeonDifficulty: req.dungeonDifficulty,
-      towerFloor: req.towerFloor ?? (req.mode === 'tower' ? Math.max(1, curSave.progression.highestTowerFloor ?? 1) : 1),
-      playerLevel: curSave.player.level,
-      seed: (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0,
-      playerStats: computedStats,
-      equippedSpellIds: curSave.magic.equippedSpells,
-      spellMastery: curSave.magic.spellMastery,
-      autoEnabled: curSave.settings.autoBattleEnabled,
-      strategy: curSave.settings.autoStrategy,
-      reducedEffects: curSave.settings.animationQuality === 'performance',
-    });
+      // Consume 1 Pinnacle Key when entering Pinnacle Rematch (unless DEV bypass with 0 keys)
+      if (req.mode === 'pinnacle') {
+        const keys = curSave.inventory.pinnacleKeys ?? 0;
+        if (keys < 1 && !IS_DEV) {
+          showToast('Cần 1 Chìa Khóa Thủ Hộ để khiêu chiến Thủ Hộ Giác Tỉnh!');
+          return;
+        }
+        if (keys >= 1) {
+          commitSave((prev) => ({
+            ...prev,
+            inventory: {
+              ...prev.inventory,
+              pinnacleKeys: Math.max(0, (prev.inventory.pinnacleKeys ?? 0) - 1),
+            },
+          }));
+        }
+      }
 
-    combatSimRef.current = sim;
-    setInDungeonBagOpen(false);
-    setLootFeed([]);
-    setBattleSummary(null);
-    setActivePanel('none');
-    setSceneMode('combat');
-    sceneModeRef.current = 'combat';
-    viewportRef.current?.setShellState('playing');
-    viewportRef.current?.setSceneMode('combat', sim.areaId, sim.getSnapshot().bossId, sim.isDungeonMode());
-    setCombatSnapshot(sim.getSnapshot());
-    document.body.dataset.state = 'playing';
-    setShellState('playing');
-  }, []);
+      // Consume selected DungeonContract on Tower launch
+      let usedContract: DungeonContract | null = null;
+      if (req.mode === 'tower' && req.contractId) {
+        usedContract =
+          (curSave.inventory.dungeonContracts ?? []).find((c) => c.id === req.contractId) ?? null;
+        if (usedContract) {
+          const consumedId = usedContract.id;
+          commitSave((prev) => ({
+            ...prev,
+            progression: {
+              ...prev.progression,
+              selectedContractId:
+                prev.progression.selectedContractId === consumedId
+                  ? null
+                  : prev.progression.selectedContractId,
+            },
+            inventory: {
+              ...prev.inventory,
+              dungeonContracts: (prev.inventory.dungeonContracts ?? []).filter(
+                (c) => c.id !== consumedId,
+              ),
+            },
+          }));
+        }
+      }
+
+      const computedStats = computePlayerStats(curSave);
+      lastCombatReqRef.current = { ...req, contractId: null };
+      outcomeHandledRef.current = false;
+      lastPhaseRef.current = 0;
+      lastPerfectDodgeRef.current = 0;
+      hadPendingUpgradesRef.current = false;
+      heldKeysRef.current.clear();
+      touchMoveRef.current = { x: 0, z: 0 };
+      queuedCastSlotRef.current = null;
+      queuedDodgeRef.current = false;
+      queuedUltimateRef.current = false;
+      manualChannelBtnRef.current = false;
+
+      const sim = new CombatSimulation({
+        mode: req.mode,
+        areaId: req.areaId,
+        bossId: req.bossId,
+        dungeonDifficulty: req.dungeonDifficulty,
+        towerFloor:
+          req.towerFloor ??
+          (req.mode === 'tower' ? Math.max(1, curSave.progression.highestTowerFloor ?? 1) : 1),
+        playerLevel: curSave.player.level,
+        seed: (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0,
+        playerStats: computedStats,
+        equippedSpellIds: curSave.magic.equippedSpells,
+        spellMastery: curSave.magic.spellMastery,
+        autoEnabled: curSave.settings.autoBattleEnabled,
+        strategy: curSave.settings.autoStrategy,
+        reducedEffects: curSave.settings.animationQuality === 'performance',
+        mutators: sanitizeActiveMutators(req.mutators),
+        contract: usedContract,
+        pinnacleBossId: req.pinnacleBossId,
+        riftSeedCode: req.riftSeedCode,
+        riftSeedMode: req.riftSeedMode,
+        restedInsightSeconds: curSave.progression.restedInsight?.remainingSeconds ?? 0,
+      });
+
+      combatSimRef.current = sim;
+      setInDungeonBagOpen(false);
+      setLootFeed([]);
+      setBattleSummary(null);
+      setActivePanel('none');
+      setSceneMode('combat');
+      sceneModeRef.current = 'combat';
+      viewportRef.current?.setShellState('playing');
+      viewportRef.current?.setSceneMode(
+        'combat',
+        sim.areaId,
+        sim.getSnapshot().bossId,
+        sim.isDungeonMode(),
+      );
+      setCombatSnapshot(sim.getSnapshot());
+      document.body.dataset.state = 'playing';
+      setShellState('playing');
+    },
+    [commitSave, showToast],
+  );
 
   const returnToSanctum = useCallback(() => {
     if (outcomeTimeoutRef.current) {
@@ -1123,16 +1380,43 @@ export function App() {
     }
     const sim = combatSimRef.current;
     if (sim && sim.isDungeonMode()) {
-      // Scoop remaining drops & persist reactions before returning so zero loot is ever lost
+      // Scoop remaining drops & persist reactions / Rift records / Rested Insight before returning
       sim.collectAllRemainingLoot();
       const leftover = sim.drainRewardEvents();
       if (leftover.length > 0) applyDungeonRewardsRef.current(leftover, sim);
-      if (sim.reactionsTriggered > 0 || sim.discoveredReactionIds.size > 0) {
-        commitSave((prev) => ({
+      const snap = sim.getSnapshot();
+      commitSave((prev) => {
+        let nextRifts = prev.progression.riftRecords ?? {};
+        if (sim.mode === 'rift' && sim.riftSeedCode && (sim.reactionsTriggered > 0 || (snap.dungeon?.sessionKills ?? 0) > 0)) {
+          const candidate: RiftRecord = {
+            seedCode: sim.riftSeedCode,
+            mode: sim.riftSeedMode ?? 'custom',
+            bestFloor: snap.dungeon?.floor ?? 1,
+            fastestClearSec: Number((sim.lastFloorClearSec || sim.elapsedTime).toFixed(1)),
+            highestReactionCombo: sim.riftComboMax,
+            updatedAt: Date.now(),
+            buildSnapshot: {
+              level: prev.player.level,
+              equippedSpells: [...prev.magic.equippedSpells],
+              activeMutators: [...sim.mutatorProfile.activeMutators],
+              spellPower: Math.round(computePlayerStats(prev).spellPower),
+            },
+          };
+          nextRifts = {
+            ...nextRifts,
+            [sim.riftSeedCode]: mergeRiftRecord(nextRifts[sim.riftSeedCode], candidate),
+          };
+        }
+        return {
           ...prev,
           progression: {
             ...prev.progression,
             totalReactionsTriggered: prev.progression.totalReactionsTriggered + sim.reactionsTriggered,
+            restedInsight: {
+              ...(prev.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT),
+              remainingSeconds: Math.max(0, Math.floor(sim.getRestedInsightRemaining())),
+            },
+            riftRecords: nextRifts,
           },
           magic: {
             ...prev.magic,
@@ -1140,8 +1424,19 @@ export function App() {
               new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
             ),
           },
-        }));
-      }
+        };
+      });
+    } else if (sim) {
+      commitSave((prev) => ({
+        ...prev,
+        progression: {
+          ...prev.progression,
+          restedInsight: {
+            ...(prev.progression.restedInsight ?? DEFAULT_RESTED_INSIGHT),
+            remainingSeconds: Math.max(0, Math.floor(sim.getRestedInsightRemaining())),
+          },
+        },
+      }));
     }
     combatSimRef.current = null;
     setInDungeonBagOpen(false);
@@ -1254,6 +1549,56 @@ export function App() {
     const sim = combatSimRef.current;
     if (!sim) return;
     sim.cycleTarget();
+    setCombatSnapshot(sim.getSnapshot());
+  }, []);
+
+  const handleToggleTowerMutator = useCallback(
+    (mutatorId: TowerMutatorId) => {
+      commitSave((prev) => {
+        const cur = prev.progression.activeTowerMutators ?? [];
+        const next = cur.includes(mutatorId)
+          ? cur.filter((id) => id !== mutatorId)
+          : cur.length < MAX_ACTIVE_MUTATORS
+            ? [...cur, mutatorId]
+            : cur;
+        return {
+          ...prev,
+          progression: {
+            ...prev.progression,
+            activeTowerMutators: sanitizeActiveMutators(next),
+          },
+        };
+      });
+    },
+    [commitSave],
+  );
+
+  const handleSelectDungeonContract = useCallback(
+    (contractId: string | null) => {
+      commitSave((prev) => ({
+        ...prev,
+        progression: {
+          ...prev.progression,
+          selectedContractId: contractId,
+        },
+      }));
+    },
+    [commitSave],
+  );
+
+  const handleInteractDungeonEvent = useCallback((eventId?: string, choiceId?: string) => {
+    const sim = combatSimRef.current;
+    if (!sim || !sim.isDungeonMode()) return;
+    if (sim.interactDungeonEvent(eventId, choiceId)) {
+      soundEngine.playForge();
+      setCombatSnapshot(sim.getSnapshot());
+    }
+  }, []);
+
+  const handleDismissEventChoice = useCallback(() => {
+    const sim = combatSimRef.current;
+    if (!sim) return;
+    sim.dismissEventChoice();
     setCombatSnapshot(sim.getSnapshot());
   }, []);
 
@@ -1412,6 +1757,18 @@ export function App() {
       ) {
         heldKeysRef.current.add(e.code);
         if (e.code.startsWith('Arrow')) e.preventDefault();
+        return;
+      }
+
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        const sim = combatSimRef.current;
+        if (sim && sim.isDungeonMode()) {
+          if (sim.interactDungeonEvent()) {
+            soundEngine.playForge();
+            setCombatSnapshot(sim.getSnapshot());
+          }
+        }
         return;
       }
 
@@ -2830,6 +3187,9 @@ export function App() {
           {activePanel === 'world' && (
             <WorldMapPanel
               save={save}
+              showDevTools={IS_DEV}
+              onToggleTowerMutator={handleToggleTowerMutator}
+              onSelectDungeonContract={handleSelectDungeonContract}
               onClose={() => setActivePanel('none')}
               onStartCombat={startCombat}
             />
@@ -2989,6 +3349,8 @@ export function App() {
             }}
             onCycleTarget={handleCycleTarget}
             onAdvanceFloor={handleAdvanceTowerFloor}
+            onInteractDungeonEvent={handleInteractDungeonEvent}
+            onDismissEventChoice={handleDismissEventChoice}
             onOpenCharacterBag={() => {
               heldKeysRef.current.clear();
               setInDungeonBagOpen(true);

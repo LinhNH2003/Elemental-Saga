@@ -1,5 +1,14 @@
 import { RARITY_META, STARTER_EQUIPMENT } from '../content/equipment';
 import {
+  DEFAULT_CLEAR_SPEED_SNAPSHOT,
+  DEFAULT_RESTED_INSIGHT,
+  DUNGEON_CONTRACT_TEMPLATES,
+  MAX_RESTED_INSIGHT_SECONDS,
+  RESTED_INSIGHT_EXP_BONUS,
+  RESTED_INSIGHT_RUNE_BONUS,
+  sanitizeActiveMutators,
+} from '../content/endgame';
+import {
   createDefaultSockets,
   DEFAULT_AUTO_SALVAGE_CONFIG,
   DEFAULT_LOOT_PITY_STATE,
@@ -97,6 +106,12 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       totalEnhances: 0,
       totalDismantles: 0,
       pityCounters: { ...DEFAULT_LOOT_PITY_STATE },
+      activeTowerMutators: [],
+      selectedContractId: null,
+      pinnacleTrophies: {},
+      riftRecords: {},
+      clearSpeed: { ...DEFAULT_CLEAR_SPEED_SNAPSHOT },
+      restedInsight: { ...DEFAULT_RESTED_INSIGHT },
     },
     magic: {
       learnedSpells: [...starter.learnedSpells],
@@ -143,6 +158,17 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       },
       runeHammers: 1,
       restoreStones: 1,
+      pinnacleKeys: 0,
+      dungeonContracts: [
+        {
+          id: 'contract_starter_cursed_chest',
+          kind: 'cursed_chest',
+          titleVi: DUNGEON_CONTRACT_TEMPLATES.cursed_chest.titleVi,
+          descriptionVi: DUNGEON_CONTRACT_TEMPLATES.cursed_chest.descriptionVi,
+          colorHex: DUNGEON_CONTRACT_TEMPLATES.cursed_chest.colorHex,
+          createdAt: nowMs,
+        },
+      ],
     },
     idle: {
       activity: 'expedition',
@@ -216,6 +242,16 @@ export function findSaveIntegrityError(save: SaveGame): string | null {
   }
   if (typeof save.inventory.restoreStones === 'number' && save.inventory.restoreStones < 0) {
     return 'Số lượng Tinh Thạch Phục Hồi bị âm.';
+  }
+  if (typeof save.inventory.pinnacleKeys === 'number' && save.inventory.pinnacleKeys < 0) {
+    return 'Số lượng Chìa Khóa Thủ Hộ bị âm.';
+  }
+  if (
+    save.progression.restedInsight &&
+    (typeof save.progression.restedInsight.remainingSeconds !== 'number' ||
+      save.progression.restedInsight.remainingSeconds < 0)
+  ) {
+    return 'Thời gian Tĩnh Tâm bị âm hoặc không hợp lệ.';
   }
 
   const uids = new Set<string>();
@@ -306,6 +342,23 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
         legendaryMisses: Math.max(0, raw.progression?.pityCounters?.legendaryMisses ?? 0),
         mythicMisses: Math.max(0, raw.progression?.pityCounters?.mythicMisses ?? 0),
       },
+      activeTowerMutators: sanitizeActiveMutators(raw.progression?.activeTowerMutators),
+      selectedContractId: raw.progression?.selectedContractId ?? null,
+      pinnacleTrophies: { ...(raw.progression?.pinnacleTrophies ?? {}) },
+      riftRecords: { ...(raw.progression?.riftRecords ?? {}) },
+      clearSpeed: {
+        ...DEFAULT_CLEAR_SPEED_SNAPSHOT,
+        ...(raw.progression?.clearSpeed ?? {}),
+      },
+      restedInsight: {
+        remainingSeconds: Math.min(
+          MAX_RESTED_INSIGHT_SECONDS,
+          Math.max(0, Math.floor(raw.progression?.restedInsight?.remainingSeconds ?? 0)),
+        ),
+        maxSeconds: MAX_RESTED_INSIGHT_SECONDS,
+        expBonus: RESTED_INSIGHT_EXP_BONUS,
+        runeDropBonus: RESTED_INSIGHT_RUNE_BONUS,
+      },
     },
     magic: {
       ...base.magic,
@@ -332,6 +385,10 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       },
       runeHammers: Math.max(0, raw.inventory?.runeHammers ?? base.inventory.runeHammers ?? 1),
       restoreStones: Math.max(0, raw.inventory?.restoreStones ?? base.inventory.restoreStones ?? 1),
+      pinnacleKeys: Math.max(0, raw.inventory?.pinnacleKeys ?? 0),
+      dungeonContracts: Array.isArray(raw.inventory?.dungeonContracts)
+        ? raw.inventory.dungeonContracts
+        : base.inventory.dungeonContracts ?? [],
       // Enhancement cap lowered from +20 to +15 (GDD §8.4) + hydrate Doc 02 sockets & temper charges
       items: (raw.inventory?.items ?? base.inventory.items).map((item) => {
         const clampedEnhance = Math.min(MAX_ENHANCE_LEVEL, item.enhanceLevel);

@@ -47,3 +47,12 @@ Giao diện được thiết kế ưu tiên chuẩn **điện thoại nằm ngan
 
 Hỗ trợ tùy chọn 3 mức chất lượng VFX (`Nhẹ / Vừa / Cao`), bật/tắt âm thanh (SFX), bật/tắt **Rung màn hình (`screenShake`)** áp dụng cho cả camera 3D lẫn hiệu ứng rung viền `CombatHud`, và tuân thủ `prefers-reduced-motion` của hệ điều hành. Toàn bộ cơ chế chiến đấu kết hợp đồng thời màu sắc, biểu tượng hình học, văn bản và chuyển động.
 
+### 12.6. Gói Nâng Cấp UI / UX chuẩn ARPG 2025–2026 (Mục 4 — ĐỀ XUẤT)
+
+Chi tiết đặc tả kỹ thuật, phân đợt triển khai và tiêu chí nghiệm thu được quy định tại [Mục 4 — Nâng Cấp UI / UX theo Chuẩn ARPG 2025–2026](upgrades/04-nang-cap-ui-ux-arpg-2025-2026.md), tập trung vào 4 trụ cột:
+1. **Combat HUD Thông Minh (P0):** *Reactive Elemental Skill Glow* gợi ý Phản Ứng / Tam Nguyên Tố trực tiếp trên 5 nút phép, tái cấu trúc Top-Center chống chồng đè **Boss Telegraph**, thu gọn Endgame Chips sang góc phải, thích ứng thiết bị **Touch ↔ PC Keyboard** và sửa căn giữa cửa sổ Túi Đồ mở giữa trận.
+2. **Túi Đồ Grid + So Sánh Delta & Lò Rèn 3 Tab (P0):** Lưới icon trang bị có lọc/sắp xếp, mũi tên `▲` nâng cấp lực chiến, thẻ so sánh chênh lệch trực tiếp kèm nút 1 chạm `Tới Lò Rèn`; tách Lò Rèn thành 3 tab tác vụ (*Cường Hóa & Tẩy Luyện*, *Cổ Ngữ & Tôi Luyện*, *Rương & Điều Chế*).
+3. **Điều Hướng Build & Progressive Disclosure (P1):** Đưa **27 Khía Cạnh (Aspects)** về làm tab thứ 3 trong `Pháp Thuật`, tách `Bản Đồ Thế Giới` thành 4 tab rõ vai trò, mở khóa UI theo tiến độ cấp/tầng và thêm dòng **Next-Step Goal Tracker** tại Thánh Điện.
+4. **Game Feel & Trợ Năng (P2):** Thay `<select>` hệ thống bằng bộ chọn tùy biến có icon, thẻ Boon kiểu *Hades* cho Đền Thờ / Bàn Thờ / Sinh Tồn, hiệu ứng mở Rương & mốc `+5/+10/+15`, **Keyword Tooltip** giải thích thuật ngữ tại chỗ và tùy chọn `hudScale` / `showReactionHints`.
+
+
