@@ -1,8 +1,8 @@
 import { ElementalAspectDef, ElementId } from '../core/types';
 
 /**
- * 27 Elemental Aspects (3 build-defining playstyles per Element — GDD §5.5).
- * Players can select 1 active Aspect per Element to reshape spell & reaction synergy.
+ * 27 Behavioral Elemental Aspects (3 build-defining playstyles per Element — GDD §5.5 & v1.5).
+ * Each Aspect combines stat scaling with a real combat mechanical behavior (`behaviorId`).
  */
 export const ASPECTS: ElementalAspectDef[] = [
   // FIRE (3)
@@ -16,6 +16,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.18,
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.12,
+    behaviorId: 'fire_burn_detonate',
+    behaviorText: 'Đủ 4 tầng Thiêu Đốt tự kích nổ AoE gây 140% Pháp Lực.',
   },
   {
     id: 'asp_fire_detonate',
@@ -27,6 +29,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.25,
     secondaryStatType: 'critRate',
     secondaryValue: 0.08,
+    behaviorId: 'fire_crit_splash',
+    behaviorText: 'Đòn Chí Mạng Hỏa nổ lan thêm +35% sát thương chuẩn quanh mục tiêu.',
   },
   {
     id: 'asp_fire_wildfire',
@@ -38,6 +42,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.18,
     secondaryStatType: 'castSpeed',
     secondaryValue: 0.08,
+    behaviorId: 'fire_dodge_trail',
+    behaviorText: 'Lướt Né để lại vệt dung nham đốt cháy địch đi qua trong 3s.',
   },
 
   // WATER (3)
@@ -51,6 +57,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 4.5,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.1,
+    behaviorId: 'water_cast_heal',
+    behaviorText: 'Mỗi lần tung phép Thủy hồi ngay 4% HP tối đa.',
   },
   {
     id: 'asp_water_catalyst',
@@ -62,6 +70,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 10,
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.14,
+    behaviorId: 'water_reaction_cdr',
+    behaviorText: 'Kích hoạt Phản Ứng có Thủy giảm 0.5s hồi chiêu mọi ô phép.',
   },
   {
     id: 'asp_water_aegis',
@@ -73,6 +83,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.22,
     secondaryStatType: 'cdr',
     secondaryValue: 0.08,
+    behaviorId: 'water_shield_cleanse',
+    behaviorText: 'Khi niệm phép Thủy tạo thêm Khiên hấp thụ +12% HP tối đa.',
   },
 
   // ICE (3)
@@ -86,6 +98,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.1,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.18,
+    behaviorId: 'ice_shatter_bonus',
+    behaviorText: 'Gây thêm +30% sát thương Phá Băng lên địch đang Làm Chậm/Choáng.',
   },
   {
     id: 'asp_ice_permafrost',
@@ -97,6 +111,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.1,
     secondaryStatType: 'shieldPower',
     secondaryValue: 0.15,
+    behaviorId: 'ice_stagger_extend',
+    behaviorText: 'Phép Băng kéo dài Khống Chế và gây thêm +30% lực Phá Định Lực.',
   },
   {
     id: 'asp_ice_prism',
@@ -108,6 +124,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.22,
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.1,
+    behaviorId: 'ice_tri_frost_ring',
+    behaviorText: 'Phản ứng Tam Nguyên có Băng nổ vòng sương băng làm chậm 35% quanh mục tiêu.',
   },
 
   // LIGHTNING (3)
@@ -121,6 +139,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.16,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.12,
+    behaviorId: 'lightning_triple_haste',
+    behaviorText: 'Mỗi 3 lần tung phép Lôi kích Buff +25% Tốc Độ Niệm trong 4s.',
   },
   {
     id: 'asp_lightning_chain',
@@ -132,6 +152,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.2,
     secondaryStatType: 'critRate',
     secondaryValue: 0.06,
+    behaviorId: 'lightning_chain_arc',
+    behaviorText: 'Phép Lôi tự nảy hồ quang sang tối đa 2 kẻ địch gần kề (45% uy lực).',
   },
   {
     id: 'asp_lightning_arc',
@@ -143,6 +165,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.32,
     secondaryStatType: 'castSpeed',
     secondaryValue: 0.1,
+    behaviorId: 'lightning_crit_surge',
+    behaviorText: 'Chí mạng bằng phép Lôi hồi ngay +6 Nộ và +6 Mana.',
   },
 
   // WIND (3)
@@ -156,6 +180,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.12,
     secondaryStatType: 'castSpeed',
     secondaryValue: 0.12,
+    behaviorId: 'wind_dodge_cdr',
+    behaviorText: 'Né Hoàn Hảo giảm ngay 1.5s hồi chiêu các phép Phong.',
   },
   {
     id: 'asp_wind_swirl',
@@ -167,6 +193,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.22,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.15,
+    behaviorId: 'wind_swirl_spread',
+    behaviorText: 'Phép Phong lan ấn nguyên tố từ mục tiêu sang kẻ địch trong 4.5m.',
   },
   {
     id: 'asp_wind_zephyr',
@@ -178,6 +206,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.14,
     secondaryStatType: 'manaRegen',
     secondaryValue: 3.0,
+    behaviorId: 'wind_momentum_dmg',
+    behaviorText: 'Lướt Né ban +14% sát thương phép kế tiếp & +6 Mana.',
   },
 
   // EARTH (3)
@@ -191,6 +221,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 26,
     secondaryStatType: 'shieldPower',
     secondaryValue: 0.18,
+    behaviorId: 'earth_shield_thorns',
+    behaviorText: 'Khi có Hộ Thuẫn, phản lại 30% sát thương địch đánh vào.',
   },
   {
     id: 'asp_earth_shatter',
@@ -202,6 +234,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.24,
     secondaryStatType: 'critDamage',
     secondaryValue: 0.15,
+    behaviorId: 'earth_stagger_crush',
+    behaviorText: 'Phép Thổ gây thêm +35% sát thương Định Lực (Stagger Break).',
   },
   {
     id: 'asp_earth_crystal',
@@ -213,6 +247,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.26,
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.14,
+    behaviorId: 'earth_gravity_slow',
+    behaviorText: 'Phép Thổ làm chậm địch 25% và giảm giáp 10% trong 3s.',
   },
 
   // NATURE (3)
@@ -226,6 +262,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.2,
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.16,
+    behaviorId: 'nature_poison_burst',
+    behaviorText: 'Đòn Thảo lên địch đang dính ấn Thảo kích nổ Bào Tử (+40% Pháp Lực).',
   },
   {
     id: 'asp_nature_sustain',
@@ -237,6 +275,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 4.0,
     secondaryStatType: 'shieldPower',
     secondaryValue: 0.16,
+    behaviorId: 'nature_regen_tick',
+    behaviorText: 'Mỗi đòn phép Thảo hồi ngay 3% HP tối đa.',
   },
   {
     id: 'asp_nature_spores',
@@ -248,6 +288,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.24,
     secondaryStatType: 'cdr',
     secondaryValue: 0.08,
+    behaviorId: 'nature_first_root',
+    behaviorText: 'Phép Thảo gây Trói Chân 1.5s và lan ấn Thảo sang mục tiêu gần.',
   },
 
   // LIGHT (3)
@@ -261,6 +303,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 28,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.15,
+    behaviorId: 'light_heal_power',
+    behaviorText: 'Khi tung phép Quang kích Buff +15% Pháp Lực trong 4s.',
   },
   {
     id: 'asp_light_judgment',
@@ -272,6 +316,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.26,
     secondaryStatType: 'critRate',
     secondaryValue: 0.08,
+    behaviorId: 'light_stagger_smite',
+    behaviorText: 'Phép Quang gây +25% sát thương lên Boss/Tinh Anh có Định Lực > 50%.',
   },
   {
     id: 'asp_light_purify',
@@ -283,6 +329,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.12,
     secondaryStatType: 'castSpeed',
     secondaryValue: 0.12,
+    behaviorId: 'light_ult_hymn',
+    behaviorText: 'Mỗi lần tung phép Quang nạp thêm +8 Nộ Tuyệt Kỹ.',
   },
 
   // DARK (3)
@@ -296,6 +344,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.35,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.18,
+    behaviorId: 'dark_execute_reap',
+    behaviorText: 'Gây thêm +35% sát thương kết liễu mục tiêu dưới 35% HP.',
   },
   {
     id: 'asp_dark_siphon',
@@ -307,6 +357,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 12,
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.15,
+    behaviorId: 'dark_lifesteal',
+    behaviorText: 'Phép Ám hút sinh lực tương đương 8% sát thương gây ra.',
   },
   {
     id: 'asp_dark_void',
@@ -318,6 +370,8 @@ export const ASPECTS: ElementalAspectDef[] = [
     value: 0.28,
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.16,
+    behaviorId: 'dark_curse_weaken',
+    behaviorText: 'Địch dính ấn Ám bị giảm 15% sát thương gây ra trong 4s.',
   },
 ];
 

@@ -29,3 +29,11 @@ Offline cap đề xuất là 8 giờ, reward cơ bản 100% trong cap. Đây là
 ### 10.5. Rủi ro đồng hồ và save
 
 Game offline không thể chống tuyệt đối việc chỉnh giờ hệ thống hoặc sửa save. Có thể dùng timestamp monotonic trong phiên, lưu mốc gần nhất, giới hạn elapsed time bất thường và kiểm tra tính hợp lệ của reward. Không nên tạo nền kinh tế phụ thuộc hoàn toàn vào độ chính xác của đồng hồ.
+
+### 10.6. Cộng hưởng Hai Chiều Idle × Active (v1.5 — ĐỀ XUẤT)
+
+Chi tiết đặc tả đầy đủ tại [Mục 3 — Nâng cấp Endgame Loop & Cộng hưởng Idle](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md):
+
+- **Active → Idle (`Clear-Speed Snapshot`):** Kỷ lục DPS/thời gian vượt Boss hoặc Tầng Tháp khi đánh tay được lưu vào `bestClearDpsByActivity`, cộng thưởng hiệu suất farm ngoại tuyến tối đa `+45%`.
+- **Idle → Active (`Expedition Intel & Contracts`):** Hoàn thành tuyến Expedition có tỉ lệ mang về **Khế Ước Hầm Ngục (`DungeonContract`)** hoặc **Chìa Khóa Pinnacle Boss**, tạo mục tiêu đánh tay giá trị cao ngay khi quay lại game.
+- **Tĩnh Tâm (`Rested Insight`):** Thời gian ngoại tuyến vượt trần `8 giờ` được chuyển hóa thành tối đa `30 phút` buff `+25% EXP` và `+15%` tỉ lệ rơi Cổ Ngữ cho phiên chơi chủ động kế tiếp.

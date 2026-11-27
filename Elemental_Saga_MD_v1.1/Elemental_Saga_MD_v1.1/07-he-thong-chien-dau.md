@@ -90,3 +90,12 @@ Công thức tham khảo: Damage = Base × Skill Multiplier × Element Multiplie
 - Thưởng chỉ được claim một lần cho encounter có giới hạn; cần chống double-claim khi autosave hoặc reload.
 
 - Retry phải khôi phục state trận mới, không giữ cooldown/status từ trận trước trừ khi mode yêu cầu.
+
+### 6.10. Gói Nâng Cấp Chiến Đấu Hành Động v1.5 (ĐỀ XUẤT — ARPG 2025–2026)
+
+Chi tiết đặc tả đầy đủ tại [Mục 1 — Nâng cấp Chiến đấu Hành động & Tương tác Môi trường](upgrades/01-nang-cap-chien-dau-va-cam-giac-tay.md):
+
+- **Cảm giác tay ARPG:** Bổ sung **Input Buffering (`140ms`)**, **Dodge Cancel** ngắt hậu kỳ phép, **Slide-Cast** (giữ `45%` tốc chạy khi niệm phép cơ bản) và **Micro-Hitstop (`45–75ms`)** cho Phản Ứng Tam Nguyên Tố / Phá Tư Thế.
+- **Phá Tư Thế 2.0 (Stagger / Posture Break):** Thanh Tư Thế chuẩn hóa trên Boss/Tinh Anh, nhận `+60%` sát thương Tư Thế trong cửa sổ tụ lực (*Interrupt Window*), mở pha `STAGGERED` `4.5s` (`-30% DEF`, `+35%` sát thương Phản Ứng) kèm đòn phản kích.
+- **10 Biến thể Quái Tinh Anh (`Elite Affixes`):** *Hỏa Tích, Quỹ Đạo Cổ Ngữ, Lôi Liên, Băng Giáp, Hút Sinh Lực, Thuấn Di, Nhiễu Linh, Cuồng Bạo, Kháng Hệ Luân Phiên, Triệu Hồi Sư* (1 Affix ở Tầng 1–10; 2 Affix từ Tầng 11+).
+- **Cộng Hưởng Phép × Vùng Môi Trường 3D (`Field × Spell Cross-Reactions`):** 9 tương tác biến hóa trực tiếp khi tung phép xuyên qua `ActiveFieldZone` (ví dụ: *Lôi + Suối Nguồn → Hồ Điện Dẫn*, *Phong + Dung Nham → Lốc Lửa Lan Rộng*, *Quang + Hố Đen → Nhật Thực Hư Không*), đồng bộ cho cả Manual và 5 chiến thuật Auto AI.

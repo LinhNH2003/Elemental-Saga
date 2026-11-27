@@ -44,3 +44,11 @@ Quest objective cần có progress event rõ ràng. Nhiệm vụ không nên yê
 ### 9.6. Quy mô nội dung mục tiêu
 
 Mục tiêu đầy đủ đề xuất: 18–24 main boss, 15–20 sub-boss, 25–35 quái thường, 12–15 dungeon, 35–45 main quest, 50–70 side quest, 60–80 achievement. Đây là quy mô dài hạn, không phải phạm vi MVP.
+
+### 9.7. Gói Nâng Cấp Endgame, Ấn Ký Hầm Ngục & Sự Kiện Động v1.5 (ĐỀ XUẤT)
+
+Chi tiết đặc tả đầy đủ tại [Mục 3 — Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục & Sự kiện Động](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md):
+
+- **Ấn Ký Hầm Ngục (`TowerMutatorId`):** Chọn tối đa `3` biến thể độ khó (*Quái Bất Ổn, Bão Nguyên Tố, Tư Thế Thép, Khô Cạn Linh Lực, Sào Huyệt Tinh Anh, Song Kiếm Đoạt Mệnh*) để tăng hệ số thưởng hiếm lên tới trần `2.6×`.
+- **Sự Kiện Phòng Động (`DungeonRoomEvent`):** Mỗi tầng Tháp sinh `1–2` sự kiện tại sảnh nhánh gồm **Đền Thờ Nguyên Tố**, **Rương Nguyền Rủa**, **Bàn Thờ Đánh Đổi (Pact Altar)** và **Khe Nứt Bí Mật (Arcane Mimic)**.
+- **Thử Thách Đỉnh Cao:** **Pinnacle Guardian Rematch** (dùng `PinnacleKey`, bảo đảm rơi Mythic & Mảnh Tinh Tú) và **Khe Nứt Định Mệnh (Seeded Endless Rift)** chạy 100% offline theo seed tuần/ngày hoặc seed tự chọn kèm lưu kỷ lục cá nhân.

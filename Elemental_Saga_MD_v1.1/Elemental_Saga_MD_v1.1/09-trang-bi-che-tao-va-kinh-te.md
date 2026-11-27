@@ -57,3 +57,12 @@ Ngoài săn rơi từ Quái Tinh Anh/Boss và Nhiệm Vụ, người chơi có t
 ### 8.9. Loot và định hướng RNG
 
 Áp dụng mô hình **Hybrid Crafting**: loot ngẫu nhiên từ Tháp Hầm Ngục/Boss tạo bất ngờ, kết hợp Chế Tạo Có Mục Tiêu (chọn Slot + Bộ trang bị) và Điều Chế Lõi Đột Phá / Cổ Thư bảo đảm người chơi luôn có lộ trình rõ ràng để hoàn thiện build mong muốn.
+
+### 8.10. Gói Nâng Cấp Itemization 2.0, Khảm Cổ Ngữ & Lọc Loot v1.5 (ĐỀ XUẤT)
+
+Chi tiết đặc tả đầy đủ tại [Mục 2 — Nâng cấp Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế](upgrades/02-nang-cap-itemization-che-tao-va-kinh-te.md):
+
+- **Nội tại Biến đổi Cơ chế (`uniquePowerId`):** Đồ **Mythic** & **Cổ Vật** mới sở hữu sức mạnh làm thay đổi hành vi phép (*Vọng Âm phép thứ 3*, *Né Hoàn Hảo giáng Lôi Phạt*, *Chuyển hóa sát thương đa nguyên tố*, *Mở rộng Vùng Môi Trường*).
+- **Lỗ Khảm Cổ Ngữ (`sockets`) & 2-Rune Word:** Epic có 1 lỗ, Legendary/Mythic có 2 lỗ; gồm 12 Cổ Ngữ (9 nguyên tố + 3 chiến thuật), tháo lắp miễn phí và kích hoạt dòng cộng hưởng khi ghép đúng cặp nguyên tố tương sinh.
+- **Tôi Luyện Hữu Hạn (`Tempering`):** Khắc thêm 1 dòng Affix theo Công thức build mục tiêu với trần `5` lượt roll (`temperCharges`), tách biệt khỏi bể RNG tẩy luyện thường.
+- **Bảo hiểm Chống xui (`Pity`) & Tự Động Phân Giải (`AutoSalvageConfig`):** Pity bảo đảm Legendary (`10`) / Mythic (`25`), Boss target-farming `3×`, chuyển hóa Tinh Thể dư (`3 → 2`), và quy tắc tự động tháo dỡ đồ thấp cấp ngay khi nhặt trong Tháp Hầm Ngục.

@@ -1,13 +1,13 @@
-# ELEMENTAL SAGA — Expanded Requirements v1.4 (Synced with Implementation)
+# ELEMENTAL SAGA — Expanded Requirements v1.5 (Synced with Implementation + Upgrade Specs)
 
-**Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển và đối chiếu với bản triển khai thực tế.**
+**Bộ tài liệu Markdown dành cho nhóm R&D thẩm định chức năng, yêu cầu phát triển, gói nâng cấp ARPG 2025–2026 và đối chiếu với bản triển khai thực tế.**
 
-- Phiên bản: 1.4 — Cập nhật đồng bộ **Cây Thiên Phú 5 Tầng Phân Nhánh (90 nút / 30 Đột Phá)**, **Hệ thống 45 Phép Thuật đa vai trò (Phụ Trợ / Khống Chế / Diện Rộng / Môi Trường)**, **Vật phẩm Đột Phá & Cổ Thư Phép (Điều Chế Lò Rèn)**, **Khung giao diện Cây Thiên Phú 5 tầng trong `MagicLibraryPanel`** và **Save Schema v4**
+- Phiên bản: 1.5 — Đồng bộ hiện trạng v1.4 (**Cây Thiên Phú 5 Tầng / 90 nút / 30 Đột Phá**, **45 Phép Thuật đa vai trò**, **Điều Chế Lò Rèn**, **Save v4**) và bổ sung **Bộ Tài Liệu Nâng Cấp ARPG 2025–2026 (v1.5 — ĐỀ XUẤT)** cho các mục 1, 2, 3, 5, 6 (*Mục 4: Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026 tạm bỏ qua theo chỉ đạo*).
 - Ngày cập nhật: 26/11/2026
 - Định dạng: Markdown (`.md`)
 - Ngôn ngữ: Tiếng Việt
 
-## Các tính năng đã triển khai & đồng bộ tài liệu
+## Các tính năng đã triển khai & đồng bộ tài liệu (v1.4)
 
 - **Cây Thiên Phú 5 Tầng Phân Nhánh & Đột Phá theo Vật Phẩm** ([Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): 10 nhánh độc lập (**Cốt Lõi** + **9 Nguyên Tố**, tổng **90 nút thiên phú** với **30 hiệu ứng Đột Phá / Tối Thượng** thực chiến). Tầng 4 phân nhánh đối lập (chọn 1 trong 2 nhánh chiến lược), yêu cầu thu thập **Tinh Thể**, **Lõi Đột Phá** và **Mảnh Tinh Tú** để khai mở; hỗ trợ **Tẩy Điểm Miễn Phí** mà vẫn bảo toàn vĩnh viễn các đột phá đã nộp vật phẩm (`unlockedTalentNodes`).
 - **Khung Giao Diện Cây Thiên Phú Nguyên Tố (`MagicLibraryPanel` / `TalentTreeView`)** ([Mục 12](13-ui-ux-va-hinh-anh.md)): Khung cửa sổ mở rộng (`xl`) trực quan hóa đủ **5 tầng** kèm thanh mốc tiến trình bên trái, đường nối phụ thuộc SVG tự phát sáng theo đường tổ tiên/con khi di chuột hoặc chọn nút, hiển thị **số lượng vật phẩm đột phá trực tiếp trên từng nút**, nút nhảy nhanh tiên quyết và bảng chi tiết thẻ vật phẩm trực quan.
@@ -19,6 +19,16 @@
 - **Tiến trình Nhập Vai vĩnh viễn theo Cấp độ & Thuộc tính** ([Mục 7](08-nhan-vat-va-tien-trinh-phat-trien.md)): Hệ thống 4 chỉ số `INT / VIT / WIS / AGI` (`3 điểm / cấp`), mở bảng `Túi / Chỉ Số` nâng điểm & mặc đồ trực tiếp ngay giữa hầm ngục.
 - **Kỹ năng Né Đúng Thời Điểm & VFX viền màn hình trên `CombatHud`** ([Mục 6](07-he-thong-chien-dau.md), [Mục 12](13-ui-ux-va-hinh-anh.md)): Phát hiện Né trong vùng cảnh báo hoặc khung i-frame né đòn, thưởng `+10 Nộ`, nhấp nháy viền lục lam + khung 4 góc + rung nhẹ viền màn hình (tôn trọng cài đặt `screenShake` & `prefers-reduced-motion`) và nhãn **Né Hoàn Hảo**.
 
+## Bộ Tài Liệu Nâng Cấp ARPG 2025–2026 (v1.5 — ĐỀ XUẤT, chưa cập nhật code)
+
+- [00. Tổng quan Gói Nâng Cấp ARPG 2025–2026](upgrades/00-tong-quan-nang-cap-arpg-2025-2026.md)
+- [Mục 1. Nâng cấp Chiến đấu Hành động, Cảm giác Tay & Tương tác Môi trường](upgrades/01-nang-cap-chien-dau-va-cam-giac-tay.md) — Input Buffering, Dodge Cancel, Micro-Hitstop, Phá Tư Thế 2.0, 10 Biến thể Tinh Anh & Cộng Hưởng Phép × Vùng Môi Trường 3D.
+- [Mục 2. Nâng cấp Itemization 2.0, Khảm Cổ Ngữ, Chế tạo & Kinh tế Endgame](upgrades/02-nang-cap-itemization-che-tao-va-kinh-te.md) — Nội tại Mythic/Relic biến đổi lối chơi, 12 Cổ Ngữ & Rune Word, Tôi Luyện hữu hạn, Pity chống xui & Tự Động Phân Giải (Auto-Salvage).
+- [Mục 3. Nâng cấp Endgame Loop, Ấn Ký Hầm Ngục, Sự kiện Động & Cộng hưởng Idle](upgrades/03-nang-cap-endgame-ham-nguc-va-pve.md) — Tower Mutators, Đền Thờ/Rương Nguyền/Khe Nứt Bí Mật, Pinnacle Boss Rush, Seeded Rift & Cộng hưởng hai chiều Active ↔ Idle.
+- **Mục 4. Nâng cấp UI / UX theo Xu hướng ARPG 2025–2026** — **`TẠM BỎ QUA (DEFERRED)`** *(không triển khai trong gói v1.5; giữ nguyên thiết kế UI hiện tại).*
+- [Mục 5. Nâng cấp Đồ họa 3D, VFX Nguyên tố, Khí quyển Vùng & Âm thanh Đa lớp](upgrades/05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md) — Phân cấp thị giác 4 tầng, Khí quyển 11 vùng, Ground Decals, Hit-Flash & Web Audio thích ứng đa lớp.
+- [Mục 6. Nâng cấp Kiến trúc Kỹ thuật, Pooling, Balance Simulator & Save v5](upgrades/06-nang-cap-kien-truc-hieu-nang-va-save-v5.md) — Headless Monte-Carlo Balance Simulator, Object Pooling/Instancing, Multi-Slot Save v5 & tách module `src/sim/combat/*`.
+
 ## Cách sử dụng
 
 Đọc lần lượt theo mục lục bên dưới. Mỗi file là một phần độc lập để thuận tiện review, comment và quản lý version bằng Git. Các bảng dữ liệu được giữ dưới dạng Markdown table.
@@ -29,6 +39,7 @@
 - **ĐỀ XUẤT:** chi tiết cần R&D thẩm định.
 - **CHỜ XÁC NHẬN:** quyết định cần chủ sản phẩm chốt.
 - **MỤC TIÊU THAM KHẢO:** con số cần prototype/playtest.
+- **TẠM BỎ QUA:** hạng mục chủ động hoãn sang đợt nâng cấp sau.
 
 ## Mục lục
 
@@ -59,6 +70,7 @@
 24. [Phụ lục B. Trạng thái và tài nguyên từ thiết kế gốc](24-phu-luc-b-trang-thai-va-tai-nguyen-tu-thiet-ke-goc.md)
 25. [Phụ lục C. Định nghĩa sơ bộ các đối tượng dữ liệu](25-phu-luc-c-dinh-nghia-so-bo-cac-doi-tuong-du-lieu.md)
 26. [Phụ lục D. Glossary](26-phu-luc-d-glossary.md)
+27. [Gói Nâng Cấp ARPG 2025–2026 (v1.5)](upgrades/00-tong-quan-nang-cap-arpg-2025-2026.md)
 
 ## Lưu ý quan trọng
 

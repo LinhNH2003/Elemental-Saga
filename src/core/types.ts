@@ -58,7 +58,157 @@ export type DungeonDifficulty = 'normal' | 'hard' | 'nightmare';
 
 export type EnemyTier = 'normal' | 'elite' | 'boss';
 
-export type EnemyArchetype = 'swarmer' | 'ranged' | 'brute' | 'warden' | 'boss';
+export type EnemyArchetype =
+  | 'swarmer'
+  | 'ranged'
+  | 'brute'
+  | 'warden'
+  | 'boss'
+  | 'shielder'
+  | 'trapper'
+  | 'bomber';
+
+export type AscensionId = 'resonance_savant' | 'runemaster' | 'battlemage';
+
+export type SupportRuneId =
+  | 'rune_multishot'
+  | 'rune_pierce'
+  | 'rune_siphon'
+  | 'rune_echo'
+  | 'rune_expand'
+  | 'rune_counter';
+
+export type SpellEvolutionBranch = 'a' | 'b';
+
+export type AspectBehaviorId =
+  | 'fire_burn_detonate'
+  | 'fire_crit_splash'
+  | 'fire_dodge_trail'
+  | 'water_cast_heal'
+  | 'water_reaction_cdr'
+  | 'water_shield_cleanse'
+  | 'ice_shatter_bonus'
+  | 'ice_stagger_extend'
+  | 'ice_tri_frost_ring'
+  | 'lightning_triple_haste'
+  | 'lightning_chain_arc'
+  | 'lightning_crit_surge'
+  | 'wind_dodge_cdr'
+  | 'wind_swirl_spread'
+  | 'wind_momentum_dmg'
+  | 'earth_shield_thorns'
+  | 'earth_stagger_crush'
+  | 'earth_gravity_slow'
+  | 'nature_poison_burst'
+  | 'nature_regen_tick'
+  | 'nature_first_root'
+  | 'light_heal_power'
+  | 'light_stagger_smite'
+  | 'light_ult_hymn'
+  | 'dark_curse_weaken'
+  | 'dark_lifesteal'
+  | 'dark_execute_reap';
+
+export type RiftModifierId =
+  | 'rift_eternal_rain'
+  | 'rift_overcharge'
+  | 'rift_twin_elites'
+  | 'rift_blood_moon'
+  | 'rift_iron_guard'
+  | 'rift_arcane_storm';
+
+export type BiomeObjectKind =
+  | 'sulfur_crystal'
+  | 'lightning_rod'
+  | 'water_pool'
+  | 'spore_flower'
+  | 'ice_pillar'
+  | 'healing_lotus'
+  | 'void_obelisk';
+
+export type TowerBranchKind = 'elite_vault' | 'arcane_altar' | 'forge_cache' | 'boss_gauntlet';
+
+export interface FamiliarState {
+  element: ElementId;
+  level: number; // 1..10
+  enabled: boolean;
+}
+
+export interface AscensionDef {
+  id: AscensionId;
+  name: string;
+  subtitle: string;
+  unlockLevel: number;
+  colorHex: string;
+  description: string;
+  mechanics: string[];
+}
+
+export interface SupportRuneDef {
+  id: SupportRuneId;
+  name: string;
+  shortTag: string;
+  colorHex: string;
+  description: string;
+  tradeoff?: string;
+}
+
+export interface RiftModifierDef {
+  id: RiftModifierId;
+  name: string;
+  colorHex: string;
+  effectText: string;
+  rewardText: string;
+  lootBonus: number;
+  expBonus: number;
+  coreBonusChance: number;
+}
+
+export interface TowerBoonDef {
+  id: string;
+  name: string;
+  description: string;
+  colorHex: string;
+  effectType:
+    | 'field_reaction_amp'
+    | 'stagger_break_amp'
+    | 'familiar_overdrive'
+    | 'omega_mastery'
+    | 'kill_sustain'
+    | 'reaction_haste';
+  value: number;
+}
+
+export interface TowerBranchChoice {
+  id: string;
+  kind: TowerBranchKind;
+  title: string;
+  subtitle: string;
+  rewardHint: string;
+  colorHex: string;
+}
+
+export interface BiomeInteractiveObject {
+  id: string;
+  kind: BiomeObjectKind;
+  name: string;
+  element: ElementId;
+  x: number;
+  z: number;
+  radius: number;
+  active: boolean;
+  cooldown: number;
+  maxCooldown: number;
+}
+
+export interface DamageSourceBreakdown {
+  direct: number;
+  reaction: number;
+  field: number;
+  dot: number;
+  familiar: number;
+  biome: number;
+}
 
 export type AttributeKey = 'int' | 'vit' | 'wis' | 'agi';
 
@@ -235,6 +385,8 @@ export interface ElementalAspectDef {
     | 'cdr'
     | 'shieldPower';
   secondaryValue?: number;
+  behaviorId?: AspectBehaviorId;
+  behaviorText?: string;
 }
 
 export interface ReactionDef {
@@ -534,6 +686,8 @@ export interface ComputedPlayerStats {
   offlineBonus: number;
   activeSets: { setId: EquipmentSetId; count: number; bonusText: string }[];
   activeKeystones?: TalentKeystoneId[];
+  activeAscension?: AscensionId | null;
+  activeAspectBehaviors?: AspectBehaviorId[];
 }
 
 export interface SaveGame {
@@ -552,6 +706,8 @@ export interface SaveGame {
     holyDust: number; // Bụi Thánh Quang
     astralShards: number; // Mảnh Tinh Thể
     attributes: PlayerAttributes;
+    ascension?: AscensionId | null;
+    familiar?: FamiliarState;
     talents: Record<string, number>;
     unlockedTalentNodes?: string[]; // Permanently item-unlocked breakthrough nodes preserved on reset
     activeBuildIndex: number;
@@ -576,10 +732,13 @@ export interface SaveGame {
     totalReactionsTriggered: number;
     totalEnhances: number;
     totalDismantles: number;
+    activeRiftModifiers?: RiftModifierId[];
   };
   magic: {
     learnedSpells: string[];
     equippedSpells: string[]; // 5 slots
+    slotRunes?: (SupportRuneId | null)[]; // 5 slots
+    spellEvolutions?: Record<string, SpellEvolutionBranch>;
     spellMastery: Record<string, { level: number; exp: number }>;
     equippedAspects: Partial<Record<ElementId, string>>;
     discoveredReactions: string[];
@@ -702,6 +861,8 @@ export interface HazardZone {
   totemZapInterval?: number;
   totemZapTimer?: number;
   accumulatedDamage?: number;
+  fieldReactionCooldown?: number;
+  empoweredFieldTag?: string;
 }
 
 export interface BossTelegraph {
@@ -725,6 +886,11 @@ export interface CombatVfxEvent {
     | 'spell_hit'
     | 'reaction'
     | 'tri_reaction'
+    | 'field_reaction'
+    | 'stagger_break'
+    | 'omega_cast'
+    | 'familiar_bolt'
+    | 'biome_trigger'
     | 'boss_hit'
     | 'player_hurt'
     | 'player_dodge'
@@ -795,6 +961,10 @@ export interface DungeonEnemySnapshot {
   radius: number;
   hp: number;
   maxHp: number;
+  shield?: number;
+  stagger?: number;
+  maxStagger?: number;
+  staggerBrokenTimer?: number;
   auras: ActiveAura[];
   stunned: number;
   armorShred: number;
@@ -872,6 +1042,11 @@ export interface DungeonSnapshot {
   sessionLootCount: number;
   sessionExpGained: number;
   sessionEssenceGained: number;
+  biomeObjects?: BiomeInteractiveObject[];
+  pendingBranchChoices?: TowerBranchChoice[] | null;
+  pendingTowerBoons?: TowerBoonDef[] | null;
+  activeTowerBoons?: TowerBoonDef[];
+  activeBranchKind?: TowerBranchKind | null;
 }
 
 export interface CombatSnapshot {
@@ -884,6 +1059,9 @@ export interface CombatSnapshot {
   bossArchetype: BossArchetype;
   bossHp: number;
   bossMaxHp: number;
+  bossStagger?: number;
+  bossMaxStagger?: number;
+  bossStaggerBroken?: number;
   bossDef: number;
   bossArmorShred: number;
   bossPhaseIndex: number;
@@ -897,6 +1075,14 @@ export interface CombatSnapshot {
   bossZ: number;
   thermalCores: ThermalCoreEntity[];
   hazards: HazardZone[];
+  biomeObjects?: BiomeInteractiveObject[];
+  familiarPos?: { x: number; z: number; element: ElementId; level: number } | null;
+  dynamicUltimateLabel?: string;
+  dynamicUltimateElements?: [ElementId, ElementId];
+  activeRiftModifiers?: RiftModifierId[];
+  damageBreakdown?: DamageSourceBreakdown;
+  staggerBreaksTriggered?: number;
+  fieldReactionsTriggered?: number;
   playerHp: number;
   playerMaxHp: number;
   playerShield: number;
@@ -906,7 +1092,7 @@ export interface CombatSnapshot {
   playerX: number;
   playerZ: number;
   playerFacing: number;
-  playerCasting: { spellId: string; element: ElementId; progress: number; duration: number } | null;
+  playerCasting: { spellId: string; element: ElementId; progress: number; duration: number; isOmega?: boolean } | null;
   playerChanneling: boolean;
   playerDodgeCooldown: number;
   playerInvuln: number;

@@ -40,3 +40,11 @@ Nếu dữ liệu hỏng, hệ thống thử bản sao lưu gần nhất và th�
 ### 13.6. Save Slot
 
 CHỜ XÁC NHẬN số lượng save slot. R&D cần đề xuất cách lưu nhiều profile, cách đặt tên, xóa slot và backup. Việc reset phải có xác nhận hai bước hoặc yêu cầu nhập từ khóa để tránh thao tác nhầm.
+
+### 13.7. Dự thảo Save Schema v5 & Đa Hồ Sơ (v1.5 — ĐỀ XUẤT)
+
+Chi tiết đặc tả đầy đủ tại [Mục 6 — Nâng cấp Kiến trúc Kỹ thuật & Save v5](upgrades/06-nang-cap-kien-truc-hieu-nang-va-save-v5.md):
+
+- **Đa hồ sơ (`3` Save Slots):** Mỗi ô lưu có metadata tóm tắt riêng (`slotName`, `level`, `starterElement`, `highestTowerFloor`, `playTime`, `updatedAt`), hỗ trợ nhân bản (*Clone Slot*) để thử nghiệm build và xóa có xác nhận an toàn.
+- **Migration `v4 → v5` tương thích ngược 100%:** Mở rộng `inventory` (`runes`, `temperManuals`, `pinnacleKeys`, `dungeonContracts`, thuộc tính `uniquePowerId / sockets / temperAffix / temperCharges` trên trang bị), `progression` (`pityCounters`, `bestClearDpsByActivity`, `riftRecords`, `unlockedMutators`), `idle` (`restedInsightSeconds`) và `settings` (`autoSalvage`, `musicVolume`, `sfxVolume`).
+- **Bảo vệ chống hỏng dữ liệu:** Tự động sao lưu `backup_pre_v5` trước migration, ghi theo cơ chế *double-buffer* và gắn `schemaChecksum` kiểm định toàn vẹn khi Export/Import JSON.

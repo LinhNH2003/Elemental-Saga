@@ -37,3 +37,12 @@ Các hệ thống loot, crit, random buff và simulation test nên dùng RNG có
 ### 14.4. Observability
 
 Dù là game offline, cần log/debug overlay cho combat event, reaction trigger, reward calculation, save migration và performance. Có thể tắt ở production hoặc chỉ bật qua developer mode.
+
+### 14.5. Nâng Cấp Kiến Trúc, Đồ Họa 3D/VFX, Pooling & Balance Simulator (v1.5 — ĐỀ XUẤT)
+
+Chi tiết đặc tả đầy đủ tại [Mục 5 — Đồ họa 3D, VFX & Âm thanh](upgrades/05-nang-cap-do-hoa-3d-vfx-va-am-thanh.md) và [Mục 6 — Kiến trúc, Hiệu năng & Save v5](upgrades/06-nang-cap-kien-truc-hieu-nang-va-save-v5.md):
+
+- **Tách miền `src/sim/combat/*`:** Chuẩn bị tách `postureSystem.ts`, `fieldInteractions.ts`, `eliteAffixes.ts`, `autoAi.ts` để giữ simulation thuần, sạch và dễ bảo trì.
+- **Công cụ cân bằng Headless (`src/tools/balanceSim.ts`):** Chạy batch `500–2.000` trận đấu tất định theo seed để xuất báo cáo TTK, nguồn sát thương, tỉ lệ cạn MP và phát hiện sai lệch cân bằng giữa 9 nguyên tố.
+- **Tối ưu Three.js (`Object Pool` + `InstancedMesh`):** Bể tái sử dụng cố định cho đạn/hạt/đèn `PointLight` (tối đa `3`), `InstancedMesh` cho vật thể lặp & cầu loot, phân cấp 4 tầng VFX ưu tiên Boss Telegraph, khí quyển 11 vùng (`BiomeAtmosphereProfile`) và Web Audio đa lớp thích ứng theo phase Boss.
+- **Kiểm thử mở rộng:** Nâng từ `35` lên `≥ 60` unit & contract tests tự động (`node:test`).
