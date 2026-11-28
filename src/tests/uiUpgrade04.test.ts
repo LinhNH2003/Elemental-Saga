@@ -145,7 +145,7 @@ test('inventory filters and sorts ties stably, with newest additions first', () 
   const base = STARTER_EQUIPMENT[0];
   const items: EquipmentItem[] = [
     { ...base, uid: 'newer', itemLevel: 3 },
-    { ...base, uid: 'older', itemLevel: 5 },
+    { ...base, uid: 'older', itemLevel: 5, basePower: base.basePower + 1 },
     { ...STARTER_EQUIPMENT[1], uid: 'robe', rarity: 'mythic' },
   ];
   const view = (mode: 'power' | 'rarity' | 'level' | 'recent') =>

@@ -14,6 +14,7 @@ export interface DamageResolveInput {
   targetElement: ElementId;
   targetHpRatio: number; // 0..1
   reaction: ReactionDef | null;
+  playerLevel?: number;
   bonusMultiplier?: number;
   isTrueDamage?: boolean;
   isOverloadTriVulnerable?: boolean;
@@ -22,6 +23,13 @@ export interface DamageResolveInput {
   frostAegisActive?: boolean;
   wardResistant?: boolean;
   rng: SeededRandom;
+}
+
+export const TRI_REACTION_FULL_POWER_LEVEL = 15;
+
+export function getTriReactionBonusScale(playerLevel: number): number {
+  const growth = Math.max(0, playerLevel - 3) / (TRI_REACTION_FULL_POWER_LEVEL - 3);
+  return Math.min(1, 0.28 + 0.72 * growth);
 }
 
 export interface DamageResolveOutput {
@@ -53,6 +61,7 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
     targetElement,
     targetHpRatio,
     reaction,
+    playerLevel = TRI_REACTION_FULL_POWER_LEVEL,
     bonusMultiplier = 1.0,
     isTrueDamage = false,
     isOverloadTriVulnerable = false,
@@ -65,7 +74,8 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
 
   // B: Base spell damage scaled by Spell Mastery + reaction flat bonus
   const masteryScale = 1 + Math.max(0, masteryLevel - 1) * masteryBonusPerLevel;
-  const B = baseDamage * masteryScale + (reaction ? reaction.bonusFlatDamage : 0);
+  const masteredDamage = baseDamage * masteryScale;
+  const B = masteredDamage + (reaction ? reaction.bonusFlatDamage : 0);
 
   // M_s: Spell Power multiplier (calibrated so level 1 starts around 1.0x and scales cleanly)
   const M_s = 0.65 + stats.spellPower / 90;
@@ -102,12 +112,16 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
   }
   const M_c = (isCrit ? stats.critDamage : 1.0) * contextMult;
 
-  const rawDamage = B * M_s * M_e * M_r * M_c;
+  const directRawDamage = masteredDamage * M_s * M_e * M_c;
+  const fullRawDamage = B * M_s * M_e * M_r * M_c;
+  const rawDamage = reaction?.isTri && playerLevel < TRI_REACTION_FULL_POWER_LEVEL
+    ? directRawDamage + (fullRawDamage - directRawDamage) * getTriReactionBonusScale(playerLevel)
+    : fullRawDamage;
 
   if (isTrueDamage) {
     return {
       finalDamage: Math.max(1, Math.round(rawDamage)),
-      directDamage: Math.max(1, Math.round(baseDamage * masteryScale * M_s * M_e * M_c)),
+      directDamage: Math.max(1, Math.round(directRawDamage)),
       rawDamage,
       isCrit,
       elementalFactor: M_e,
@@ -130,7 +144,7 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
 
   return {
     finalDamage,
-    directDamage: Math.max(1, Math.round(baseDamage * masteryScale * M_s * M_e * M_c * defMitigation * resMitigation)),
+    directDamage: Math.max(1, Math.round(directRawDamage * defMitigation * resMitigation)),
     rawDamage,
     isCrit,
     elementalFactor: M_e,

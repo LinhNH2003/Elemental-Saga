@@ -102,7 +102,7 @@ import {
   triggerSlowMo,
 } from './combatMechanics';
 import { applyProgressionToSpell, CombatProgression, getProgressionManaCost, ProgressionCastSpell } from './progression';
-import { resolveDamage } from './damageResolver';
+import { getTriReactionBonusScale, resolveDamage } from './damageResolver';
 import {
   DUNGEON_DIFFICULTY,
   DUNGEON_MIST_MOVE_MULTIPLIER,
@@ -496,7 +496,10 @@ export class CombatSimulation {
     };
     this.activeKeystones = new Set(this.stats.activeKeystones ?? []);
     this.activeUniquePowers = new Set(this.stats.activeUniquePowers ?? []);
-    this.baseBoss = BOSSES[config.bossId] ?? BOSSES['boss_aetherion'];
+    const boss = BOSSES[config.bossId] ?? BOSSES['boss_aetherion'];
+    this.baseBoss = config.mode === 'boss' && !this.trainingDummy && boss.arena
+      ? { ...boss, ...boss.arena }
+      : boss;
     if (this.trainingDummy) {
       const def = this.trainingDummy === 'armored' ? 400 : this.trainingDummy === 'stagger' ? 80 : 0;
       this.baseBoss = {
@@ -539,6 +542,7 @@ export class CombatSimulation {
         def: pDef.def,
         resistances: BOSSES[pDef.baseBossId]?.resistances ?? { [pDef.element]: 0.35 },
         enrageTime: pDef.enrageTime,
+        enragePulseDamageMult: pDef.enragePulseDamageMult,
         weakReactionHint: pDef.mechanicSummaryVi,
         phases: pDef.phases,
         lore: pDef.mechanicSummaryVi,
@@ -2756,8 +2760,10 @@ export class CombatSimulation {
     const resistances = target ? target.bossDef?.resistances : this.baseBoss.resistances;
     const modifier = 100 / (100 + defense) * (1 - (resistances?.[element] ?? 0));
     const baseDamage = Math.max(1, Math.round(rawDamage * modifier));
-    const extraDamage = reaction ? Math.max(0, Math.round(rawDamage * modifier *
-      (reaction.multiplier * (1 + power.reactionDamage + (reaction.isTri ? power.triReactionBonus : 0)) - 1))) : 0;
+    const reactionBonus = reaction ? rawDamage * modifier *
+      (reaction.multiplier * (1 + power.reactionDamage + (reaction.isTri ? power.triReactionBonus : 0)) - 1) : 0;
+    const bonusScale = reaction?.isTri ? getTriReactionBonusScale(this.playerLevel) : 1;
+    const extraDamage = Math.max(0, Math.round(reactionBonus * bonusScale));
     if (target) {
       target.auras = auraResult.updatedAuras;
       target.icd = auraResult.internalCooldown;
@@ -3218,6 +3224,7 @@ export class CombatSimulation {
       spell.baseDamage > 0
         ? resolveDamage({
             baseDamage: spell.baseDamage,
+            playerLevel: this.playerLevel,
             spellElement: spell.element,
             masteryLevel,
             masteryBonusPerLevel: spell.masteryBonusPerLevel,
@@ -3887,6 +3894,7 @@ export class CombatSimulation {
         const isPunish = isPunishBurstEligible(enemy.posture, false, true);
         const dmgOut = resolveDamage({
           baseDamage: 320,
+          playerLevel: this.playerLevel,
           spellElement: leadEl,
           masteryLevel: 3,
           masteryBonusPerLevel: 0.08,
@@ -3959,6 +3967,7 @@ export class CombatSimulation {
     const isArenaPunish = isPunishBurstEligible(this.bossPosture, false, true);
     const dmgOut = resolveDamage({
       baseDamage: 320,
+      playerLevel: this.playerLevel,
       spellElement: leadEl,
       masteryLevel: 3,
       masteryBonusPerLevel: 0.08,
@@ -4126,6 +4135,7 @@ export class CombatSimulation {
       spell.baseDamage > 0
         ? resolveDamage({
             baseDamage: spell.baseDamage,
+            playerLevel: this.playerLevel,
             spellElement: spell.element,
             masteryLevel,
             masteryBonusPerLevel: spell.masteryBonusPerLevel,
@@ -5591,7 +5601,7 @@ export class CombatSimulation {
       if (ratio <= nextPhase.hpThreshold) {
         this.bossPhaseIndex = nextIdx;
         if (!this.bossTelegraph?.committed) this.bossTelegraph = null;
-        if (this.isArenaBossFight() && this.baseBoss.recommendedLevel >= 16) {
+        if (this.isArenaBossFight() && this.baseBoss.recommendedLevel >= 5) {
           this.pendingPhaseCounter = true;
         }
         this.triggerImpactSlowMo(0.065);
@@ -6072,7 +6082,7 @@ export class CombatSimulation {
         radius: ARENA_RADIUS,
         elapsed: 0,
         duration: 1.25,
-        damage: Math.round(this.baseBoss.attack * phase.damageMult * 1.8),
+        damage: Math.round(this.baseBoss.attack * phase.damageMult * (this.baseBoss.enragePulseDamageMult ?? 1.8)),
         element: this.bossChaosPhaseElement ?? this.baseBoss.element,
         label: 'Cuồng Nộ Toàn Sân · Né đúng nhịp!',
         interruptible: false,

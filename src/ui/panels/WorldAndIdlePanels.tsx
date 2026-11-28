@@ -435,7 +435,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
               </div>
 
               <div className="mt-3 flex flex-wrap gap-3 text-xs tabular-nums text-[#cbd8ed]">
-                <span>HP: <strong className="text-[#fda4af]">{boss.maxHp.toLocaleString()}</strong></span>
+                <span>HP: <strong className="text-[#fda4af]">{(boss.arena?.maxHp ?? boss.maxHp).toLocaleString()}</strong></span>
                 <span>DEF: <strong>{boss.def}</strong></span>
                 <span>Thưởng: <strong className="text-[#fde047]">{boss.rewardEssence} Tinh Hoa</strong></span>
                 <span>Đã hạ: <strong className="text-[#4ade80]">{kills} lần</strong></span>

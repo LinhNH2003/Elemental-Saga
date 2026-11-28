@@ -260,6 +260,7 @@ export interface PinnacleBossDef {
   attack: number;
   def: number;
   enrageTime: number;
+  enragePulseDamageMult?: number;
   guaranteedUniquePowerId: UniquePowerId;
   guaranteedSlot: EquipmentSlot;
   rewardAstralShards: number;
@@ -689,10 +690,12 @@ export interface BossDef {
   element: ElementId;
   recommendedLevel: number;
   maxHp: number;
+  arena?: Pick<BossDef, 'maxHp'> & Partial<Pick<BossDef, 'enrageTime' | 'enragePulseDamageMult'>>;
   attack: number;
   def: number;
   resistances: Partial<Record<ElementId, number>>; // -0.35 weakness to +0.45 resistance
   enrageTime: number; // seconds
+  enragePulseDamageMult?: number;
   weakReactionHint: string;
   phases: BossPhaseDef[];
   lore: string;

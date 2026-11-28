@@ -53,6 +53,28 @@ function makeTestStats(level = 30) {
   };
 }
 
+test('early Tri reactions scale their extra damage and reach full power at level 15', () => {
+  const { stats } = makeTestStats();
+  const tri = REACTIONS.find((reaction) => reaction.isTri)!;
+  const dual = REACTIONS.find((reaction) => !reaction.isTri)!;
+  const hit = (playerLevel: number, reaction: typeof tri | null) => resolveDamage({
+    playerLevel, reaction, stats, baseDamage: 48, spellElement: 'fire',
+    masteryLevel: 1, masteryBonusPerLevel: 0.06,
+    targetDef: 75, targetArmorShred: 0, targetResistances: { fire: 0.2 },
+    targetElement: 'fire', targetHpRatio: 1, rng: new SeededRandom(1),
+  });
+  const plain = hit(3, null);
+  const early = hit(3, tri);
+  const full = hit(15, tri);
+  assert.equal(early.directDamage, plain.finalDamage);
+  assert.ok(early.finalDamage > plain.finalDamage && early.finalDamage < full.finalDamage);
+  assert.ok(Math.abs((early.finalDamage - plain.finalDamage) /
+    (full.finalDamage - plain.finalDamage) - 0.28) < 0.01);
+  assert.ok(hit(10, tri).finalDamage > early.finalDamage);
+  assert.deepEqual(full, hit(64, tri));
+  assert.deepEqual(hit(3, dual), hit(15, dual));
+});
+
 // ============================================================================
 // 1. ACTION COMBAT FEEL (Input Buffer, Dodge Cancel, Slide-Cast, Micro-Hitstop)
 // ============================================================================

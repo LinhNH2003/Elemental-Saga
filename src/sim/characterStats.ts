@@ -233,11 +233,9 @@ export function spentTalentPoints(talents: Record<string, number>): number {
 
 export function computeItemEffectivePower(item: EquipmentItem): number {
   const rarityMult = RARITY_META[item.rarity].mult;
-  // Item Level scales linearly so a high-level Blue can outscale a low-level Legendary (GDD 8.4)
-  // Enhancement scales linearly (+8% per level) while +5/+10/+15 milestones boost affixes directly (Doc 02 §2.1)
-  const levelScale = 1 + (item.itemLevel - 1) * 0.14;
+  // Generated basePower already includes item level. Hand-authored and saved items keep their stored base power.
   const enhanceScale = 1 + item.enhanceLevel * 0.08;
-  return Math.round(item.basePower * rarityMult * levelScale * enhanceScale);
+  return Math.round(item.basePower * rarityMult * enhanceScale);
 }
 
 export function computePlayerStats(save: SaveGame): ComputedPlayerStats {

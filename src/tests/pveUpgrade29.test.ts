@@ -58,6 +58,21 @@ test('tower guardian stats rise across theme rotations and regional dungeons sca
   assert.ok(commonMobHp(AREAS.at(-1)!.id) > commonMobHp(AREAS[0].id));
 });
 
+test('regional arena health and enrage overrides stay local to the duel', () => {
+  const boss = BOSSES.boss_chaos_prime;
+  const arena = runSim({ mode: 'boss', areaId: boss.areaId, bossId: boss.id });
+  assert.equal(arena.bossMaxHp, boss.arena!.maxHp);
+  arena.elapsedTime = boss.arena!.enrageTime!;
+  arena.bossStunned = 10;
+  arena.step(0.05);
+  assert.ok(arena.bossTelegraph?.requiresTimedDodge);
+
+  const dungeon = generateDungeonFloor(1, boss.areaId).spawns.find((enemy) => enemy.tier === 'boss')!;
+  assert.equal(dungeon.hp, Math.round(boss.maxHp * 0.48));
+  const survival = runSim({ mode: 'survival', areaId: boss.areaId, bossId: boss.id });
+  assert.ok(survival.bossMaxHp < arena.bossMaxHp);
+});
+
 test('opening floor EXP stays below level 3 and regional dungeon rewards follow difficulty and area', () => {
   const { spawns } = generateDungeonFloor(1, undefined, 0, { openingTowerFloor: true });
   const total = spawns.reduce((exp, { tier, element }) =>

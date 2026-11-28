@@ -13,6 +13,7 @@ import {
   spentTalentPoints,
   totalTalentPointsForLevel,
 } from '../../sim/characterStats';
+import { getTriReactionBonusScale, TRI_REACTION_FULL_POWER_LEVEL } from '../../sim/damageResolver';
 import {
   SPELL_TOME_META,
   evaluateSpellLearn,
@@ -533,6 +534,7 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
   } | null>(null);
 
   const discoveryBonusPct = Math.min(60, save.magic.discoveredReactions.length * 1.2);
+  const triBonusPct = Math.round(getTriReactionBonusScale(save.player.level) * 100);
   const selectedFreeSpell = SPELL_MAP[freeSpellId] ?? SPELLS[0];
   const clearShowcase = () => {
     showcaseTimers.current.forEach((timer) => window.clearTimeout(timer));
@@ -691,9 +693,15 @@ export const ElementalResearchPanel: React.FC<ElementalLabProps> = ({
                     <div className="text-xs">
                       <span className="font-extrabold text-sm" style={{ color: lastResult.reaction.colorHex }}>
                         {lastResult.reaction.isTri ? '★ TAM NGUYÊN TỐ: ' : 'PHẢN ỨNG: '}
-                        {lastResult.reaction.name} (×{lastResult.reaction.multiplier})
+                        {lastResult.reaction.name} ({lastResult.reaction.isTri ? 'gốc ' : ''}×{lastResult.reaction.multiplier})
                       </span>
                       <div className="text-[#b8c8e2] mt-0.5">{lastResult.reaction.description}</div>
+                      {lastResult.reaction.isTri && triBonusPct < 100 && (
+                        <div className="text-[#b8c8e2] mt-0.5">
+                          Cấp {save.player.level} nhận {triBonusPct}% phần sát thương cộng thêm từ Tam Nguyên.
+                          Đạt 100% ở cấp {TRI_REACTION_FULL_POWER_LEVEL}.
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-xs text-[#9cb0cf]">

@@ -82,7 +82,7 @@ function floorRow(floor: number, area?: AreaDef) {
     floor, theme: theme.id, recommended: theme.recommendedLevel,
     mobCount: mobs.length, mobHp: [...new Set(mobs.map((enemy) => enemy.hp))].sort((a, b) => a - b).join('/'),
     eliteCount: elites.length, eliteHp: [...new Set(elites.map((enemy) => enemy.hp))].join('/'),
-    bossHp: guardian.hp, bossAtk: guardian.attack, arenaHp: boss.maxHp, arenaAtk: boss.attack,
+    bossHp: guardian.hp, bossAtk: guardian.attack, arenaHp: boss.arena?.maxHp ?? boss.maxHp, arenaAtk: boss.attack,
     mobExp: experiences[0], eliteExp: experiences[spawns.indexOf(elites[0])], bossExp: experiences.at(-1)!,
     fullExp: experiences.reduce((sum, exp) => sum + exp, 0),
   };
@@ -251,11 +251,12 @@ console.table(AREAS.map((area) => {
   const save = mage(area.recommendedLevel);
   const stats = computePlayerStats(save);
   const hit = fireHit(save, boss);
+  const hp = boss.arena?.maxHp ?? boss.maxHp;
   return {
     area: area.id, level: area.recommendedLevel, bossLevel: boss.recommendedLevel,
-    hp: boss.maxHp, atk: boss.attack, def: boss.def, exp: boss.rewardExp,
+    hp, atk: boss.attack, def: boss.def, exp: boss.rewardExp,
     atkPctPlayerHp: round(boss.attack / stats.maxHp * 100), fireHit: hit.noncrit,
-    hitsByExpectedDamage: Math.ceil(boss.maxHp / hit.expected),
+    hitsByExpectedDamage: Math.ceil(hp / hit.expected),
   };
 }));
 console.table(PINNACLE_BOSSES.map((boss) => ({
@@ -374,6 +375,28 @@ const controls = [
   ['Manual attack only', { manual: 'attack_only' }],
   ['Manual timed dodge', { manual: 'timed_dodge' }],
 ] as const;
+
+if (process.argv.includes('--arena-balance')) {
+  const comparison = [
+    ...AREAS.map((area) => ({
+      mode: 'boss' as const, area, level: area.recommendedLevel, id: area.bossId, pinnacleBossId: undefined,
+    })),
+    ...PINNACLE_BOSSES.map((boss) => ({
+      mode: 'pinnacle' as const, area: AREAS.find((area) => area.bossId === boss.baseBossId)!,
+      level: boss.recommendedLevel, id: boss.id, pinnacleBossId: boss.id,
+    })),
+  ].flatMap(({ mode, area, level, id, pinnacleBossId }) => {
+    const save = level === 1 ? mage(level) : gearedMage(level);
+    return controls.map(([control, options]) => ({
+      id, level, control,
+      ...summarize(control, seeds.map((seed) => fight(mode, area, save, seed, {
+        ...options, pinnacleBossId,
+      }))),
+    }));
+  });
+  console.log('Arena balance JSON ' + JSON.stringify(comparison));
+}
+
 console.table([
   { area: origin, level: 1 },
   { area: AREAS[3], level: 4 },

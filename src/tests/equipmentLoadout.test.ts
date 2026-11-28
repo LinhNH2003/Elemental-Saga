@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { SeededRandom } from '../core/random';
 import type { EquipmentItem } from '../core/types';
 import { createInitialSave } from '../persistence/saveManager';
-import { computePlayerStats } from '../sim/characterStats';
+import { computeItemEffectivePower, computePlayerStats } from '../sim/characterStats';
+import { generateEquipmentItem } from '../sim/crafting';
 import { getEquipmentCandidates, getStatsWithoutEquipment } from '../sim/equipmentLoadout';
 
 test('equipment options stay in the requested slot and project the actual set and stat changes', () => {
@@ -46,4 +48,14 @@ test('the equipment contribution baseline keeps progression and never mutates th
   assert.deepEqual(save.inventory.equipped, original);
   assert.ok(computePlayerStats(save).maxHp > base.maxHp);
   assert.ok(base.maxHp > getStatsWithoutEquipment(createInitialSave()).maxHp);
+});
+
+test('generated base power accounts for item level once across rarity and enhancement', () => {
+  const rng = new SeededRandom(11);
+  const level10 = generateEquipmentItem({ rng, itemLevel: 10, rarity: 'rare', slot: 'staff' });
+  const level64 = generateEquipmentItem({ rng, itemLevel: 64, rarity: 'rare', slot: 'staff' });
+  assert.equal(computeItemEffectivePower(level10), 73);
+  assert.equal(computeItemEffectivePower(level64), 271);
+  assert.equal(computeItemEffectivePower({ ...level64, enhanceLevel: 5 }), 379);
+  assert.ok(computeItemEffectivePower({ ...level64, rarity: 'legendary' }) > computeItemEffectivePower(level64));
 });
