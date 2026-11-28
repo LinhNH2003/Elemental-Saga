@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { AREAS, BOSSES } from '../content/areas';
+import { AREAS, BOSSES, getRegionalDungeonRecommendedLevel, unlockNextCampaignRegion } from '../content/areas';
 import { computeRiftRewardMultipliers, getTowerBranchChoices, sanitizeRiftModifiers } from '../content/pveUpgrades';
 import { SeededRandom } from '../core/random';
 import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
@@ -68,9 +68,27 @@ test('regional arena health and enrage overrides stay local to the duel', () => 
   assert.ok(arena.bossTelegraph?.requiresTimedDodge);
 
   const dungeon = generateDungeonFloor(1, boss.areaId).spawns.find((enemy) => enemy.tier === 'boss')!;
-  assert.equal(dungeon.hp, Math.round(boss.maxHp * 0.48));
+  assert.equal(dungeon.hp, Math.round(boss.maxHp * 0.48 * 3.25));
+  assert.ok(dungeon.hp < arena.bossMaxHp);
   const survival = runSim({ mode: 'survival', areaId: boss.areaId, bossId: boss.id });
   assert.ok(survival.bossMaxHp < arena.bossMaxHp);
+});
+
+test('campaign regions open via arena and regional dungeon only, without reopening cleared regions', () => {
+  const initial = [AREAS[0].id];
+  const unlocked = [AREAS[0].id, AREAS[1].id];
+  assert.deepEqual(unlockNextCampaignRegion(initial, initial[0], 'dungeon'), unlocked);
+  assert.deepEqual(unlockNextCampaignRegion(initial, initial[0], 'boss'), unlocked);
+  assert.equal(unlockNextCampaignRegion(initial, initial[0], 'tower'), initial);
+  assert.equal(unlockNextCampaignRegion(initial, initial[0], 'survival'), initial);
+  assert.equal(unlockNextCampaignRegion(initial, initial[0], 'rift'), initial);
+  assert.equal(unlockNextCampaignRegion(initial, AREAS[3].id, 'boss'), initial);
+  assert.equal(unlockNextCampaignRegion(unlocked, initial[0], 'dungeon'), unlocked);
+  const origin = AREAS[0];
+  const final = AREAS.at(-1)!;
+  assert.equal(getRegionalDungeonRecommendedLevel(origin, 'normal'), 1);
+  assert.ok(getRegionalDungeonRecommendedLevel(final, 'normal') > getRegionalDungeonRecommendedLevel(origin, 'nightmare'));
+  assert.ok(getRegionalDungeonRecommendedLevel(final, 'nightmare') > getRegionalDungeonRecommendedLevel(final, 'hard'));
 });
 
 test('opening floor EXP stays below level 3 and regional dungeon rewards follow difficulty and area', () => {

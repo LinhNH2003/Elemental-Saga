@@ -212,6 +212,18 @@ export function expRequiredForLevel(level: number): number {
   return Math.round(250 * Math.pow(level, 1.38) + 150 * level);
 }
 
+export function equipLearnedSpell(save: SaveGame, slot: number, spellId: string): SaveGame {
+  if (!Number.isInteger(slot) || !isSpellSlotUnlocked(slot, save.player.level) ||
+    !save.magic.learnedSpells.includes(spellId)) return save;
+  const equippedSpells = [...save.magic.equippedSpells];
+  while (equippedSpells.length < MAX_SPELL_SLOTS) equippedSpells.push(save.magic.learnedSpells[0] ?? 'fire_basic');
+  equippedSpells[slot] = spellId;
+  const savedBuilds = save.player.savedBuilds.map((build, index) =>
+    index === save.player.activeBuildIndex ? { ...build, equippedSpells } : build,
+  );
+  return { ...save, player: { ...save.player, savedBuilds }, magic: { ...save.magic, equippedSpells } };
+}
+
 export function totalAttributePointsForLevel(level: number): number {
   return Math.max(3, level * 3);
 }
@@ -357,7 +369,9 @@ export function computePlayerStats(save: SaveGame): ComputedPlayerStats {
       spellPower += effPower * 0.65;
       reactionDamage += 0.06;
     } else if (item.slot === 'core') {
-      spellPower += effPower * 0.55;
+      spellPower += effPower * 0.45;
+      maxMana += effPower * 0.35;
+      manaRegen += effPower * 0.012;
       reactionDamage += 0.12;
       if (item.elementBias) {
         elementDamage[item.elementBias] += 0.12;

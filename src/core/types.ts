@@ -1140,6 +1140,7 @@ export interface SaveGame {
     equippedSpells: string[]; // 5 slots
     slotRunes?: (SupportRuneId | null)[]; // 5 slots
     spellEvolutions?: Record<string, SpellEvolutionBranch>;
+    milestoneSpells?: Partial<Record<6 | 10, string>>;
     spellMastery: Record<string, { level: number; exp: number }>;
     equippedAspects: Partial<Record<ElementId, string>>;
     discoveredReactions: string[];

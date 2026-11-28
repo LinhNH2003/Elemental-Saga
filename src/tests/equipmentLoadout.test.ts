@@ -59,3 +59,15 @@ test('generated base power accounts for item level once across rarity and enhanc
   assert.equal(computeItemEffectivePower({ ...level64, enhanceLevel: 5 }), 379);
   assert.ok(computeItemEffectivePower({ ...level64, rarity: 'legendary' }) > computeItemEffectivePower(level64));
 });
+
+test('core power improves mana and regeneration in the actual equipment preview', () => {
+  const save = createInitialSave();
+  const core = save.inventory.items.find((item) => item.uid === save.inventory.equipped.core)!;
+  const candidate = { ...core, uid: 'stronger-core', basePower: core.basePower + 100 };
+  save.inventory.items.unshift(candidate);
+  const stats = computePlayerStats(save);
+  const preview = getEquipmentCandidates(save, 'core', stats).find(({ item }) => item.uid === candidate.uid)!;
+  assert.equal(preview.stats.maxMana - stats.maxMana, 35);
+  assert.ok(Math.abs(preview.stats.manaRegen - stats.manaRegen - 1.2) < 1e-6);
+  assert.equal(preview.stats.spellPower - stats.spellPower, 45);
+});

@@ -8,11 +8,21 @@ export const LOADOUT_STATS = [
   { key: 'maxHp', label: 'Sinh lực', scale: 1, suffix: '' },
   { key: 'shieldPower', label: 'Sức mạnh hộ thuẫn', scale: 100, suffix: '%' },
   { key: 'reactionDamage', label: 'ST phản ứng', scale: 100, suffix: '%' },
+  { key: 'castSpeed', label: 'Tốc độ niệm', scale: 100, suffix: '%' },
+  { key: 'shieldOnCast', label: 'Khiên khi niệm', scale: 1, suffix: '' },
+  { key: 'manaOnReaction', label: 'Mana mỗi phản ứng', scale: 1, suffix: '' },
   { key: 'cdr', label: 'Giảm hồi chiêu', scale: 100, suffix: '%' },
   { key: 'manaRegen', label: 'Hồi Mana', scale: 1, suffix: '/s' },
 ] as const;
 
 export type LoadoutStat = (typeof LOADOUT_STATS)[number];
+
+export const EQUIPMENT_SLOT_FOCUS: Record<EquipmentSlot, { stat: LoadoutStat['key']; label: string }> = {
+  staff: { stat: 'spellPower', label: 'Sát thương phép' },
+  robe: { stat: 'maxHp', label: 'Sinh lực và phòng thủ' },
+  ring: { stat: 'reactionDamage', label: 'Sát thương phản ứng' },
+  core: { stat: 'manaRegen', label: 'Mana và hồi Mana' },
+};
 
 export function loadoutStatValue(stats: ComputedPlayerStats, stat: LoadoutStat) {
   return Math.round(stats[stat.key] * stat.scale * 10) / 10;

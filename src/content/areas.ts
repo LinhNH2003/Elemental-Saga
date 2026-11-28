@@ -1,4 +1,19 @@
-import { AreaDef, BossDef, SurvivalUpgradeDef } from '../core/types';
+import { AreaDef, BossDef, CombatMode, DungeonDifficulty, SurvivalUpgradeDef } from '../core/types';
+
+const DUNGEON_NORMAL_LEVELS = [1, 3, 5, 7, 9, 12, 15, 18, 21, 24, 28];
+const DUNGEON_LEVEL_OFFSET = { normal: 0, hard: 3, nightmare: 6 };
+
+export function getRegionalDungeonRecommendedLevel(area: AreaDef, difficulty: DungeonDifficulty): number {
+  return DUNGEON_NORMAL_LEVELS[area.index - 1] + DUNGEON_LEVEL_OFFSET[difficulty];
+}
+
+export function unlockNextCampaignRegion(unlocked: string[], areaId: string, mode: CombatMode): string[] {
+  if (mode !== 'boss' && mode !== 'dungeon') return unlocked;
+  const index = AREAS.findIndex((area) => area.id === areaId);
+  const next = index >= 0 ? AREAS[index + 1] : undefined;
+  if (!next || !unlocked.includes(areaId) || unlocked.includes(next.id)) return unlocked;
+  return [...unlocked, next.id];
+}
 
 export const AREAS: AreaDef[] = [
   {

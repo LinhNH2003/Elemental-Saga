@@ -4,7 +4,7 @@ import { EQUIPMENT_SETS, RARITY_META, SLOT_LABELS } from '../../content/equipmen
 import { RUNES, UNIQUE_POWERS, findActiveRuneWord } from '../../content/itemization';
 import type { ComputedPlayerStats, EquipmentItem, EquipmentSlot, ItemRarity, SaveGame } from '../../core/types';
 import { getDismantleYield } from '../../sim/crafting';
-import { getEquipmentCandidates, LOADOUT_STATS, loadoutStatValue, type LoadoutStat } from '../../sim/equipmentLoadout';
+import { EQUIPMENT_SLOT_FOCUS, getEquipmentCandidates, LOADOUT_STATS, loadoutStatValue, type LoadoutStat } from '../../sim/equipmentLoadout';
 import { compareEquipmentItems } from '../../sim/uiViewModels';
 import { ConfirmButton } from '../shared/ConfirmButton';
 import { EquipmentIconFrame } from '../shared/ItemArtwork';
@@ -32,7 +32,7 @@ export function EquipmentInventory({ save, stats, slot, notice, onClose, onEquip
   onOpenForge?: (uid: string) => void;
 }) {
   const [rarity, setRarity] = useState<ItemRarity | 'all'>('all');
-  const [sort, setSort] = useState<SortKey>('power');
+  const [sort, setSort] = useState<SortKey>(EQUIPMENT_SLOT_FOCUS[slot].stat);
   const [strongerOnly, setStrongerOnly] = useState(false);
   const [selectedUid, setSelectedUid] = useState(save.inventory.equipped[slot]);
   const [equippedUid, setEquippedUid] = useState<string | null>(null);
@@ -41,8 +41,10 @@ export function EquipmentInventory({ save, stats, slot, notice, onClose, onEquip
   const candidates = useMemo(() => getEquipmentCandidates(save, slot, stats), [save, slot, stats]);
   const current = candidates.find((entry) => entry.equipped);
   const metric = LOADOUT_STATS.find((stat) => stat.key === sort);
-  const visible = candidates.filter(({ item, power }) =>
-    (rarity === 'all' || item.rarity === rarity) && (!strongerOnly || power > (current?.power ?? 0)));
+  const visible = candidates.filter(({ item, power, stats: candidateStats }) =>
+    (rarity === 'all' || item.rarity === rarity) && (!strongerOnly || (metric
+      ? loadoutStatValue(candidateStats, metric) > loadoutStatValue(stats, metric)
+      : power > (current?.power ?? 0))));
   if (metric) {
     visible.sort((a, b) => b.stats[metric.key] - a.stats[metric.key] || b.power - a.power);
   } else if (sort === 'power') {
@@ -114,7 +116,11 @@ export function EquipmentInventory({ save, stats, slot, notice, onClose, onEquip
               </select>
               <label className="flex min-w-0 items-center gap-1 text-[11px] text-[#aebdd5]">
                 <span className="hidden lg:inline">Sắp xếp</span>
-                <select aria-label="Sắp xếp trang bị" className={selectClass} value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+                <select aria-label="Sắp xếp trang bị" className={selectClass} value={sort}
+                  onChange={(event) => {
+                    setSort(event.target.value as SortKey);
+                    setStrongerOnly(false);
+                  }}>
                   <option value="power">Lực ↓</option>
                   {LOADOUT_STATS.map(({ key, label }) => <option key={key} value={key}>{label} ↓</option>)}
                   <option value="level">Cấp đồ ↓</option>
@@ -123,8 +129,8 @@ export function EquipmentInventory({ save, stats, slot, notice, onClose, onEquip
               </label>
               <button type="button" aria-pressed={strongerOnly} onClick={() => setStrongerOnly((value) => !value)}
                 className={actionClass + ' whitespace-nowrap aria-pressed:border-[#baa16c] aria-pressed:text-[#f4e1b2]'}
-                title="Chỉ hiện món có lực cao hơn món đang mặc">
-                Lực cao hơn
+                title={metric ? `Chỉ hiện món cải thiện ${metric.label.toLowerCase()}` : 'Chỉ hiện món có lực cao hơn món đang mặc'}>
+                {metric ? 'Tăng chỉ số này' : 'Lực cao hơn'}
               </button>
             </div>
             <div aria-hidden="true" className={columns + ' shrink-0 border-b border-[#29364b] py-1 text-[10px] text-[#aebdd5]'}>
@@ -163,6 +169,7 @@ export function EquipmentInventory({ save, stats, slot, notice, onClose, onEquip
                 <div className="min-w-0">
                   <h4 className="text-[13px] font-semibold leading-snug text-[#f1f3f8]">{item.name}</h4>
                   <p className="text-[11px] text-[#b6c2d8]">{RARITY_META[item.rarity].label} · Cấp {item.itemLevel} · Lực {selected.power}</p>
+                  <p className="text-[11px] text-[#e6d6ad]">{EQUIPMENT_SLOT_FOCUS[slot].label}</p>
                 </div>
               </div>
               <p className="text-[11px] text-[#b6c2d8]">

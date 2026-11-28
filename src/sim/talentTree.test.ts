@@ -4,8 +4,8 @@ import { ELEMENT_LIST } from '../content/elements';
 import { SPELLS, SPELL_MAP } from '../content/spells';
 import { TALENT_NODES, TALENT_NODE_MAP, getTalentBranchNodes } from '../content/talents';
 import { ElementId } from '../core/types';
-import { createInitialSave, parseImportedSave } from '../persistence/saveManager';
-import { computePlayerStats, spentTalentPoints } from './characterStats';
+import { createInitialSave, migrateSaveGame, parseImportedSave } from '../persistence/saveManager';
+import { computePlayerStats, equipLearnedSpell, spentTalentPoints } from './characterStats';
 import { CombatSimulation } from './combatSim';
 import {
   SYNTH_CORE_RECIPE,
@@ -143,13 +143,14 @@ test('Item-gated tactical spells require Spell Tomes + Crystals + Essence + Leve
   assert.equal(ev.missingLevel, true);
 
   // Meet level & essence, clear materials & tomes to verify item gating
-  save.player.level = 10;
+  save.player.level = 12;
   save.player.essence = 2000;
   save.inventory.materials.fire = 0;
   save.inventory.spellTomes = { support: 0, control: 0, environment: 0 };
   ev = evaluateSpellLearn(save, spellId);
   assert.ok(ev);
   assert.equal(ev.canLearn, false);
+  assert.equal(ev.missingLevel, false);
   assert.ok(ev.missingTomeCount > 0);
   assert.ok(ev.missingMaterialCount > 0);
 
@@ -165,6 +166,41 @@ test('Item-gated tactical spells require Spell Tomes + Crystals + Essence + Leve
   assert.ok(save.magic.learnedSpells.includes(spellId));
   assert.equal(getPlayerSpellTomes(save).support, 0);
   assert.equal(save.inventory.materials.fire, 2);
+});
+
+test('ordinary spell learning is staggered by tier with an enforced boundary for all 45 spells', () => {
+  for (const spell of SPELLS) {
+    const range = spell.learnRequirement ? [10, 28] : {
+      basic: [1, 9], intermediate: [8, 26], supreme: [25, 45],
+    }[spell.tier];
+    assert.ok(spell.unlockLevel >= range[0] && spell.unlockLevel <= range[1], spell.id);
+
+    const save = createInitialSave(1);
+    save.magic.learnedSpells = [];
+    save.player.essence = 2000;
+    for (const element of ELEMENT_LIST) save.inventory.materials[element.id] = 20;
+    save.inventory.spellTomes = { support: 3, control: 3, environment: 3 };
+    if (spell.unlockLevel > 1) {
+      save.player.level = spell.unlockLevel - 1;
+      assert.equal(evaluateSpellLearn(save, spell.id)?.missingLevel, true, spell.id);
+      assert.equal(learnSpellWithItems(save, spell.id).ok, false, spell.id);
+    }
+    save.player.level = spell.unlockLevel;
+    assert.equal(learnSpellWithItems(save, spell.id).ok, true, spell.id);
+  }
+});
+
+test('spells learned on an older save can still be equipped below the new learning level', () => {
+  const save = createInitialSave(1);
+  save.player.level = 18;
+  save.magic.learnedSpells.push('dark_sup');
+  save.magic.spellMastery.dark_sup = { level: 4, exp: 12 };
+  const restored = migrateSaveGame(save);
+  const evaluation = evaluateSpellLearn(restored, 'dark_sup');
+  assert.equal(evaluation?.alreadyLearned, true);
+  assert.equal(evaluation?.missingLevel, false);
+  assert.deepEqual(restored.magic.spellMastery.dark_sup, { level: 4, exp: 12 });
+  assert.equal(equipLearnedSpell(restored, 0, 'dark_sup').magic.equippedSpells[0], 'dark_sup');
 });
 
 test('Forge synthesis creates Breakthrough Cores and Spell Tomes from resources', () => {

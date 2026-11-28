@@ -185,6 +185,7 @@ test('unlock stages and next-step priority reflect early, mid and late game', ()
   save.progression.claimedQuests = save.progression.claimedQuests.filter((id) => id !== 'sq_reach_lv3_slot3');
   assert.equal(computeNextStepGoal(save)?.panel, 'quests');
   save.player.level = 15;
+  assert.deepEqual(computeNextStepGoal(save), { panel: 'magic', label: 'Chọn phép miễn phí cho ô 4' });
   save.progression.highestTowerFloor = 15;
   assert.equal(computeUiUnlockStage(save).stage, 3);
   assert.equal(computeUiUnlockStage(save).rift, true);

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASPECTS, ASPECT_MAP } from '../../content/aspects';
 import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
+import { SPELL_MILESTONE_CHOICES } from '../../content/progressionUpgrades';
 import { REACTIONS, findReactionByElements } from '../../content/reactions';
 import { SPELLS, SPELL_MAP, SPELL_ROLE_META } from '../../content/spells';
 import { ElementId, ReactionDef, SaveGame, SpellDef, SpellRole } from '../../core/types';
@@ -23,7 +24,7 @@ import { ElementSvgIcon, ReactionEmblem } from '../shared/ElementIcons';
 import { CurrencyIcon, SpellIconFrame } from '../shared/SpellAndResourceArt';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 import { TalentTreeView } from './TalentTreeView';
-import { ProgressionAction } from '../../sim/progression';
+import { getAvailableSpellMilestones, type ProgressionAction } from '../../sim/progression';
 import { BuildProgressionControls, SpellEvolutionControls } from './BuildProgressionControls';
 import { ChoiceGrid, ChoicePopover } from '../shared/CustomSelectors';
 import { KeywordTooltip } from '../shared/KeywordTooltip';
@@ -161,6 +162,34 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
               })}
             </div>
 
+            {onUpdateProgression && getAvailableSpellMilestones(save).map(({ level, slot, options }) => (
+              <details key={level} className="shrink-0 rounded-md border border-[#76674b] bg-[#231f24] px-2"
+                data-testid={`spell-milestone-${level}`}>
+                <summary className="cursor-pointer py-1.5 text-xs font-semibold text-[#f2d89a]">
+                  Cấp {level} · Chọn một phép miễn phí cho ô {slot + 1}
+                </summary>
+                <div className="grid gap-1 pb-2 sm:grid-cols-3">
+                  {options.map(({ spellId, role }) => {
+                    const learned = save.magic.learnedSpells.includes(spellId);
+                    return (
+                      <button key={spellId} type="button" disabled={learned}
+                        onClick={() => {
+                          onUpdateProgression({ kind: 'milestone_spell', level, spellId });
+                          setActiveSlot(slot);
+                          setSelectedSpellId(spellId);
+                          setFilterEl('all');
+                          setFilterRole('all');
+                        }}
+                        className="min-h-9 rounded border border-[#665d59] px-2 py-1 text-left text-xs text-[#f1e6d1] enabled:hover:bg-[#3a3030] disabled:opacity-50">
+                        <span className="block font-semibold">{SPELL_MAP[spellId].name}</span>
+                        <span className="text-[11px] text-[#cfc1b5]">{learned ? 'Đã học' : role}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            ))}
+
             <div className="grid min-h-0 min-w-0 shrink-0 rounded-md border border-[#39475f] bg-[#111827] sm:flex-1 sm:shrink sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:overflow-hidden compact-h:flex-1 compact-h:shrink compact-h:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] compact-h:overflow-hidden">
               <section className="flex min-h-0 min-w-0 flex-col" aria-label="Danh sách phép">
                 <div className="min-h-0 sm:overflow-y-auto compact-h:overflow-y-auto">
@@ -176,6 +205,9 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                       <span className="flex min-w-0 items-center gap-1.5">
                         <ElementSvgIcon element={spell.element} className="size-4 shrink-0" />
                         <span className="min-w-0 truncate font-semibold">{spell.name}</span>
+                        {save.player.level < spell.unlockLevel && !save.magic.learnedSpells.includes(spell.id) && (
+                          <span className="ml-auto shrink-0 whitespace-nowrap text-[10px] tabular-nums text-[#d8b981]">Cấp {spell.unlockLevel}</span>
+                        )}
                       </span>
                       <span className="text-right tabular-nums"><span className="sr-only">Mana </span>{spell.manaCost}</span>
                       <span className="whitespace-nowrap text-right tabular-nums"><span className="sr-only">Hồi chiêu </span>{formatSpellSeconds.format(spell.cooldown)} giây</span>
@@ -205,6 +237,9 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                 const aspectId = save.magic.equippedAspects[spell.element];
                 const activeAspect = aspectId ? ASPECT_MAP[aspectId] : undefined;
                 const req = learnEval.cost;
+                const milestone = !learned && SPELL_MILESTONE_CHOICES.find(({ level, options }) =>
+                  !save.magic.milestoneSpells?.[level] && options.some(({ spellId }) => spellId === spell.id),
+                );
 
                 return (
                   <div key={spell.id} data-testid="spell-inspector" className="flex flex-col gap-1.5">
@@ -298,12 +333,17 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                           )}
                           {!learned && (
                             <span className={levelLocked ? 'text-[#fb7185] font-bold' : 'text-[#9cb0cf]'}>
-                              Yêu cầu Cấp {spell.unlockLevel}
+                              Học thường ở cấp {spell.unlockLevel}
                             </span>
                           )}
                         </div>
                       )}
 
+                      {milestone && (
+                        <p className="text-[11px] text-[#e6d6ad]">
+                          Có thể chọn miễn phí ở mốc cấp {milestone.level} cho ô {milestone.slot + 1}.
+                        </p>
+                      )}
                       {/* Item Requirements for Unlearned Tactical Spells */}
                       {!learned && (req.materialElement || req.tomeType) && (
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums bg-[#0d1322] border border-[#22304f] rounded px-2 py-1">

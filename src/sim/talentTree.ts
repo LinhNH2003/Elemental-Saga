@@ -438,7 +438,7 @@ export function evaluateSpellLearn(save: SaveGame, spellId: string): SpellLearnE
 
   const alreadyLearned = save.magic.learnedSpells.includes(spellId);
   const cost = getSpellLearnCost(spell);
-  const missingLevel = save.player.level < spell.unlockLevel;
+  const missingLevel = !alreadyLearned && save.player.level < spell.unlockLevel;
   const missingEssence = Math.max(0, cost.essence - save.player.essence);
 
   const tomes = getPlayerSpellTomes(save);

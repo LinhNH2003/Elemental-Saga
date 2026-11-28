@@ -82,7 +82,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 78,
     breakPower: 28,
-    unlockLevel: 4,
+    unlockLevel: 8,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -102,7 +102,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 92,
     breakPower: 55,
-    unlockLevel: 12,
+    unlockLevel: 25,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -122,7 +122,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'field',
     aiPriority: 82,
     breakPower: 24,
-    unlockLevel: 2,
+    unlockLevel: 10,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 240,
@@ -157,7 +157,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'self',
     aiPriority: 86,
     breakPower: 0,
-    unlockLevel: 3,
+    unlockLevel: 12,
     masteryBonusPerLevel: 0.05,
     learnRequirement: {
       essence: 260,
@@ -218,7 +218,7 @@ export const SPELLS: SpellDef[] = [
     healAmount: 55,
     shieldAmount: 35,
     breakPower: 22,
-    unlockLevel: 5,
+    unlockLevel: 10,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -239,7 +239,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 88,
     healAmount: 110,
     breakPower: 46,
-    unlockLevel: 14,
+    unlockLevel: 28,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -260,7 +260,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 84,
     healAmount: 42,
     breakPower: 0,
-    unlockLevel: 2,
+    unlockLevel: 12,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 240,
@@ -297,7 +297,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 80,
     breakPower: 42,
-    unlockLevel: 3,
+    unlockLevel: 14,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 250,
@@ -352,7 +352,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'nova',
     aiPriority: 76,
     breakPower: 34,
-    unlockLevel: 6,
+    unlockLevel: 12,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -372,7 +372,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 90,
     breakPower: 62,
-    unlockLevel: 15,
+    unlockLevel: 31,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -392,7 +392,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'field',
     aiPriority: 83,
     breakPower: 30,
-    unlockLevel: 3,
+    unlockLevel: 14,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 260,
@@ -430,7 +430,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 79,
     shieldAmount: 145,
     breakPower: 32,
-    unlockLevel: 3,
+    unlockLevel: 16,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 250,
@@ -485,7 +485,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'beam',
     aiPriority: 82,
     breakPower: 42,
-    unlockLevel: 7,
+    unlockLevel: 16,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -505,7 +505,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 94,
     breakPower: 58,
-    unlockLevel: 16,
+    unlockLevel: 34,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -524,7 +524,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'field',
     aiPriority: 85,
     breakPower: 28,
-    unlockLevel: 3,
+    unlockLevel: 16,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 260,
@@ -559,7 +559,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'self',
     aiPriority: 85,
     breakPower: 0,
-    unlockLevel: 3,
+    unlockLevel: 18,
     masteryBonusPerLevel: 0.05,
     learnRequirement: {
       essence: 250,
@@ -616,7 +616,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 77,
     breakPower: 26,
-    unlockLevel: 6,
+    unlockLevel: 14,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -635,7 +635,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'nova',
     aiPriority: 87,
     breakPower: 44,
-    unlockLevel: 15,
+    unlockLevel: 32,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -655,7 +655,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 84,
     breakPower: 34,
-    unlockLevel: 3,
+    unlockLevel: 18,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 260,
@@ -689,7 +689,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'field',
     aiPriority: 81,
     breakPower: 0,
-    unlockLevel: 4,
+    unlockLevel: 20,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 250,
@@ -731,7 +731,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 55,
     shieldAmount: 65,
     breakPower: 26,
-    unlockLevel: 2,
+    unlockLevel: 5,
     masteryBonusPerLevel: 0.06,
   },
   {
@@ -752,7 +752,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 73,
     shieldAmount: 110,
     breakPower: 48,
-    unlockLevel: 8,
+    unlockLevel: 20,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -773,7 +773,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 86,
     shieldAmount: 195,
     breakPower: 72,
-    unlockLevel: 17,
+    unlockLevel: 38,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -794,7 +794,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 82,
     shieldAmount: 120,
     breakPower: 0,
-    unlockLevel: 4,
+    unlockLevel: 20,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 260,
@@ -830,7 +830,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'nova',
     aiPriority: 84,
     breakPower: 64,
-    unlockLevel: 4,
+    unlockLevel: 22,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 280,
@@ -866,7 +866,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 59,
     healAmount: 14,
     breakPower: 14,
-    unlockLevel: 2,
+    unlockLevel: 5,
     masteryBonusPerLevel: 0.06,
   },
   {
@@ -886,7 +886,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 75,
     healAmount: 36,
     breakPower: 30,
-    unlockLevel: 7,
+    unlockLevel: 18,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -907,7 +907,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 89,
     healAmount: 95,
     breakPower: 42,
-    unlockLevel: 16,
+    unlockLevel: 36,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -927,7 +927,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'field',
     aiPriority: 83,
     breakPower: 28,
-    unlockLevel: 4,
+    unlockLevel: 22,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 260,
@@ -970,7 +970,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 84,
     healAmount: 48,
     breakPower: 0,
-    unlockLevel: 4,
+    unlockLevel: 24,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 260,
@@ -1008,7 +1008,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 63,
     shieldAmount: 22,
     breakPower: 20,
-    unlockLevel: 3,
+    unlockLevel: 9,
     masteryBonusPerLevel: 0.06,
   },
   {
@@ -1028,7 +1028,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 79,
     healAmount: 42,
     breakPower: 38,
-    unlockLevel: 10,
+    unlockLevel: 24,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -1049,7 +1049,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 95,
     shieldAmount: 90,
     breakPower: 60,
-    unlockLevel: 18,
+    unlockLevel: 42,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -1070,7 +1070,7 @@ export const SPELLS: SpellDef[] = [
     aiPriority: 86,
     shieldAmount: 75,
     breakPower: 0,
-    unlockLevel: 5,
+    unlockLevel: 24,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 300,
@@ -1108,7 +1108,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'nova',
     aiPriority: 85,
     breakPower: 68,
-    unlockLevel: 5,
+    unlockLevel: 26,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 300,
@@ -1142,7 +1142,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'homing',
     aiPriority: 65,
     breakPower: 18,
-    unlockLevel: 3,
+    unlockLevel: 9,
     masteryBonusPerLevel: 0.06,
   },
   {
@@ -1161,7 +1161,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 81,
     breakPower: 35,
-    unlockLevel: 10,
+    unlockLevel: 26,
     masteryBonusPerLevel: 0.07,
   },
   {
@@ -1181,7 +1181,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'aoe',
     aiPriority: 96,
     breakPower: 56,
-    unlockLevel: 18,
+    unlockLevel: 45,
     masteryBonusPerLevel: 0.08,
   },
   {
@@ -1201,7 +1201,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'field',
     aiPriority: 87,
     breakPower: 36,
-    unlockLevel: 5,
+    unlockLevel: 26,
     masteryBonusPerLevel: 0.07,
     learnRequirement: {
       essence: 300,
@@ -1238,7 +1238,7 @@ export const SPELLS: SpellDef[] = [
     targeting: 'self',
     aiPriority: 86,
     breakPower: 0,
-    unlockLevel: 5,
+    unlockLevel: 28,
     masteryBonusPerLevel: 0.06,
     learnRequirement: {
       essence: 300,

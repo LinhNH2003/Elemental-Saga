@@ -42,8 +42,8 @@ export const DUNGEON_DIFFICULTY: Record<DungeonDifficulty, {
   hp: number; attack: number; attackInterval: number; exp: number;
 }> = {
   normal: { hp: 1.1, attack: 1.05, attackInterval: 1, exp: 1 },
-  hard: { hp: 1.45, attack: 1.3, attackInterval: 0.9, exp: 1.1 },
-  nightmare: { hp: 2.1, attack: 1.65, attackInterval: 0.8, exp: 1.18 },
+  hard: { hp: 1.65, attack: 1.4, attackInterval: 0.88, exp: 1.2 },
+  nightmare: { hp: 2.45, attack: 1.85, attackInterval: 0.75, exp: 1.4 },
 };
 
 export interface EnemyDropRateProfile {
@@ -286,6 +286,7 @@ export function generateDungeonFloor(
   const { area, boss } = getTowerFloorTheme(safeFloor, forcedAreaId);
   const openingTowerFloor = safeFloor === 1 && options?.openingTowerFloor === true;
   const regionIndex = forcedAreaId ? area.index - 1 : 0;
+  const regionalProgress = regionIndex / (AREAS.length - 1);
   const variant = Math.abs(baseSeed % 3);
   const wingZ = [-2, 2, 6][variant];
   const mistSide = baseSeed % 2 === 0 ? -1 : 1;
@@ -409,8 +410,9 @@ export function generateDungeonFloor(
   };
 
   const depth = safeFloor - 1;
-  const floorScale = (1 + depth * 0.28 + depth ** 1.35 * 0.06) * (1 + regionIndex * 0.15);
-  const atkScale = (1 + depth * 0.16) * (1 + regionIndex * 0.12);
+  const floorScale = (1 + depth * 0.28 + depth ** 1.35 * 0.06) *
+    (1 + regionIndex * 0.15) * (1 + regionalProgress * 0.8);
+  const atkScale = (1 + depth * 0.16) * (1 + regionIndex * 0.12) * (1 + regionalProgress * 0.55);
   const primaryEl = getAreaPrimaryElement(area, boss, rng);
   const altEl = ELEMENT_IDS[(ELEMENT_IDS.indexOf(primaryEl) + 2) % ELEMENT_IDS.length];
 
@@ -517,10 +519,10 @@ export function generateDungeonFloor(
 
   // Rotating regions choose the boss mechanics. The tower stats follow depth across rotations.
   const scaledBossHp = forcedAreaId
-    ? Math.max(1600, boss.maxHp * 0.48) * (1 + depth * 0.25)
+    ? Math.max(1600, boss.maxHp * 0.48) * (1 + depth * 0.25) * (1 + 2.25 * regionalProgress ** 1.55)
     : 3100 * (1 + depth * 0.29 + depth ** 1.85 * 0.22);
   const scaledBossAttack = forcedAreaId
-    ? Math.max(32, boss.attack * 0.72) * (1 + depth * 0.16)
+    ? Math.max(32, boss.attack * 0.72) * (1 + depth * 0.16) * (1 + regionalProgress * 0.55)
     : 61 + depth * 9 + depth ** 1.5 * 1.5;
   spawns.push({
     id: `boss_f${safeFloor}_${boss.id}`,
@@ -740,7 +742,8 @@ export function rollEnemyLootDrop(params: {
   const earlyExpScale = Math.min(1, 0.62 + (floor - 1) * 0.095);
   const difficultyExp = difficulty ? DUNGEON_DIFFICULTY[difficulty].exp : 1;
   const regionIndex = regionalAreaId ? AREA_MAP[regionalAreaId]?.index ?? 1 : 1;
-  const regionExp = 1 + (regionIndex - 1) * 0.16;
+  const regionalProgress = (regionIndex - 1) / (AREAS.length - 1);
+  const regionExp = 1 + (regionIndex - 1) * 0.16 + 1.4 * regionalProgress ** 1.5;
 
   const restedExpMult = restedInsightActive ? 1 + RESTED_INSIGHT_EXP_BONUS : 1;
   const expMultTotal = Math.min(2.6, (1 + mutatorProfile.expBonus) * restedExpMult);

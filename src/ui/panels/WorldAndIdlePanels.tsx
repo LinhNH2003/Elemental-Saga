@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AREAS, BOSSES } from '../../content/areas';
+import { AREAS, BOSSES, getRegionalDungeonRecommendedLevel } from '../../content/areas';
 import { ELEMENTS } from '../../content/elements';
 import { RARITY_META, RELICS, SLOT_LABELS } from '../../content/equipment';
 import { ACHIEVEMENTS, QUESTS } from '../../content/talents';
@@ -379,7 +379,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                         {area.index}. {area.name}
                       </div>
                       <div className="text-[10px] text-[#9cb0cf] truncate">
-                        Cấp đề xuất {area.recommendedLevel} · {areaBoss.name}
+                        Hầm Ngục {getRegionalDungeonRecommendedLevel(area, 'normal')} · Đấu Trường {area.recommendedLevel}
                       </div>
                     </div>
                   </div>
@@ -445,7 +445,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
             <div className="mt-4 pt-3 border-t border-[#263250] space-y-2.5">
               {!isUnlocked ? (
                 <div className="text-xs text-[#fb7185] font-semibold bg-[#2d141d] border border-[#881337] rounded-lg p-2.5 text-center">
-                  Hãy đánh bại Guardian Boss của khu vực trước để mở khóa {selectedArea.name}.
+                  Hạ Boss Đấu Trường hoặc Trùm Hầm Ngục của vùng trước để mở {selectedArea.name}.
                 </div>
               ) : (
                 <>
@@ -461,7 +461,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                       }
                       className="py-3 px-4 rounded-lg bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522] font-extrabold text-sm cursor-pointer"
                     >
-                      Khiêu Chiến {boss.name}
+                      Khiêu Chiến {boss.name} · Cấp đề xuất {selectedArea.recommendedLevel}
                     </button>
 
                     <button
@@ -510,7 +510,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                       }
                       className="px-3.5 py-1.5 rounded bg-[#1d4ed8] hover:bg-[#2563eb] text-white text-xs font-bold cursor-pointer"
                     >
-                      Vào Hầm Ngục
+                      Vào Hầm Ngục · Cấp đề xuất {getRegionalDungeonRecommendedLevel(selectedArea, dungeonDiff)}
                     </button>
                   </div>
                 </>

@@ -6,6 +6,7 @@ import { QUESTS } from '../content/talents';
 import type { ActiveAura, AffixStat, CombatSnapshot, ElementId, EquipmentItem, EquipmentSetId, EquipmentSlot, HubPanelId, ItemRarity, QuestDef, RuneId, SaveGame } from '../core/types';
 import { computeItemEffectivePower, expRequiredForLevel, getNextSpellSlotUnlock, spentAttributePoints, totalAttributePointsForLevel } from './characterStats';
 import { canInterruptSpellHit, hasDirectSpellImpact } from './combatMechanics';
+import { getAvailableSpellMilestones } from './progression';
 import { applyElementalAura } from './reactionEngine';
 
 export interface SkillReactionHint {
@@ -181,6 +182,8 @@ export function getUiQuestProgress(save: SaveGame, quest: QuestDef): number {
 
 export function computeNextStepGoal(save: SaveGame): { panel: HubPanelId; label: string } | null {
   const { level, exp, attributes } = save.player;
+  const [milestone] = getAvailableSpellMilestones(save);
+  if (milestone) return { panel: 'magic', label: `Chọn phép miễn phí cho ô ${milestone.slot + 1}` };
   const points = totalAttributePointsForLevel(level) - spentAttributePoints(attributes);
   if (points > 0) return { panel: 'inventory', label: `Còn ${points} Điểm Tiềm Năng chưa cộng` };
   const quests = QUESTS.filter((quest) => !save.progression.claimedQuests.includes(quest.id) &&
@@ -193,7 +196,7 @@ export function computeNextStepGoal(save: SaveGame): { panel: HubPanelId; label:
     return { panel: 'magic', label: `Cấp ${nextSlot.requiredLevel} mở Ô Phép ${nextSlot.slotIndex + 1} (còn ${Math.max(0, remaining)} EXP)` };
   }
   if (!save.progression.defeatedBosses.boss_aetherion) {
-    return { panel: 'world', label: 'Hạ Aetherion để mở Rừng Gió' };
+    return { panel: 'world', label: 'Hạ Aetherion hoặc qua Hầm Ngục Khởi Nguyên để mở Rừng Sinh Mệnh' };
   }
   if (!computeUiUnlockStage(save).towerMutators) {
     return { panel: 'world', label: `Đến Tháp Tầng ${TOWER_MUTATOR_UNLOCK_FLOOR} để mở Ấn Ký Hầm Ngục` };

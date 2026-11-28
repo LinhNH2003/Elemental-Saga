@@ -7,6 +7,25 @@ import {
 
 export const ASCENSION_UNLOCK_LEVEL = 15;
 
+export const SPELL_MILESTONE_CHOICES = [
+  {
+    level: 6, slot: 3,
+    options: [
+      { spellId: 'ice_mid', role: 'Làm chậm và đánh diện rộng' },
+      { spellId: 'ice_sup_wall', role: 'Tạo khiên, đẩy lùi địch áp sát' },
+      { spellId: 'water_env_spring', role: 'Hồi máu và Mana trong vùng' },
+    ],
+  },
+  {
+    level: 10, slot: 4,
+    options: [
+      { spellId: 'light_mid', role: 'Sát thương diện rộng và hồi máu' },
+      { spellId: 'earth_cc_quake', role: 'Khống chế và phá Định Lực' },
+      { spellId: 'earth_env_bulwark', role: 'Giảm sát thương và tái tạo khiên' },
+    ],
+  },
+] as const;
+
 export const ASCENSIONS: AscensionDef[] = [
   {
     id: 'resonance_savant',

@@ -83,6 +83,7 @@ export function checkSaveContents(raw: Data, hydrated: boolean, requireCore = hy
   const magic = fields({
     equippedSpells,
     learnedSpells: required(array(spell)),
+    milestoneSpells: optional(fields({ 6: optional(spell), 10: optional(spell) })),
     equippedAspects: required(equippedAspects),
     spellMastery: required(dictionary(fields({ level: integer, exp: nonnegative }))),
     discoveredReactions: required(array(text)),

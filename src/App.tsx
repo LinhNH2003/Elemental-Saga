@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BOSS_VICTORY_PRESENTATION_MS } from './content/bossAssets';
 import { soundEngine } from './audio/soundEngine';
-import { AREA_MAP, AREAS, BOSSES } from './content/areas';
+import { AREA_MAP, AREAS, BOSSES, unlockNextCampaignRegion } from './content/areas';
 import { ASPECT_MAP } from './content/aspects';
 import { ELEMENTS } from './content/elements';
 import { findReactionByElements } from './content/reactions';
@@ -62,6 +62,7 @@ import {
   DEFAULT_PLAYER_ATTRIBUTES,
   computePlayerStats,
   ensureUnlockedSlotsEquipped,
+  equipLearnedSpell,
   expRequiredForLevel,
   getNewlyUnlockedSpellSlots,
   getSpellSlotUnlockLevel,
@@ -528,7 +529,7 @@ export function App() {
         if (ev.floorCleared && ev.floorCleared > highestClearedFloor) {
           highestClearedFloor = ev.floorCleared;
         }
-        if (ev.bossId) defeatedBossIds.push(ev.bossId);
+        if (ev.bossId && sim.mode === 'dungeon') defeatedBossIds.push(ev.bossId);
         if (ev.areaId && ev.floorCleared) clearedAreaIds.push(ev.areaId);
       }
 
@@ -578,16 +579,10 @@ export function App() {
           nextDefeated[bid] = (nextDefeated[bid] ?? 0) + 1;
         }
 
-        let nextUnlocked = prev.progression.unlockedAreas;
-        for (const aid of clearedAreaIds) {
-          const area = AREA_MAP[aid];
-          if (area) {
-            const nextArea = AREAS.find((a) => a.index === area.index + 1);
-            if (nextArea && !nextUnlocked.includes(nextArea.id)) {
-              nextUnlocked = [...nextUnlocked, nextArea.id];
-            }
-          }
-        }
+        const nextUnlocked = clearedAreaIds.reduce(
+          (unlocked, areaId) => unlockNextCampaignRegion(unlocked, areaId, sim.mode),
+          prev.progression.unlockedAreas,
+        );
 
         const nextClearedDungeons = { ...prev.progression.clearedDungeons };
         if (sim.mode === 'dungeon' && sim.dungeonDifficulty && highestClearedFloor > 0) {
@@ -715,7 +710,8 @@ export function App() {
         if (newlyUnlockedSlots.length > 0) {
           const slotList = newlyUnlockedSlots.map((idx) => idx + 1).join(', ');
           pushLootFeed(`✦ MỞ KHÓA Ô PHÉP ${slotList}! Đã tự động gắn phép`, '#67e8f9');
-          showToast(`LÊN CẤP ${lvAfter.level}! Mở khóa Ô Phép ${slotList} — sẵn sàng thi triển!`);
+          const hint = newlyUnlockedSlots.some((slot) => slot >= 3) ? ' · Chọn phép miễn phí trong Thư Viện' : '';
+          showToast(`LÊN CẤP ${lvAfter.level}! Mở khóa Ô Phép ${slotList}${hint}`);
         } else {
           showToast(`LÊN CẤP ${lvAfter.level}! Mở [Túi / Chỉ Số] để cộng Điểm Tiềm Năng ngay!`);
         }
@@ -998,19 +994,16 @@ export function App() {
         }
 
         // Check next area unlock on Guardian Boss defeat
-        const nextArea = AREAS.find((a) => a.index === area.index + 1);
-        const shouldUnlockNext =
-          victory && !pinnacleDef && nextArea && !curSave.progression.unlockedAreas.includes(nextArea.id);
-        if (shouldUnlockNext && nextArea) {
-          unlockedAreaName = nextArea.name;
+        if (victory) {
+          const unlocked = unlockNextCampaignRegion(curSave.progression.unlockedAreas, area.id, sim.mode);
+          if (unlocked !== curSave.progression.unlockedAreas) unlockedAreaName = AREA_MAP[unlocked.at(-1)!]?.name;
         }
 
         commitSave((prev) => {
           const lv = applyExpAndLevelUp(prev.player.level, prev.player.exp, rewardExp);
-          const nextUnlocked =
-            shouldUnlockNext && nextArea
-              ? [...prev.progression.unlockedAreas, nextArea.id]
-              : prev.progression.unlockedAreas;
+          const nextUnlocked = victory
+            ? unlockNextCampaignRegion(prev.progression.unlockedAreas, area.id, sim.mode)
+            : prev.progression.unlockedAreas;
 
           const nextDiscovered = Array.from(
             new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
@@ -2013,21 +2006,7 @@ export function App() {
         showToast('Hãy lĩnh hội phép này trước khi gắn vào ô phép.');
         return;
       }
-      commitSave((prev) => {
-        if (!isSpellSlotUnlocked(slotIdx, prev.player.level)) return prev;
-        if (!prev.magic.learnedSpells.includes(spellId)) return prev;
-        const nextEq = [...prev.magic.equippedSpells];
-        while (nextEq.length < 5) nextEq.push(prev.magic.learnedSpells[0] ?? 'fire_basic');
-        nextEq[slotIdx] = spellId;
-        const nextBuilds = prev.player.savedBuilds.map((b, i) =>
-          i === prev.player.activeBuildIndex ? { ...b, equippedSpells: nextEq } : b,
-        );
-        return {
-          ...prev,
-          player: { ...prev.player, savedBuilds: nextBuilds },
-          magic: { ...prev.magic, equippedSpells: nextEq },
-        };
-      });
+      commitSave((prev) => equipLearnedSpell(prev, slotIdx, spellId));
     },
     [commitSave, showToast],
   );

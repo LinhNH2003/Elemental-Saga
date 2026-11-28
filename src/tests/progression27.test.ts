@@ -8,6 +8,7 @@ import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
 import { computePlayerStats } from '../sim/characterStats';
 import { CombatSimulation, TrainingDummyKind } from '../sim/combatSim';
 import { applyProgressionToSpell, CombatProgression, getCombatProgression, updateProgression } from '../sim/progression';
+import { evaluateSpellLearn } from '../sim/talentTree';
 
 function makeCombat(spells: string[], build: Partial<CombatProgression> = {}, seed = 19, trainingDummy?: TrainingDummyKind) {
   const save = createInitialSave(1700000000000);
@@ -88,6 +89,36 @@ test('Progression actions respect level, mastery and atomic familiar cost', () =
   assert.equal(getFamiliarStats(1).powerRatio, 0.35);
   assert.equal(getFamiliarStats(10).attackInterval, 1.9);
   assert.equal(getFamiliarStats(10).powerRatio, 0.9);
+});
+
+test('spell milestones grant one valid choice each and persist the active loadout', () => {
+  let save = createInitialSave(1700000000000);
+  delete save.magic.milestoneSpells;
+  save = migrateSaveGame(save);
+  const first = { kind: 'milestone_spell', level: 6, spellId: 'water_env_spring' } as const;
+  const second = { kind: 'milestone_spell', level: 10, spellId: 'earth_cc_quake' } as const;
+  save.player.level = 5;
+  assert.equal(updateProgression(save, first), save);
+  save.player.level = 6;
+  assert.equal(evaluateSpellLearn(save, first.spellId)?.missingLevel, true);
+  assert.equal(updateProgression(save, second), save);
+  assert.equal(updateProgression(save, { ...first, spellId: 'dark_mid' }), save);
+
+  const chosen = updateProgression(save, first);
+  assert.equal(chosen.player.essence, save.player.essence);
+  assert.ok(!save.magic.learnedSpells.includes(first.spellId));
+  assert.ok(chosen.magic.learnedSpells.includes(first.spellId));
+  assert.deepEqual(chosen.magic.spellMastery[first.spellId], { level: 1, exp: 0 });
+  assert.equal(chosen.magic.equippedSpells[3], first.spellId);
+  assert.equal(chosen.player.savedBuilds[0].equippedSpells[3], first.spellId);
+  assert.equal(updateProgression(chosen, { ...first, spellId: 'ice_mid' }), chosen);
+
+  chosen.player.level = 10;
+  assert.equal(evaluateSpellLearn(chosen, second.spellId)?.missingLevel, true);
+  const restored = migrateSaveGame(updateProgression(chosen, second));
+  assert.deepEqual(restored.magic.milestoneSpells, { 6: first.spellId, 10: second.spellId });
+  assert.equal(restored.magic.equippedSpells[4], second.spellId);
+  assert.equal(updateProgression(restored, second), restored);
 });
 
 test('All 27 aspects map to distinct runtime behavior IDs with descriptions', () => {

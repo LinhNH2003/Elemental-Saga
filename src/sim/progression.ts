@@ -5,9 +5,11 @@ import {
   ASCENSION_UNLOCK_LEVEL,
   getFamiliarStats,
   MAX_FAMILIAR_LEVEL,
+  SPELL_MILESTONE_CHOICES,
   SPELL_EVOLUTION_UNLOCK_MASTERY,
   SUPPORT_RUNE_MAP,
 } from '../content/progressionUpgrades';
+import { SPELL_MAP } from '../content/spells';
 import {
   AscensionId,
   AspectBehaviorId,
@@ -18,11 +20,12 @@ import {
   SpellEvolutionBranch,
   SupportRuneId,
 } from '../core/types';
-import { isSpellSlotUnlocked, MAX_SPELL_SLOTS } from './characterStats';
+import { equipLearnedSpell, isSpellSlotUnlocked, MAX_SPELL_SLOTS } from './characterStats';
 
 export type ProgressionAction =
   | { kind: 'ascension'; id: AscensionId | null }
   | { kind: 'rune'; slot: number; id: SupportRuneId | null }
+  | { kind: 'milestone_spell'; level: 6 | 10; spellId: string }
   | { kind: 'evolution'; spellId: string; branch: SpellEvolutionBranch | null }
   | { kind: 'familiar_element'; element: ElementId }
   | { kind: 'familiar_enabled'; enabled: boolean }
@@ -52,6 +55,22 @@ export function sanitizeSpellEvolutions(magic: SaveGame['magic']): CombatProgres
     (branch === 'a' || branch === 'b') && magic.learnedSpells.includes(id) &&
     (magic.spellMastery[id]?.level ?? 0) >= SPELL_EVOLUTION_UNLOCK_MASTERY,
   ));
+}
+
+export function sanitizeMilestoneSpells(magic: SaveGame['magic']): NonNullable<SaveGame['magic']['milestoneSpells']> {
+  return Object.fromEntries(SPELL_MILESTONE_CHOICES.flatMap(({ level, options }) => {
+    const selected = magic.milestoneSpells?.[level];
+    return selected && options.some(({ spellId }) => spellId === selected) && magic.learnedSpells.includes(selected)
+      ? [[level, selected]]
+      : [];
+  }));
+}
+
+export function getAvailableSpellMilestones(save: SaveGame) {
+  return SPELL_MILESTONE_CHOICES.filter(({ level, options }) =>
+    save.player.level >= level && !save.magic.milestoneSpells?.[level] &&
+    options.some(({ spellId }) => !save.magic.learnedSpells.includes(spellId)),
+  );
 }
 
 export function sanitizeFamiliar(familiar: FamiliarState | undefined, starter: ElementId = 'fire'): FamiliarState {
@@ -90,6 +109,21 @@ export function updateProgression(save: SaveGame, action: ProgressionAction): Sa
       if (slotRunes[action.slot] === action.id) return save;
       slotRunes[action.slot] = action.id;
       return { ...save, magic: { ...save.magic, slotRunes } };
+    }
+    case 'milestone_spell': {
+      const milestone = SPELL_MILESTONE_CHOICES.find(({ level }) => level === action.level);
+      const spell = SPELL_MAP[action.spellId];
+      if (!milestone || !spell || save.player.level < milestone.level ||
+        !isSpellSlotUnlocked(milestone.slot, save.player.level) || save.magic.milestoneSpells?.[milestone.level] ||
+        save.magic.learnedSpells.includes(spell.id) ||
+        !milestone.options.some(({ spellId }) => spellId === spell.id)) return save;
+      const magic = {
+        ...save.magic,
+        learnedSpells: [...save.magic.learnedSpells, spell.id],
+        spellMastery: { ...save.magic.spellMastery, [spell.id]: { level: 1, exp: 0 } },
+        milestoneSpells: { ...save.magic.milestoneSpells, [milestone.level]: spell.id },
+      };
+      return equipLearnedSpell({ ...save, magic }, milestone.slot, spell.id);
     }
     case 'evolution': {
       const { spellId, branch } = action;
