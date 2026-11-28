@@ -5,6 +5,8 @@
 
 [Kết quả triển khai và kiểm chứng ngày 27/11/2026](../../docs/v1.5-upgrade-implementation.md#27--phát-triển-nhân-vật).
 
+Mốc tiếp cận các hệ thống trong đợt nâng cấp tiếp theo được quy định trong [đặc tả mở khóa theo cấp nhân vật](31-mo-khoa-he-thong-nang-cap-theo-cap-nhan-vat.md).
+
 ---
 
 ## 1. Nâng Cấp 27 Khía Cạnh Nguyên Tố Thành Cơ Chế Thực Chiến (Behavioral Aspects)

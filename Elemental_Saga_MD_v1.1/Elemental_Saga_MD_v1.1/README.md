@@ -76,6 +76,10 @@
 25. [Phụ lục C. Định nghĩa sơ bộ các đối tượng dữ liệu](25-phu-luc-c-dinh-nghia-so-bo-cac-doi-tuong-du-lieu.md)
 26. [Phụ lục D. Glossary](26-phu-luc-d-glossary.md)
 27. [Gói Nâng Cấp ARPG 2025–2026 (v1.5)](upgrades/00-tong-quan-nang-cap-arpg-2025-2026.md)
+28. [Nâng cấp PvE — Tháp Hầm Ngục và phần thưởng](30-nang-cap-thap-ham-nguc-va-phan-thuong.md) — **Chưa triển khai**
+29. [Nâng cấp tiến trình — Mở khóa hệ thống theo cấp nhân vật](31-mo-khoa-he-thong-nang-cap-theo-cap-nhan-vat.md) — **Triển khai một phần**
+30. [Nâng cấp và Đột Phá Chiêu Thức](32-nang-cap-va-dot-pha-chieu-thuc.md) — **Đã triển khai**
+31. [Vũ khí và Trang Bị — Nguồn rơi, Cường Hóa và Thăng Phẩm](33-vu-khi-va-trang-bi.md) — **Đối chiếu bản triển khai**
 
 ## Lưu ý quan trọng
 

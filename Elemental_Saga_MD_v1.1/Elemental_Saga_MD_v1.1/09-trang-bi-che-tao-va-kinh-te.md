@@ -1,3 +1,5 @@
+Bảng nguồn rơi, phẩm chất và chi phí dùng trong bản hiện tại được ghi trong [Vũ khí và Trang Bị](33-vu-khi-va-trang-bi.md).
+
 ### 8.1. Equipment Slots
 
 Bốn slot: Staff, Robe, Seal Ring và Core. Mỗi slot có nhóm chỉ số chính/phụ và vai trò khác nhau. Staff ưu tiên tấn công/phép; Robe ưu tiên sống sót/utility; Seal Ring ưu tiên crit/element/reaction; Core ưu tiên tài nguyên hoặc hiệu ứng build. Đây là phân vai đề xuất, R&D có thể điều chỉnh.

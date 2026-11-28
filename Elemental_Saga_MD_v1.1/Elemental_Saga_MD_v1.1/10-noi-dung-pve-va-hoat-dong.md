@@ -1,3 +1,5 @@
+Phần này mô tả bản đang triển khai. Định hướng cho đợt nâng cấp tiếp theo nằm trong [đặc tả Tháp Hầm Ngục và phần thưởng](30-nang-cap-thap-ham-nguc-va-phan-thuong.md).
+
 ### 9.1. Quái Nhỏ, Quái To (Tinh Anh) và Bảng Tỉ Lệ Rơi Đồ (ĐÃ TRIỂN KHAI)
 
 Mỗi tầng hầm ngục gồm nhiều nhóm quái phân bậc rõ rệt cả về kích thước, hành vi chiến đấu lẫn tỉ lệ rơi trang bị (`ENEMY_DROP_RATES` trong `src/sim/dungeonMap.ts`):
