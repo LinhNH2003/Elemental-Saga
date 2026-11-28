@@ -1,11 +1,13 @@
 import { ELEMENT_LIST, ELEMENTS } from '../../content/elements';
 import {
   ASCENSIONS, ASCENSION_UNLOCK_LEVEL, getFamiliarStats, MAX_FAMILIAR_LEVEL,
-  SPELL_EVOLUTIONS, SPELL_EVOLUTION_UNLOCK_MASTERY, SUPPORT_RUNES,
+  MAX_SPELL_MASTERY, SPELL_EVOLUTIONS, SPELL_EVOLUTION_UNLOCK_MASTERY,
+  SPELL_RANKS, SPELL_TRAINING_UNLOCK_LEVEL, SUPPORT_RUNES,
 } from '../../content/progressionUpgrades';
 import { SaveGame } from '../../core/types';
-import { ProgressionAction, sanitizeFamiliar } from '../../sim/progression';
+import { getSpellTraining, ProgressionAction, sanitizeFamiliar } from '../../sim/progression';
 import { ElementSvgIcon } from '../shared/ElementIcons';
+import { CurrencyIcon } from '../shared/SpellAndResourceArt';
 
 const actionClass = 'min-h-10 px-2 py-1 rounded border text-left border-[#364362] text-[#cfdbef] hover:bg-[#263656] disabled:opacity-45 disabled:cursor-not-allowed';
 const sectionClass = 'rounded-lg border border-[#293554] bg-[#131c30] px-3 py-2';
@@ -104,12 +106,76 @@ export function BuildProgressionControls({ save, activeSlot, onUpdate }: BuildPr
   );
 }
 
-export function SpellEvolutionControls({ save, spellId, onUpdate }: {
+export function SpellUpgradeControls({ save, training, onUpdate }: {
   save: SaveGame;
-  spellId: string;
+  training: NonNullable<ReturnType<typeof getSpellTraining>>;
   onUpdate: (action: ProgressionAction) => void;
 }) {
-  const mastery = save.magic.spellMastery[spellId]?.level ?? 1;
+  const { spell, rank, mastery, canTrain, masteryCost, materials, requirement, canBreakthrough } = training;
+  const rankDef = SPELL_RANKS[rank];
+  const element = ELEMENTS[spell.element];
+  const costs = requirement ? [
+    ['Tinh Hoa', materials.essence, requirement.essence],
+    [element.materialName, materials.crystals, requirement.crystals],
+    [`Lõi Đột Phá ${element.name}`, materials.cores, requirement.cores],
+    ['Mảnh Tinh Tú', materials.shards, requirement.shards],
+  ] as const : [];
+  return (
+    <section aria-label="Nâng cấp chiêu thức" data-testid="spell-upgrade" className="grid gap-2 rounded-md border border-[#44516a] bg-[#151e30] p-2 text-xs text-[#c5cee0]">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span data-testid="spell-rank" className="rounded border px-1.5 py-0.5 font-bold" style={{ color: rankDef.colorHex, borderColor: `${rankDef.colorHex}85` }}>
+          Bậc {rankDef.label}
+        </span>
+        <span className="tabular-nums">Thông Thạo {mastery.level}/{MAX_SPELL_MASTERY}</span>
+      </div>
+      {rankDef.bonus > 0 && <p className="text-[#e4eaf4]">
+        +{Math.round(rankDef.bonus * 100)}% uy lực theo hiệu ứng của chiêu
+        {(spell.fieldConfig || spell.buffConfig) && ` · +${Math.round(rankDef.bonus * 50)}% thời lượng vùng/buff`}
+      </p>}
+      {!canTrain ? (
+        <p>Mở nâng cấp ở cấp nhân vật {SPELL_TRAINING_UNLOCK_LEVEL}. EXP dùng phép vẫn được tích lũy{mastery.exp > 0 ? ` (${mastery.exp})` : ''}.</p>
+      ) : (
+        <>
+          {mastery.level < MAX_SPELL_MASTERY && <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="tabular-nums">EXP {mastery.exp}/{mastery.level * 100}</span>
+            <button type="button" className={`${actionClass} inline-flex items-center gap-1 font-semibold tabular-nums`}
+              disabled={materials.essence < masteryCost}
+              onClick={() => onUpdate({ kind: 'spell_mastery', spellId: spell.id })}>
+              Nâng Thông Thạo · {masteryCost.toLocaleString('vi-VN')}
+              <CurrencyIcon currency="essence" size="xs" />
+            </button>
+          </div>}
+          {requirement && <div className="grid gap-1.5 border-t border-[#364362] pt-1.5">
+            <p className="font-semibold" style={{ color: requirement.colorHex }}>Bậc kế tiếp {requirement.label} · +{Math.round(requirement.bonus * 100)}% uy lực</p>
+            <p className={save.player.level < requirement.playerLevel || mastery.level < requirement.masteryLevel ? 'text-[#fda4af]' : ''}>
+              Cấp nhân vật {requirement.playerLevel} · Thông Thạo {requirement.masteryLevel}
+            </p>
+            <ul className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums" aria-label="Chi phí đột phá">
+              {costs.filter(([, , required]) => required > 0).map(([label, owned, required]) => (
+                <li key={label} className={owned < required ? 'text-[#fda4af]' : undefined}>
+                  {label} {owned.toLocaleString('vi-VN')}/{required.toLocaleString('vi-VN')}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className={`${actionClass} font-bold`} disabled={!canBreakthrough}
+              style={{ color: requirement.colorHex }}
+              onClick={() => onUpdate({ kind: 'spell_breakthrough', spellId: spell.id })}>
+              Đột phá lên {requirement.label}
+            </button>
+          </div>}
+          <SpellEvolutionControls save={save} spellId={spell.id} mastery={mastery.level} onUpdate={onUpdate} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function SpellEvolutionControls({ save, spellId, mastery, onUpdate }: {
+  save: SaveGame;
+  spellId: string;
+  mastery: number;
+  onUpdate: (action: ProgressionAction) => void;
+}) {
   const selected = save.magic.spellEvolutions?.[spellId];
   if (mastery < SPELL_EVOLUTION_UNLOCK_MASTERY) {
     return <p className="text-[10px] text-[#9cb0cf]">Tiến hóa ở Thông Thạo cấp {SPELL_EVOLUTION_UNLOCK_MASTERY}</p>;

@@ -101,7 +101,7 @@ import {
   tickPostureState,
   triggerSlowMo,
 } from './combatMechanics';
-import { applyProgressionToSpell, CombatProgression, getProgressionManaCost, ProgressionCastSpell } from './progression';
+import { applyProgressionToSpell, applySpellRank, CombatProgression, getProgressionManaCost, ProgressionCastSpell } from './progression';
 import { getTriReactionBonusScale, resolveDamage } from './damageResolver';
 import {
   DUNGEON_DIFFICULTY,
@@ -915,6 +915,16 @@ export class CombatSimulation {
     const copy = this.pendingRewards;
     this.pendingRewards = [];
     return copy;
+  }
+
+  public drainSpellUses(): Record<string, number> {
+    const uses = this.usedSpellCounts;
+    this.usedSpellCounts = {};
+    return uses;
+  }
+
+  public updateSpellMastery(mastery: CombatInitConfig['spellMastery']): void {
+    this.spellMastery = mastery;
   }
 
   private initializeDungeonFloor(floor: number, carryResources: boolean) {
@@ -2396,7 +2406,8 @@ export class CombatSimulation {
 
   private prepareProgressionSpell(spell: SpellDef, slot: number): ProgressionCastSpell {
     const rune = this.progression?.slotRunes[slot] ?? null;
-    const modified = applyProgressionToSpell(spell, rune, this.progression?.spellEvolutions[spell.id], {
+    const rankedSpell = applySpellRank(spell, this.progression?.spellRanks?.[spell.id]);
+    const modified = applyProgressionToSpell(rankedSpell, rune, this.progression?.spellEvolutions[spell.id], {
       counter: rune === 'rune_counter' && this.progressionCounterSlots.has(slot),
       momentum: this.progressionMomentumReady,
       iceControl: spell.element === 'ice' && this.hasAspect('ice_stagger_extend'),

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ASPECTS } from '../content/aspects';
-import { getFamiliarStats } from '../content/progressionUpgrades';
+import { getFamiliarStats, SPELL_RANK_ORDER, SPELL_RANKS } from '../content/progressionUpgrades';
 import { SPELL_MAP } from '../content/spells';
 import { SupportRuneId } from '../core/types';
-import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
+import { createInitialSave, exportSaveToJson, migrateSaveGame, parseImportedSave } from '../persistence/saveManager';
 import { computePlayerStats } from '../sim/characterStats';
 import { CombatSimulation, TrainingDummyKind } from '../sim/combatSim';
-import { applyProgressionToSpell, CombatProgression, getCombatProgression, updateProgression } from '../sim/progression';
+import { applyProgressionToSpell, applySpellRank, CombatProgression, getCombatProgression, getSpellMasteryAfterUse, getSpellTraining, updateProgression } from '../sim/progression';
 import { evaluateSpellLearn } from '../sim/talentTree';
 
 function makeCombat(spells: string[], build: Partial<CombatProgression> = {}, seed = 19, trainingDummy?: TrainingDummyKind) {
@@ -37,6 +37,87 @@ function stepFor(sim: CombatSimulation, seconds: number) {
 }
 
 const neutralModifiers = { counter: false, momentum: false, iceControl: false, earthBreak: false };
+
+test('Spell mastery is banked before level 7 and completed casts are drained once', () => {
+  const spellId = 'fire_basic';
+  const save = createInitialSave(1700000000000);
+  const action = { kind: 'spell_mastery', spellId } as const;
+  const sim = makeCombat([spellId]);
+  cast(sim);
+  const spellUses = sim.drainSpellUses();
+  assert.deepEqual(spellUses, { [spellId]: 1 });
+  assert.deepEqual(sim.drainSpellUses(), {});
+
+  save.player.essence = 10_000;
+  save.magic.spellMastery = getSpellMasteryAfterUse(save, 6, { ...spellUses, [spellId]: 25 });
+  assert.deepEqual(save.magic.spellMastery[spellId], { level: 1, exp: 300 });
+  assert.equal(updateProgression(save, action), save);
+
+  save.player.level = 7;
+  assert.deepEqual(getSpellTraining(save, spellId)?.mastery, { level: 3, exp: 0 });
+  const upgraded = updateProgression(save, action);
+  assert.equal(upgraded.player.essence, 9460);
+  assert.deepEqual(upgraded.magic.spellMastery[spellId], { level: 4, exp: 0 });
+  assert.deepEqual(getSpellMasteryAfterUse(upgraded, 7, sim.drainSpellUses())[spellId], { level: 4, exp: 0 });
+  assert.equal(updateProgression(upgraded, { ...action, spellId: 'dark_sup' }), upgraded);
+});
+
+test('Spell breakthroughs advance one rank at a time and atomically spend exact costs', () => {
+  const spellId = 'fire_basic';
+  let save = createInitialSave(1700000000000);
+  assert.equal(getSpellTraining(save, spellId)?.rank, 'common');
+  const action = { kind: 'spell_breakthrough', spellId } as const;
+  for (const rank of SPELL_RANK_ORDER.slice(1)) {
+    const cost = SPELL_RANKS[rank];
+    save.player.level = cost.playerLevel - 1;
+    save.player.essence = cost.essence;
+    save.player.astralShards = cost.shards;
+    save.inventory.materials.fire = cost.crystals;
+    save.inventory.breakthroughCores!.fire = cost.cores;
+    save.magic.spellMastery[spellId] = { level: cost.masteryLevel, exp: 0 };
+    assert.equal(updateProgression(save, action), save);
+    save.player.level += 1;
+    save.magic.spellMastery[spellId].level -= 1;
+    assert.equal(updateProgression(save, action), save);
+    save.magic.spellMastery[spellId].level += 1;
+    save.inventory.materials.fire -= 1;
+    assert.equal(updateProgression(save, action), save);
+    save.inventory.materials.fire += 1;
+
+    const ranked = updateProgression(save, action);
+    assert.equal(getSpellTraining(ranked, spellId)?.rank, rank);
+    assert.equal(ranked.player.essence, 0);
+    assert.equal(ranked.player.astralShards, 0);
+    assert.equal(ranked.inventory.materials.fire, 0);
+    assert.equal(ranked.inventory.breakthroughCores?.fire, 0);
+    assert.equal(getSpellTraining(ranked, 'water_basic')?.rank, 'common');
+    save = ranked;
+  }
+  assert.equal(getSpellTraining(save, spellId)?.nextRank, undefined);
+  assert.equal(updateProgression(save, action), save);
+  const restored = parseImportedSave(exportSaveToJson(save));
+  assert.equal(restored.save?.magic.spellRanks?.[spellId], 'mythic');
+  assert.deepEqual(restored.save?.magic.spellMastery[spellId], { level: 18, exp: 0 });
+  assert.equal(parseImportedSave(JSON.stringify({ ...save, magic: { ...save.magic, spellRanks: { [spellId]: 'bad_rank' } } })).save, null);
+});
+
+test('Rank affects live cast damage and scales support without changing casting costs', () => {
+  const spellId = 'fire_basic';
+  const plain = makeCombat([spellId], {}, 19, 'normal');
+  const ranked = makeCombat([spellId], { spellRanks: { [spellId]: 'mythic' } }, 19, 'normal');
+  cast(plain);
+  cast(ranked);
+  assert.ok(ranked.totalDamageDealt > plain.totalDamageDealt);
+  assert.equal(ranked.playerMana, plain.playerMana);
+  assert.equal(ranked.spellCooldowns[spellId], plain.spellCooldowns[spellId]);
+
+  const spring = SPELL_MAP.water_env_spring;
+  assert.equal(applySpellRank(spring), spring);
+  const enhanced = applySpellRank(spring, 'mythic');
+  assert.equal(enhanced.fieldConfig?.healPerSec, spring.fieldConfig!.healPerSec! * 1.2);
+  assert.equal(enhanced.fieldConfig?.duration, spring.fieldConfig!.duration * 1.1);
+  assert.equal(enhanced.manaCost, spring.manaCost);
+});
 
 test('Save v4 migrates progression defaults and validates each slot, branch and familiar', () => {
   const oldSave = createInitialSave(1700000000000, 'water');

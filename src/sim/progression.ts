@@ -5,8 +5,12 @@ import {
   ASCENSION_UNLOCK_LEVEL,
   getFamiliarStats,
   MAX_FAMILIAR_LEVEL,
+  MAX_SPELL_MASTERY,
   SPELL_MILESTONE_CHOICES,
   SPELL_EVOLUTION_UNLOCK_MASTERY,
+  SPELL_RANK_ORDER,
+  SPELL_RANKS,
+  SPELL_TRAINING_UNLOCK_LEVEL,
   SUPPORT_RUNE_MAP,
 } from '../content/progressionUpgrades';
 import { SPELL_MAP } from '../content/spells';
@@ -18,14 +22,18 @@ import {
   SaveGame,
   SpellDef,
   SpellEvolutionBranch,
+  SpellRank,
   SupportRuneId,
 } from '../core/types';
 import { equipLearnedSpell, isSpellSlotUnlocked, MAX_SPELL_SLOTS } from './characterStats';
+import { getPlayerBreakthroughCores } from './talentTree';
 
 export type ProgressionAction =
   | { kind: 'ascension'; id: AscensionId | null }
   | { kind: 'rune'; slot: number; id: SupportRuneId | null }
   | { kind: 'milestone_spell'; level: 6 | 10; spellId: string }
+  | { kind: 'spell_mastery'; spellId: string }
+  | { kind: 'spell_breakthrough'; spellId: string }
   | { kind: 'evolution'; spellId: string; branch: SpellEvolutionBranch | null }
   | { kind: 'familiar_element'; element: ElementId }
   | { kind: 'familiar_enabled'; enabled: boolean }
@@ -36,6 +44,7 @@ export interface CombatProgression {
   behaviors: AspectBehaviorId[];
   slotRunes: (SupportRuneId | null)[];
   spellEvolutions: Record<string, SpellEvolutionBranch>;
+  spellRanks: NonNullable<SaveGame['magic']['spellRanks']>;
   familiar: FamiliarState;
 }
 
@@ -55,6 +64,68 @@ export function sanitizeSpellEvolutions(magic: SaveGame['magic']): CombatProgres
     (branch === 'a' || branch === 'b') && magic.learnedSpells.includes(id) &&
     (magic.spellMastery[id]?.level ?? 0) >= SPELL_EVOLUTION_UNLOCK_MASTERY,
   ));
+}
+
+export function sanitizeSpellRanks(magic: SaveGame['magic']): CombatProgression['spellRanks'] {
+  return Object.fromEntries(Object.entries(magic.spellRanks ?? {}).filter(([id, rank]) =>
+    magic.learnedSpells.includes(id) && rank && Object.hasOwn(SPELL_RANKS, rank),
+  ));
+}
+
+type SpellMastery = SaveGame['magic']['spellMastery'][string];
+
+function canTrainSpell(playerLevel: number, mastery: SpellMastery): boolean {
+  return playerLevel >= SPELL_TRAINING_UNLOCK_LEVEL || mastery.level > 1;
+}
+
+function advanceSpellMastery(mastery: SpellMastery, playerLevel: number, uses: number): SpellMastery {
+  if (mastery.level >= MAX_SPELL_MASTERY) return mastery;
+  let { level, exp } = mastery;
+  exp += uses * 12;
+  if (canTrainSpell(playerLevel, mastery)) {
+    while (level < MAX_SPELL_MASTERY && exp >= level * 100) {
+      exp -= level * 100;
+      level += 1;
+    }
+  }
+  return level === mastery.level && exp === mastery.exp ? mastery : { level, exp };
+}
+
+export function getSpellMasteryAfterUse(save: SaveGame, playerLevel = save.player.level, counts: Readonly<Record<string, number>> = {}) {
+  const current = save.magic.spellMastery;
+  let next = current;
+  for (const spellId of save.magic.learnedSpells) {
+    const mastery = current[spellId] ?? { level: 1, exp: 0 };
+    const updated = advanceSpellMastery(mastery, playerLevel, counts[spellId] ?? 0);
+    if (updated === mastery) continue;
+    if (next === current) next = { ...current };
+    next[spellId] = updated;
+  }
+  return next;
+}
+
+export function getSpellTraining(save: SaveGame, spellId: string) {
+  const spell = SPELL_MAP[spellId];
+  if (!spell || !save.magic.learnedSpells.includes(spellId)) return null;
+
+  const rank = save.magic.spellRanks?.[spellId] ?? 'common';
+  const nextRank = SPELL_RANK_ORDER[SPELL_RANK_ORDER.indexOf(rank) + 1];
+  const mastery = advanceSpellMastery(save.magic.spellMastery[spellId] ?? { level: 1, exp: 0 }, save.player.level, 0);
+  const canTrain = canTrainSpell(save.player.level, mastery);
+  const masteryCost = mastery.level * 180;
+  const materials = {
+    essence: save.player.essence,
+    crystals: save.inventory.materials[spell.element] ?? 0,
+    cores: getPlayerBreakthroughCores(save)[spell.element],
+    shards: save.player.astralShards,
+  };
+  const requirement = nextRank ? SPELL_RANKS[nextRank] : null;
+  const canBreakthrough = Boolean(requirement && save.player.level >= requirement.playerLevel &&
+    mastery.level >= requirement.masteryLevel && materials.essence >= requirement.essence &&
+    materials.crystals >= requirement.crystals && materials.cores >= requirement.cores &&
+    materials.shards >= requirement.shards);
+
+  return { spell, rank, nextRank, mastery, canTrain, masteryCost, materials, requirement, canBreakthrough };
 }
 
 export function sanitizeMilestoneSpells(magic: SaveGame['magic']): NonNullable<SaveGame['magic']['milestoneSpells']> {
@@ -91,6 +162,7 @@ export function getCombatProgression(save: SaveGame): CombatProgression {
     behaviors,
     slotRunes: sanitizeSlotRunes(save.magic.slotRunes),
     spellEvolutions: sanitizeSpellEvolutions(save.magic),
+    spellRanks: sanitizeSpellRanks(save.magic),
     familiar: sanitizeFamiliar(save.player.familiar, save.player.starterElement),
   };
 }
@@ -125,14 +197,43 @@ export function updateProgression(save: SaveGame, action: ProgressionAction): Sa
       };
       return equipLearnedSpell({ ...save, magic }, milestone.slot, spell.id);
     }
+    case 'spell_mastery': {
+      const training = getSpellTraining(save, action.spellId);
+      if (!training?.canTrain || training.mastery.level >= MAX_SPELL_MASTERY || save.player.essence < training.masteryCost) return save;
+      return {
+        ...save,
+        player: { ...save.player, essence: save.player.essence - training.masteryCost },
+        magic: { ...save.magic, spellMastery: { ...save.magic.spellMastery,
+          [action.spellId]: { ...training.mastery, level: training.mastery.level + 1 } } },
+      };
+    }
+    case 'spell_breakthrough': {
+      const training = getSpellTraining(save, action.spellId);
+      if (!training?.canBreakthrough || !training.requirement || !training.nextRank) return save;
+      const { spell, requirement, materials, nextRank, mastery } = training;
+      return {
+        ...save,
+        player: { ...save.player, essence: materials.essence - requirement.essence, astralShards: materials.shards - requirement.shards },
+        magic: { ...save.magic,
+          spellMastery: { ...save.magic.spellMastery, [spell.id]: mastery },
+          spellRanks: { ...save.magic.spellRanks, [spell.id]: nextRank },
+        },
+        inventory: { ...save.inventory,
+          materials: { ...save.inventory.materials, [spell.element]: materials.crystals - requirement.crystals },
+          breakthroughCores: { ...getPlayerBreakthroughCores(save), [spell.element]: materials.cores - requirement.cores },
+        },
+      };
+    }
     case 'evolution': {
       const { spellId, branch } = action;
-      if (!save.magic.learnedSpells.includes(spellId) ||
-        (save.magic.spellMastery[spellId]?.level ?? 0) < SPELL_EVOLUTION_UNLOCK_MASTERY) return save;
+      const training = getSpellTraining(save, spellId);
+      if (!training?.canTrain || training.mastery.level < SPELL_EVOLUTION_UNLOCK_MASTERY) return save;
       const spellEvolutions = { ...save.magic.spellEvolutions };
       if (branch) spellEvolutions[spellId] = branch;
       else delete spellEvolutions[spellId];
-      return { ...save, magic: { ...save.magic, spellEvolutions } };
+      return { ...save, magic: { ...save.magic, spellEvolutions,
+        spellMastery: { ...save.magic.spellMastery, [spellId]: training.mastery },
+      } };
     }
     case 'familiar_element':
     case 'familiar_enabled': {
@@ -166,6 +267,31 @@ export interface ProgressionCastSpell extends SpellDef {
     counter: boolean;
     momentum: boolean;
     slot?: number;
+  };
+}
+
+export function applySpellRank(spell: SpellDef, rank: SpellRank = 'common'): SpellDef {
+  const { bonus } = SPELL_RANKS[rank];
+  if (bonus === 0) return spell;
+
+  const power = 1 + bonus;
+  const duration = 1 + bonus / 2;
+  const field = spell.fieldConfig;
+  const buff = spell.buffConfig;
+  return {
+    ...spell,
+    baseDamage: spell.baseDamage * power,
+    breakPower: spell.breakPower * power,
+    healAmount: spell.healAmount === undefined ? undefined : spell.healAmount * power,
+    shieldAmount: spell.shieldAmount === undefined ? undefined : spell.shieldAmount * power,
+    fieldConfig: field ? { ...field, duration: field.duration * duration,
+      dpsRatio: field.dpsRatio === undefined ? undefined : field.dpsRatio * power,
+      healPerSec: field.healPerSec === undefined ? undefined : field.healPerSec * power,
+      shieldPerSec: field.shieldPerSec === undefined ? undefined : field.shieldPerSec * power,
+    } : undefined,
+    buffConfig: buff ? { ...buff, duration: buff.duration * duration,
+      healPerSec: buff.healPerSec === undefined ? undefined : buff.healPerSec * power,
+    } : undefined,
   };
 }
 

@@ -49,6 +49,7 @@ export type BossArchetype = 'golem' | 'serpent' | 'prism' | 'archon' | 'monolith
 export type EquipmentSlot = 'staff' | 'robe' | 'ring' | 'core';
 
 export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
+export type SpellRank = ItemRarity | 'uncommon';
 
 export type EquipmentSetId = 'elemental' | 'reaction' | 'critical' | 'mana' | 'hybrid';
 
@@ -1142,6 +1143,7 @@ export interface SaveGame {
     spellEvolutions?: Record<string, SpellEvolutionBranch>;
     milestoneSpells?: Partial<Record<6 | 10, string>>;
     spellMastery: Record<string, { level: number; exp: number }>;
+    spellRanks?: Partial<Record<string, SpellRank>>;
     equippedAspects: Partial<Record<ElementId, string>>;
     discoveredReactions: string[];
     savedExperiments: SavedLabExperiment[];

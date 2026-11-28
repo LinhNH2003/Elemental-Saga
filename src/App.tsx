@@ -133,7 +133,7 @@ import {
   upgradeTalentNode,
 } from './sim/talentTree';
 import { TitleScreen } from './ui/TitleScreen';
-import { getCombatProgression, ProgressionAction, updateProgression } from './sim/progression';
+import { getCombatProgression, getSpellMasteryAfterUse, ProgressionAction, updateProgression } from './sim/progression';
 import { CombatHud, LootFeedEntry } from './ui/combat/CombatHud';
 import { SanctumDock } from './ui/hub/SanctumDock';
 import {
@@ -449,7 +449,8 @@ export function App() {
    */
   const applyDungeonRewardsLive = useCallback(
     (events: DungeonRewardEvent[], sim: CombatSimulation) => {
-      if (events.length === 0) return;
+      const spellUses = sim.mode === 'tower' ? sim.drainSpellUses() : {};
+      if (events.length === 0 && Object.keys(spellUses).length === 0) return;
 
       let totalExp = 0;
       let totalEssence = 0;
@@ -670,6 +671,7 @@ export function App() {
           magic: {
             ...prev.magic,
             equippedSpells: nextEquippedSpells,
+            spellMastery: getSpellMasteryAfterUse(prev, lv.level, spellUses),
             discoveredReactions: Array.from(
               new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
             ),
@@ -690,6 +692,7 @@ export function App() {
         return nextSave;
       });
 
+      sim.updateSpellMastery(saveRef.current.magic.spellMastery);
       if (leveledUp) {
         const finalSave = updatedSave ?? {
           ...prevSnap,
@@ -806,7 +809,7 @@ export function App() {
       if (sim.isDungeonMode()) {
         sim.collectAllRemainingLoot();
         const leftover = sim.drainRewardEvents();
-        if (leftover.length > 0) applyDungeonRewardsRef.current(leftover, sim);
+        applyDungeonRewardsRef.current(leftover, sim);
         soundEngine.playDefeat();
         const snap = sim.getSnapshot();
         let riftSummary: BattleResultSummary['riftSummary'];
@@ -999,6 +1002,7 @@ export function App() {
           if (unlocked !== curSave.progression.unlockedAreas) unlockedAreaName = AREA_MAP[unlocked.at(-1)!]?.name;
         }
 
+        const spellUses = sim.drainSpellUses();
         commitSave((prev) => {
           const lv = applyExpAndLevelUp(prev.player.level, prev.player.exp, rewardExp);
           const nextUnlocked = victory
@@ -1009,17 +1013,7 @@ export function App() {
             new Set([...prev.magic.discoveredReactions, ...sim.discoveredReactionIds]),
           );
 
-          const nextMastery = { ...prev.magic.spellMastery };
-          for (const [spellId, count] of Object.entries(sim.usedSpellCounts)) {
-            const cur = nextMastery[spellId] ?? { level: 1, exp: 0 };
-            let mLv = cur.level;
-            let mExp = cur.exp + count * 12;
-            while (mExp >= mLv * 100 && mLv < 20) {
-              mExp -= mLv * 100;
-              mLv += 1;
-            }
-            nextMastery[spellId] = { level: mLv, exp: mExp };
-          }
+          const nextMastery = getSpellMasteryAfterUse(prev, lv.level, spellUses);
 
           const nextMaterials = { ...prev.inventory.materials };
           if (rewardMaterial) {
@@ -1391,7 +1385,7 @@ export function App() {
         seed: (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0,
         playerStats: computedStats,
         equippedSpellIds: curSave.magic.equippedSpells,
-        spellMastery: curSave.magic.spellMastery,
+        spellMastery: getSpellMasteryAfterUse(curSave),
         progression: getCombatProgression(curSave),
         autoEnabled: curSave.settings.autoBattleEnabled,
         strategy: curSave.settings.autoStrategy,
@@ -1436,7 +1430,7 @@ export function App() {
       // Scoop remaining drops & persist reactions / Rift records / Rested Insight before returning
       sim.collectAllRemainingLoot();
       const leftover = sim.drainRewardEvents();
-      if (leftover.length > 0) applyDungeonRewardsRef.current(leftover, sim);
+      applyDungeonRewardsRef.current(leftover, sim);
       const snap = sim.getSnapshot();
       commitSave((prev) => {
         let nextRifts = prev.progression.riftRecords ?? {};
@@ -2011,36 +2005,6 @@ export function App() {
     [commitSave, showToast],
   );
 
-  const handleUpgradeMastery = useCallback(
-    (spellId: string) => {
-      const cur = saveRef.current.magic.spellMastery[spellId] ?? { level: 1, exp: 0 };
-      if (cur.level >= 20) return;
-      const missing = describeMissing(saveRef.current.player, { essence: cur.level * 180 });
-      if (missing) {
-        showToast(`${missing} để nâng Thông Thạo.`);
-        return;
-      }
-      commitSave((prev) => {
-        const cur = prev.magic.spellMastery[spellId] ?? { level: 1, exp: 0 };
-        const cost = cur.level * 180;
-        if (prev.player.essence < cost || cur.level >= 20) return prev;
-        soundEngine.playForge();
-        return {
-          ...prev,
-          player: { ...prev.player, essence: prev.player.essence - cost },
-          magic: {
-            ...prev.magic,
-            spellMastery: {
-              ...prev.magic.spellMastery,
-              [spellId]: { level: cur.level + 1, exp: cur.exp },
-            },
-          },
-        };
-      });
-    },
-    [commitSave, showToast],
-  );
-
   const handleUpgradeTalent = useCallback(
     (nodeId: string) => {
       const preview = upgradeTalentNode(saveRef.current, nodeId);
@@ -2135,7 +2099,11 @@ export function App() {
 
   const handleUpdateProgression = useCallback((action: ProgressionAction) => {
     if (sceneModeRef.current !== 'sanctum') return;
+    const previous = saveRef.current;
     commitSave((prev) => updateProgression(prev, action));
+    if (saveRef.current !== previous && (action.kind === 'spell_mastery' || action.kind === 'spell_breakthrough')) {
+      soundEngine.playForge();
+    }
   }, [commitSave]);
 
   useEffect(() => {
@@ -3293,7 +3261,6 @@ export function App() {
               save={save}
               onEquipSpell={handleEquipSpell}
               onLearnSpell={handleLearnSpell}
-              onUpgradeMastery={handleUpgradeMastery}
               onUpgradeTalent={handleUpgradeTalent}
               onResetTalents={handleResetTalents}
               onSwitchBuild={handleSwitchBuild}

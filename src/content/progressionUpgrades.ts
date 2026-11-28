@@ -1,11 +1,38 @@
 import {
   AscensionDef,
   AscensionId,
+  SpellRank,
   SupportRuneDef,
   SupportRuneId,
 } from '../core/types';
+import { RARITY_META } from './equipment';
 
 export const ASCENSION_UNLOCK_LEVEL = 15;
+export const SPELL_TRAINING_UNLOCK_LEVEL = 7;
+export const MAX_SPELL_MASTERY = 20;
+
+interface SpellRankDef {
+  label: string;
+  colorHex: string;
+  playerLevel: number;
+  masteryLevel: number;
+  bonus: number;
+  essence: number;
+  crystals: number;
+  cores: number;
+  shards: number;
+}
+
+export const SPELL_RANKS: Record<SpellRank, SpellRankDef> = {
+  common: { ...RARITY_META.common, label: 'Trắng', playerLevel: 1, masteryLevel: 1, bonus: 0, essence: 0, crystals: 0, cores: 0, shards: 0 },
+  uncommon: { label: 'Lục', colorHex: '#4ade80', playerLevel: 7, masteryLevel: 3, bonus: 0.04, essence: 240, crystals: 4, cores: 0, shards: 0 },
+  rare: { ...RARITY_META.rare, playerLevel: 9, masteryLevel: 6, bonus: 0.08, essence: 600, crystals: 7, cores: 1, shards: 0 },
+  epic: { ...RARITY_META.epic, playerLevel: 11, masteryLevel: 10, bonus: 0.12, essence: 1200, crystals: 12, cores: 1, shards: 1 },
+  legendary: { ...RARITY_META.legendary, playerLevel: 13, masteryLevel: 14, bonus: 0.16, essence: 2400, crystals: 18, cores: 2, shards: 2 },
+  mythic: { ...RARITY_META.mythic, playerLevel: 15, masteryLevel: 18, bonus: 0.20, essence: 4800, crystals: 24, cores: 3, shards: 3 },
+};
+
+export const SPELL_RANK_ORDER = Object.keys(SPELL_RANKS) as SpellRank[];
 
 export const SPELL_MILESTONE_CHOICES = [
   {

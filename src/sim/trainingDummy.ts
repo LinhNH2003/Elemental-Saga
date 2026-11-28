@@ -1,7 +1,7 @@
 import { SaveGame } from '../core/types';
 import { computePlayerStats } from './characterStats';
 import { CombatSimulation, TrainingDummyKind } from './combatSim';
-import { getCombatProgression } from './progression';
+import { getCombatProgression, getSpellMasteryAfterUse } from './progression';
 
 export type TrainingDuration = 15 | 30;
 
@@ -15,7 +15,7 @@ export function runTrainingDummy(save: SaveGame, kind: TrainingDummyKind, durati
     playerStats: computePlayerStats(save),
     progression: getCombatProgression(save),
     equippedSpellIds: save.magic.equippedSpells,
-    spellMastery: save.magic.spellMastery,
+    spellMastery: getSpellMasteryAfterUse(save),
     autoEnabled: true,
     strategy: save.settings.autoStrategy,
     reducedEffects: true,

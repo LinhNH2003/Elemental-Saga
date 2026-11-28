@@ -20,7 +20,7 @@ import { TALENT_NODE_MAP } from '../content/talents';
 import { ElementId, SaveGame } from '../core/types';
 import { ensureUnlockedSlotsEquipped, getStarterPath } from '../sim/characterStats';
 import { MAX_ENHANCE_LEVEL } from '../sim/crafting';
-import { sanitizeAscension, sanitizeFamiliar, sanitizeMilestoneSpells, sanitizeSlotRunes, sanitizeSpellEvolutions } from '../sim/progression';
+import { sanitizeAscension, sanitizeFamiliar, sanitizeMilestoneSpells, sanitizeSlotRunes, sanitizeSpellEvolutions, sanitizeSpellRanks } from '../sim/progression';
 import { createDefaultBreakthroughCores, createDefaultSpellTomes } from '../sim/talentTree';
 import {
   commitSaveStorage, matchesStoredSave, readSaveStorage, SAVE_CONFLICT, SAVE_UNAVAILABLE, withSaveAccess,
@@ -330,6 +330,7 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       equippedAspects: raw.magic?.equippedAspects ?? base.magic.equippedAspects,
       slotRunes: sanitizeSlotRunes(raw.magic?.slotRunes),
       spellEvolutions: sanitizeSpellEvolutions({ ...base.magic, ...raw.magic, learnedSpells }),
+      spellRanks: sanitizeSpellRanks({ ...base.magic, ...raw.magic, learnedSpells }),
       milestoneSpells: sanitizeMilestoneSpells({ ...base.magic, ...raw.magic, learnedSpells }),
       savedExperiments: raw.magic?.savedExperiments ?? [],
     },

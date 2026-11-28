@@ -2,6 +2,7 @@ import { ASPECT_MAP } from '../content/aspects';
 import { ELEMENT_IDS } from '../content/elements';
 import { EQUIPMENT_SETS, RARITY_META } from '../content/equipment';
 import { RUNES, UNIQUE_POWERS } from '../content/itemization';
+import { SPELL_RANK_ORDER } from '../content/progressionUpgrades';
 import { SPELL_MAP } from '../content/spells';
 
 type Data = Record<string, unknown>;
@@ -86,6 +87,7 @@ export function checkSaveContents(raw: Data, hydrated: boolean, requireCore = hy
     milestoneSpells: optional(fields({ 6: optional(spell), 10: optional(spell) })),
     equippedAspects: required(equippedAspects),
     spellMastery: required(dictionary(fields({ level: integer, exp: nonnegative }))),
+    spellRanks: optional(dictionary(oneOf(SPELL_RANK_ORDER))),
     discoveredReactions: required(array(text)),
     savedExperiments: required(array(fields({
       id: text, elements: array(element), reactionId: nullable(text),

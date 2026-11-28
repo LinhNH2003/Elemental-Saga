@@ -24,8 +24,8 @@ import { ElementSvgIcon, ReactionEmblem } from '../shared/ElementIcons';
 import { CurrencyIcon, SpellIconFrame } from '../shared/SpellAndResourceArt';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 import { TalentTreeView } from './TalentTreeView';
-import { getAvailableSpellMilestones, type ProgressionAction } from '../../sim/progression';
-import { BuildProgressionControls, SpellEvolutionControls } from './BuildProgressionControls';
+import { applySpellRank, getAvailableSpellMilestones, getSpellTraining, type ProgressionAction } from '../../sim/progression';
+import { BuildProgressionControls, SpellUpgradeControls } from './BuildProgressionControls';
 import { ChoiceGrid, ChoicePopover } from '../shared/CustomSelectors';
 import { KeywordTooltip } from '../shared/KeywordTooltip';
 import { TrainingDummyPanel } from '../pve/TrainingDummyPanel';
@@ -34,7 +34,6 @@ interface MagicPanelProps {
   save: SaveGame;
   onEquipSpell: (slotIndex: number, spellId: string) => void;
   onLearnSpell: (spellId: string) => void;
-  onUpgradeMastery: (spellId: string) => void;
   onUpgradeTalent: (nodeId: string) => void;
   onResetTalents: () => void;
   onSwitchBuild: (buildIdx: number) => void;
@@ -65,7 +64,6 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
   save,
   onEquipSpell,
   onLearnSpell,
-  onUpgradeMastery,
   onUpgradeTalent,
   onResetTalents,
   onSwitchBuild,
@@ -222,10 +220,10 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                 const learnEval = evaluateSpellLearn(save, spell.id);
                 if (!learnEval) return null;
                 const learned = learnEval.alreadyLearned;
-                const mastery = save.magic.spellMastery[spell.id]?.level ?? 1;
+                const training = getSpellTraining(save, spell.id);
+                const rankedSpell = applySpellRank(spell, training?.rank);
                 const isInActiveSlot = save.magic.equippedSpells[safeActiveSlot] === spell.id;
                 const levelLocked = !learned && learnEval.missingLevel;
-                const masteryCost = mastery * 180;
                 const tierLabel =
                   spell.tier === 'supreme'
                     ? 'Thượng Cấp'
@@ -306,8 +304,8 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                       )}
                       <p className="mt-1.5 text-xs leading-snug text-[#c5cee0]">{spell.description}</p>
                       <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 border-y border-[#29364b] py-1 text-xs tabular-nums">
-                        {spell.baseDamage > 0 && (
-                          <><dt className="text-[#c5cee0]">Sát thương</dt><dd className="text-right font-semibold text-[#f1f3f8]">{spell.baseDamage}</dd></>
+                        {rankedSpell.baseDamage > 0 && (
+                          <><dt className="text-[#c5cee0]">Sát thương cơ bản</dt><dd className="text-right font-semibold text-[#f1f3f8]">{formatSpellSeconds.format(rankedSpell.baseDamage)}</dd></>
                         )}
                         <dt className="text-[#c5cee0]" title="Mana cơ bản">Mana</dt>
                         <dd className="text-right font-semibold text-[#f1f3f8]">{spell.manaCost}</dd>
@@ -316,14 +314,14 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                       </dl>
                       {(spell.fieldConfig || spell.buffConfig || spell.ccConfig || !learned) && (
                         <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] tabular-nums text-[#cbd8ed]">
-                          {spell.fieldConfig && (
+                          {rankedSpell.fieldConfig && (
                             <span className="text-[#2dd4bf] font-bold">
-                              Vùng {spell.fieldConfig.duration}s (R={spell.fieldConfig.radius}m)
+                              Vùng {formatSpellSeconds.format(rankedSpell.fieldConfig.duration)}s (R={rankedSpell.fieldConfig.radius}m)
                             </span>
                           )}
-                          {spell.buffConfig && (
+                          {rankedSpell.buffConfig && (
                             <span className="text-[#4ade80] font-bold">
-                              Buff {spell.buffConfig.duration}s
+                              Buff {formatSpellSeconds.format(rankedSpell.buffConfig.duration)}s
                             </span>
                           )}
                           {spell.ccConfig && (
@@ -404,22 +402,8 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                         )}
                       </button>
                     )}
-                    {learned && (
-                      <div className="flex flex-wrap items-center gap-1 border-t border-[#29364b] pt-1">
-                        <span className="text-[11px] font-semibold text-[#a0dcb5]">Thông thạo cấp {mastery}</span>
-                        <button
-                          type="button"
-                          disabled={save.player.essence < masteryCost}
-                          onClick={() => onUpgradeMastery(spell.id)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-[#44516a] bg-[#182337] px-2 text-xs font-semibold tabular-nums text-[#e6d6ad] enabled:cursor-pointer enabled:hover:bg-[#24314a] disabled:opacity-50"
-                        >
-                          <span>+Lv · {masteryCost}</span>
-                          <CurrencyIcon currency="essence" size="xs" />
-                        </button>
-                      </div>
-                    )}
-                    {learned && onUpdateProgression && (
-                      <SpellEvolutionControls save={save} spellId={spell.id} onUpdate={onUpdateProgression} />
+                    {training && onUpdateProgression && (
+                      <SpellUpgradeControls save={save} training={training} onUpdate={onUpdateProgression} />
                     )}
                   </div>
                 );
