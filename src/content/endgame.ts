@@ -301,10 +301,10 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     archetype: 'golem',
     recommendedLevel: 50,
     unlockFloor: 15,
-    maxHp: 24500,
-    attack: 165,
-    def: 76,
-    enrageTime: 180,
+    maxHp: 165000,
+    attack: 455,
+    def: 175,
+    enrageTime: 95,
     guaranteedUniquePowerId: 'phoenix_ember',
     guaranteedSlot: 'robe',
     rewardAstralShards: 14,
@@ -355,10 +355,10 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     archetype: 'archon',
     recommendedLevel: 55,
     unlockFloor: 18,
-    maxHp: 29800,
-    attack: 192,
-    def: 84,
-    enrageTime: 185,
+    maxHp: 225000,
+    attack: 550,
+    def: 195,
+    enrageTime: 90,
     guaranteedUniquePowerId: 'thunder_stride',
     guaranteedSlot: 'ring',
     rewardAstralShards: 18,
@@ -409,10 +409,10 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     archetype: 'monolith',
     recommendedLevel: 60,
     unlockFloor: 20,
-    maxHp: 36500,
-    attack: 220,
-    def: 95,
-    enrageTime: 200,
+    maxHp: 310000,
+    attack: 670,
+    def: 215,
+    enrageTime: 85,
     guaranteedUniquePowerId: 'tri_catalyst',
     guaranteedSlot: 'core',
     rewardAstralShards: 24,
@@ -546,7 +546,7 @@ export function mergeRiftRecord(
 // 5. ACTIVE x IDLE BIDIRECTIONAL SYNERGY (Doc 03 §2.4)
 // ============================================================================
 
-export const MAX_CLEAR_SPEED_IDLE_BONUS = 0.45; // +45% cap
+export const MAX_CLEAR_SPEED_IDLE_BONUS = 0.25;
 export const MAX_RESTED_INSIGHT_SECONDS = 30 * 60; // 30 minutes cap
 export const RESTED_INSIGHT_EXP_BONUS = 0.25; // +25% EXP
 export const RESTED_INSIGHT_RUNE_BONUS = 0.15; // +15% Rune drop rate
@@ -567,14 +567,20 @@ export const DEFAULT_RESTED_INSIGHT: RestedInsightState = {
 
 /**
  * Converts recorded Active Clear DPS into an Idle output bonus, smoothly scaling
- * up to MAX_CLEAR_SPEED_IDLE_BONUS (+45%).
+ * up to MAX_CLEAR_SPEED_IDLE_BONUS.
  */
 export function computeClearSpeedIdleBonus(bestClearDps: number): number {
   if (!Number.isFinite(bestClearDps) || bestClearDps <= 0) return 0;
-  // Reaches ~15% at 150 DPS, ~30% at 500 DPS, caps at 45% at >= 1100 DPS
-  const normalized = Math.log10(1 + bestClearDps / 55) / Math.log10(1 + 1100 / 55);
+  const normalized = Math.log10(1 + bestClearDps / 55) / Math.log10(1 + 2400 / 55);
   const ratio = Math.min(MAX_CLEAR_SPEED_IDLE_BONUS, Math.max(0, normalized * MAX_CLEAR_SPEED_IDLE_BONUS));
   return Number(ratio.toFixed(3));
+}
+
+export function getClearSpeedIdleBonus(snapshot?: ClearSpeedSnapshot): number {
+  const saved = snapshot?.idleBonusRatio;
+  return typeof saved === 'number' && Number.isFinite(saved) && saved > 0
+    ? Math.min(MAX_CLEAR_SPEED_IDLE_BONUS, saved)
+    : computeClearSpeedIdleBonus(snapshot?.bestClearDps ?? 0);
 }
 
 export function updateClearSpeedSnapshot(

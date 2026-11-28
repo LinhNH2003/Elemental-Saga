@@ -16,6 +16,7 @@ import {
   BossDef,
   BiomeInteractiveObject,
   DungeonContract,
+  DungeonDifficulty,
   DungeonFloorLayout,
   DungeonProp,
   DungeonRoomEvent,
@@ -36,6 +37,14 @@ import {
   TowerMutatorId,
 } from '../core/types';
 import { generateEquipmentItem, rollRarityWithPity } from './crafting';
+
+export const DUNGEON_DIFFICULTY: Record<DungeonDifficulty, {
+  hp: number; attack: number; attackInterval: number; exp: number;
+}> = {
+  normal: { hp: 1.1, attack: 1.05, attackInterval: 1, exp: 1 },
+  hard: { hp: 1.45, attack: 1.3, attackInterval: 0.9, exp: 1.1 },
+  nightmare: { hp: 2.1, attack: 1.65, attackInterval: 0.8, exp: 1.18 },
+};
 
 export interface EnemyDropRateProfile {
   tier: EnemyTier;
@@ -276,6 +285,7 @@ export function generateDungeonFloor(
   const mutatorProfile = computeTowerMutatorProfile(options?.mutators);
   const { area, boss } = getTowerFloorTheme(safeFloor, forcedAreaId);
   const openingTowerFloor = safeFloor === 1 && options?.openingTowerFloor === true;
+  const regionIndex = forcedAreaId ? area.index - 1 : 0;
   const variant = Math.abs(baseSeed % 3);
   const wingZ = [-2, 2, 6][variant];
   const mistSide = baseSeed % 2 === 0 ? -1 : 1;
@@ -398,9 +408,9 @@ export function generateDungeonFloor(
     events,
   };
 
-  // Smooth exponential-linear RPG scaling per Tower Floor (zero reset!)
-  const floorScale = 1 + (safeFloor - 1) * 0.28 + Math.pow(Math.max(0, safeFloor - 1), 1.35) * 0.06;
-  const atkScale = 1 + (safeFloor - 1) * 0.16;
+  const depth = safeFloor - 1;
+  const floorScale = (1 + depth * 0.28 + depth ** 1.35 * 0.06) * (1 + regionIndex * 0.15);
+  const atkScale = (1 + depth * 0.16) * (1 + regionIndex * 0.12);
   const primaryEl = getAreaPrimaryElement(area, boss, rng);
   const altEl = ELEMENT_IDS[(ELEMENT_IDS.indexOf(primaryEl) + 2) % ELEMENT_IDS.length];
 
@@ -423,7 +433,7 @@ export function generateDungeonFloor(
       radius: 0.9,
       hp: Math.round((isRanged ? 190 : 240) * floorScale),
       attack: Math.round((isRanged ? 15 : 18) * atkScale),
-      def: Math.round(10 + safeFloor * 2.5),
+      def: Math.round(10 + safeFloor * 2.5 + regionIndex * 3),
       moveSpeed: archetype === 'bomber' ? 5.5 : isRanged || archetype === 'shielder' ? 3.2 : 4.35,
       aggroRadius: 13.5,
       attackRange: archetype === 'shielder' ? 7 : isRanged ? 8.5 : 2.3,
@@ -453,9 +463,9 @@ export function generateDungeonFloor(
       x,
       z,
       radius: 1.48,
-      hp: Math.round((openingGuardian ? 2050 : 780) * floorScale),
-      attack: Math.round((openingGuardian ? 65 : 32) * atkScale),
-      def: Math.round(24 + safeFloor * 4.2),
+      hp: Math.round((guardsGate && !forcedAreaId ? 1100 : 780) * floorScale),
+      attack: Math.round((guardsGate && !forcedAreaId ? 42 : 32) * atkScale),
+      def: Math.round(24 + safeFloor * 4.2 + regionIndex * 4),
       moveSpeed: 3.1,
       aggroRadius: 14.5,
       attackRange: openingGuardian ? 10.2 : archetype === 'warden' ? 6.5 : 3.2,
@@ -505,8 +515,13 @@ export function generateDungeonFloor(
   addSmallMob(-5.2, sanctumZ + 4.5, 'ranged', altEl);
   addSmallMob(5.2, sanctumZ + 4.5, 'swarmer', primaryEl);
 
-  const scaledBossHp = openingTowerFloor ? 4850
-    : Math.round(Math.max(1350, boss.maxHp * 0.55) * (1 + (safeFloor - 1) * 0.25));
+  // Rotating regions choose the boss mechanics. The tower stats follow depth across rotations.
+  const scaledBossHp = forcedAreaId
+    ? Math.max(1600, boss.maxHp * 0.48) * (1 + depth * 0.25)
+    : 3100 * (1 + depth * 0.29 + depth ** 1.85 * 0.22);
+  const scaledBossAttack = forcedAreaId
+    ? Math.max(32, boss.attack * 0.72) * (1 + depth * 0.16)
+    : 61 + depth * 9 + depth ** 1.5 * 1.5;
   spawns.push({
     id: `boss_f${safeFloor}_${boss.id}`,
     name: `${boss.name} · Tầng ${safeFloor}`,
@@ -516,13 +531,15 @@ export function generateDungeonFloor(
     x: 0,
     z: sanctumZ,
     radius: 2.15,
-    hp: scaledBossHp,
-    attack: openingTowerFloor ? 86 : Math.round(Math.max(30, boss.attack * 0.72) * atkScale),
-    def: Math.round(boss.def * 0.7 + safeFloor * 3.5),
+    hp: Math.round(scaledBossHp),
+    attack: Math.round(scaledBossAttack),
+    def: Math.round(forcedAreaId ? boss.def * 0.7 + safeFloor * 3.5 : 28 + depth * 4.5),
     moveSpeed: 2.55,
     aggroRadius: 15.5,
     attackRange: 10.5,
-    attackInterval: Math.max(1.8, (boss.phases[0]?.attackInterval ?? 3.0) * 0.92),
+    attackInterval: forcedAreaId
+      ? Math.max(1.8, (boss.phases[0]?.attackInterval ?? 3) * 0.92)
+      : Math.max(1.7, 3.05 - Math.log2(safeFloor) * 0.33),
     attackDelay: openingTowerFloor ? 0.15 : undefined,
     bossDef: boss,
   });
@@ -688,6 +705,8 @@ export function rollEnemyLootDrop(params: {
   rng: SeededRandom;
   pity?: LootPityState;
   bossId?: string;
+  difficulty?: DungeonDifficulty;
+  regionalAreaId?: string;
   mutators?: TowerMutatorId[];
   restedInsightActive?: boolean;
   contract?: DungeonContract | null;
@@ -702,6 +721,8 @@ export function rollEnemyLootDrop(params: {
     rng,
     pity,
     bossId,
+    difficulty,
+    regionalAreaId,
     mutators,
     restedInsightActive,
     contract,
@@ -716,6 +737,10 @@ export function rollEnemyLootDrop(params: {
   const bloodMoon = modifiers?.includes('rift_blood_moon') ? 1.4 : 1;
   const gauntlet = branch === 'boss_gauntlet' ? 1.7 : 1;
   const floorMult = 1 + (floor - 1) * 0.22;
+  const earlyExpScale = Math.min(1, 0.62 + (floor - 1) * 0.095);
+  const difficultyExp = difficulty ? DUNGEON_DIFFICULTY[difficulty].exp : 1;
+  const regionIndex = regionalAreaId ? AREA_MAP[regionalAreaId]?.index ?? 1 : 1;
+  const regionExp = 1 + (regionIndex - 1) * 0.16;
 
   const restedExpMult = restedInsightActive ? 1 + RESTED_INSIGHT_EXP_BONUS : 1;
   const expMultTotal = Math.min(2.6, (1 + mutatorProfile.expBonus) * restedExpMult);
@@ -725,7 +750,8 @@ export function rollEnemyLootDrop(params: {
       (tier === 'boss' ? 1 + mutatorProfile.bossChestBonus : 1),
   );
 
-  const exp = Math.round(58 * profile.expMult * floorMult * expMultTotal * branchExpMult * riftRewards.expMult);
+  const exp = Math.round(58 * profile.expMult * floorMult * earlyExpScale * difficultyExp * regionExp *
+    expMultTotal * branchExpMult * riftRewards.expMult);
   const essence = Math.round(
     32 * profile.essenceMult * floorMult * rng.range(0.9, 1.15) * essenceMultTotal * arcaneResources,
   );

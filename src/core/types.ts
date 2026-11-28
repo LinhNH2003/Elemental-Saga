@@ -1298,6 +1298,8 @@ export interface HazardZone {
 
 export interface BossTelegraph {
   isPveTrap?: boolean;
+  committed?: boolean;
+  requiresTimedDodge?: boolean;
   id: string;
   type: 'circle' | 'ring' | 'line' | 'arena_pulse';
   x: number;

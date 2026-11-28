@@ -78,9 +78,9 @@ interface CombatHudProps {
 
 const STRATEGIES: { value: AutoBattleStrategy; label: string; icon: string; description: string }[] = [
   { value: 'max_dps', label: 'Tối Đa DPS', icon: '✦', description: 'Dồn sát thương' },
-  { value: 'reaction_first', label: 'Ưu Tiên Phản Ứng', icon: '◇', description: 'Phối hợp ấn' },
+  { value: 'reaction_first', label: 'Ưu Tiên Phản Ứng', icon: '◇', description: 'Cố hoàn tất niệm để nối ấn' },
   { value: 'mana_efficient', label: 'Tiết Kiệm Mana', icon: '◈', description: 'Giữ ma lực' },
-  { value: 'survival', label: 'Sinh Tồn', icon: '✚', description: 'Ưu tiên sống sót' },
+  { value: 'survival', label: 'Sinh Tồn', icon: '✚', description: 'Ưu tiên né khi đòn sắp trúng' },
   { value: 'boss_break', label: 'Phá Giáp Boss', icon: '⚡', description: 'Bào Định Lực' },
 ];
 
@@ -1061,6 +1061,13 @@ export const CombatHud: React.FC<CombatHudProps> = ({
                   : <TriangleAlert className="size-3.5" aria-label="Né" />}
                 {snapshot.bossTelegraph.label}
               </span>
+              {snapshot.bossTelegraph.committed && (
+                <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-[#7c344b]">
+                  <div className="h-full rounded-full bg-[#fda4af]" style={{
+                    width: `${100 * Math.min(1, snapshot.bossTelegraph.elapsed / snapshot.bossTelegraph.duration)}%`,
+                  }} />
+                </div>
+              )}
             </div>
           )}
           {/* Nearby Dungeon Room Event Interaction CTA */}

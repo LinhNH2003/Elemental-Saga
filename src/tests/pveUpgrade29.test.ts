@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { AREAS } from '../content/areas';
+import { AREAS, BOSSES } from '../content/areas';
 import { computeRiftRewardMultipliers, getTowerBranchChoices, sanitizeRiftModifiers } from '../content/pveUpgrades';
 import { SeededRandom } from '../core/random';
 import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
-import { computePlayerStats } from '../sim/characterStats';
+import { computePlayerStats, expRequiredForLevel } from '../sim/characterStats';
 import { CombatInitConfig, CombatSimulation } from '../sim/combatSim';
 import {
   DUNGEON_MIST_MOVE_MULTIPLIER,
@@ -40,6 +40,122 @@ function openTestPortal(sim: CombatSimulation) {
   assert.equal(sim.requestTowerRoute(), true);
   return sim.getSnapshot().dungeon!.pendingBranchChoices!;
 }
+
+test('tower guardian stats rise across theme rotations and regional dungeons scale with the area', () => {
+  const guardian = (floor: number, areaId?: string) =>
+    generateDungeonFloor(floor, areaId, 0, { openingTowerFloor: floor === 1 && !areaId })
+      .spawns.find((spawn) => spawn.tier === 'boss')!;
+  let previous = guardian(1);
+  for (let floor = 2; floor <= 33; floor++) {
+    const current = guardian(floor);
+    assert.ok(current.hp > previous.hp && current.attack > previous.attack && current.def > previous.def,
+      `Trùm tầng ${floor} phải mạnh hơn tầng trước`);
+    assert.ok(current.attackInterval <= previous.attackInterval);
+    previous = current;
+  }
+  const commonMobHp = (areaId: string) =>
+    generateDungeonFloor(1, areaId).spawns.find((spawn) => spawn.tier === 'normal')!.hp;
+  assert.ok(commonMobHp(AREAS.at(-1)!.id) > commonMobHp(AREAS[0].id));
+});
+
+test('opening floor EXP stays below level 3 and regional dungeon rewards follow difficulty and area', () => {
+  const { spawns } = generateDungeonFloor(1, undefined, 0, { openingTowerFloor: true });
+  const total = spawns.reduce((exp, { tier, element }) =>
+    exp + rollEnemyLootDrop({ tier, element, floor: 1, playerLevel: 1, rng: new SeededRandom(29) }).exp, 0);
+  assert.ok(total >= expRequiredForLevel(1) && total < expRequiredForLevel(1) + expRequiredForLevel(2));
+  const dungeonBossExp = (regionalAreaId: string, difficulty: 'normal' | 'nightmare') =>
+    rollEnemyLootDrop({
+      tier: 'boss', element: 'earth', floor: 1, playerLevel: 1, rng: new SeededRandom(29),
+      regionalAreaId, difficulty,
+    }).exp;
+  assert.ok(dungeonBossExp(AREAS[0].id, 'nightmare') > dungeonBossExp(AREAS[0].id, 'normal'));
+  assert.ok(dungeonBossExp(AREAS[1].id, 'normal') > dungeonBossExp(AREAS[0].id, 'normal'));
+});
+
+test('the arena enrage pulse resolves through crowd control and is avoidable with a timed dodge', () => {
+  const boss = BOSSES.boss_leviatha;
+  for (const dodge of [false, true]) {
+    const sim = runSim({
+      mode: 'boss', areaId: boss.areaId, bossId: boss.id,
+      playerStats: { ...computePlayerStats(createInitialSave(0)), maxHp: 3000 },
+    });
+    sim.elapsedTime = boss.enrageTime;
+    sim.bossStunned = 10;
+    sim.step(0.05);
+    const warning = sim.bossTelegraph;
+    assert.ok(warning?.requiresTimedDodge);
+    assert.equal(warning.interruptible, false);
+    while (warning.duration - warning.elapsed > 0.25) sim.step(0.05);
+    sim.step(0.05, { moveX: 0, moveZ: 0, dodgeJustPressed: dodge });
+    for (let step = 0; step < 7; step++) sim.step(0.05);
+    assert.equal(sim.damageTaken, dodge ? 0 : warning.damage);
+    assert.equal(sim.bossTelegraph, null);
+  }
+});
+
+test('the arena phase counter has a visible warning and can be escaped on foot', () => {
+  const boss = BOSSES.boss_leviatha;
+  for (const moveX of [0, 1]) {
+    const sim = runSim({ mode: 'boss', areaId: boss.areaId, bossId: boss.id });
+    sim.bossHp = Math.floor(sim.bossMaxHp * boss.phases[1].hpThreshold) + 1;
+    sim.bossStunned = 10;
+    assert.ok(sim.tryStartCast(0));
+    for (let step = 0; step < 20 && !sim.bossTelegraph; step++) sim.step(0.05);
+    const warning = sim.bossTelegraph;
+    assert.ok(warning?.committed);
+    assert.equal(warning.interruptible, false);
+    assert.equal(warning.requiresTimedDodge, undefined);
+    for (let step = 0; step < 25; step++) sim.step(0.05, { moveX, moveZ: 0 });
+    assert.equal(sim.damageTaken, moveX ? 0 : warning.damage);
+    assert.equal(sim.bossTelegraph, null);
+  }
+});
+
+test('arena Auto survival can interrupt a cast to dodge while reaction-first stays committed', () => {
+  for (const strategy of ['reaction_first', 'survival'] as const) {
+    const sim = runSim({ mode: 'boss', autoEnabled: true, strategy });
+    sim.bossTelegraph = {
+      id: 'test-pulse', type: 'arena_pulse', x: 0, z: 0, radius: 10.5,
+      elapsed: 1.22, duration: 1.25, damage: 120, element: 'earth',
+      label: 'Cuồng Nộ', interruptible: false, committed: true, requiresTimedDodge: true,
+    };
+    assert.ok(sim.tryStartCast(0));
+    sim.step(0.05);
+    assert.equal(sim.damageTaken, strategy === 'survival' ? 0 : 120);
+    assert.equal(sim.perfectDodgeCount, strategy === 'survival' ? 1 : 0);
+  }
+});
+
+test('arena Ultimate invulnerability prevents a hit without awarding perfect dodge charge', () => {
+  const sim = runSim({ mode: 'boss' });
+  sim.playerUltimate = 100;
+  assert.ok(sim.triggerUltimate());
+  sim.bossTelegraph = {
+    id: 'test-pulse', type: 'arena_pulse', x: 0, z: 0, radius: 10.5,
+    elapsed: 1.22, duration: 1.25, damage: 120, element: 'earth',
+    label: 'Cuồng Nộ', interruptible: false, committed: true, requiresTimedDodge: true,
+  };
+  const charge = sim.playerUltimate;
+  sim.step(0.05);
+  assert.equal(sim.damageTaken, 0);
+  assert.equal(sim.perfectDodgeCount, 0);
+  assert.equal(sim.playerUltimate, charge);
+});
+
+test('clear-speed DPS measures HP removed and excludes overkill', () => {
+  const sim = runSim({
+    mode: 'boss',
+    playerStats: { ...computePlayerStats(createInitialSave(0)), spellPower: 5000 },
+  });
+  sim.elapsedTime = 1;
+  sim.bossPhaseIndex = 1;
+  sim.bossHp = 40;
+  assert.ok(sim.tryStartCast(0));
+  for (let step = 0; step < 20 && sim.outcome === 'ongoing'; step++) sim.step(0.05);
+  assert.equal(sim.outcome, 'victory');
+  assert.ok(sim.totalDamageDealt > 40);
+  assert.equal(sim.getAverageDps(), Math.round(40 / sim.elapsedTime));
+});
 
 test('all 11 biomes generate deterministic interactables on valid floor space and mixed tactical packs', () => {
   const allKinds = new Set<string>();

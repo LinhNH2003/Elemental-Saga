@@ -1,0 +1,403 @@
+import { AREAS, BOSSES } from '../src/content/areas';
+import { QUESTS } from '../src/content/talents';
+import { PINNACLE_BOSSES } from '../src/content/endgame';
+import { SPELL_MAP } from '../src/content/spells';
+import { SeededRandom } from '../src/core/random';
+import type { AreaDef, ElementId, EquipmentSlot, SaveGame } from '../src/core/types';
+import { createInitialSave } from '../src/persistence/saveManager';
+import {
+  computeItemEffectivePower, computePlayerStats, ensureUnlockedSlotsEquipped, expRequiredForLevel,
+  getUnlockedSpellSlots, totalAttributePointsForLevel, totalTalentPointsForLevel,
+} from '../src/sim/characterStats';
+import { CombatSimulation, type CombatInitConfig, type CombatPlayerInput } from '../src/sim/combatSim';
+import { generateEquipmentItem } from '../src/sim/crafting';
+import { resolveDamage } from '../src/sim/damageResolver';
+import { ENEMY_DROP_RATES, generateDungeonFloor, rollEnemyLootDrop } from '../src/sim/dungeonMap';
+import { calculateOfflineRewards } from '../src/sim/offlineCalculator';
+import { getCombatProgression } from '../src/sim/progression';
+import { getUiQuestProgress } from '../src/sim/uiViewModels';
+
+const epoch = Date.UTC(2026, 10, 28);
+const origin = AREAS[0];
+const starters = ['fire', 'water', 'lightning'] as const;
+const seeds = [11, 23, 37, 41, 59, 67, 71, 83, 97, 101, 113, 127];
+const round = (value: number) => Number(value.toFixed(2));
+const cumulativeExp = [0, 0];
+for (let level = 1; level < 100; level++) {
+  cumulativeExp.push(cumulativeExp[level] + expRequiredForLevel(level));
+}
+function levelAt(exp: number) {
+  let level = 1;
+  while (level < 100 && cumulativeExp[level + 1] <= exp) level++;
+  return level;
+}
+
+function mage(level: number, element: ElementId = 'fire', allInt = false) {
+  const save = createInitialSave(epoch, element);
+  save.player.level = level;
+  if (allInt) save.player.attributes.int = totalAttributePointsForLevel(level);
+  save.magic.equippedSpells = ensureUnlockedSlotsEquipped(
+    save.magic.equippedSpells, save.magic.learnedSpells, level,
+  );
+  return save;
+}
+
+function gearedMage(level: number) {
+  const save = mage(level);
+  const buildRng = new SeededRandom(126);
+  const slots: EquipmentSlot[] = ['staff', 'robe', 'ring', 'core'];
+  for (const slot of slots) {
+    const item = generateEquipmentItem({
+      rng: buildRng, itemLevel: level, slot, rarity: 'rare', setId: 'hybrid',
+    });
+    save.inventory.items.push(item);
+    save.inventory.equipped[slot] = item.uid;
+  }
+  save.player.attributes = { int: 2 * level, vit: level, wis: 0, agi: 0 };
+  return save;
+}
+
+function statRow(save: SaveGame) {
+  const { level } = save.player;
+  const stats = computePlayerStats(save);
+  return {
+    level, hp: stats.maxHp, power: stats.spellPower, mana: stats.maxMana,
+    regen: stats.manaRegen, critPct: round(stats.critRate * 100),
+    critDamage: round(stats.critDamage), reactionPct: round(stats.reactionDamage * 100),
+    firePct: round(stats.elementDamage.fire * 100), waterPct: round(stats.elementDamage.water * 100),
+    shield: round(stats.shieldPower), castSpeed: round(stats.castSpeed), cdrPct: round(stats.cdr * 100),
+  };
+}
+
+function floorRow(floor: number, area?: AreaDef) {
+  const { spawns, boss, area: theme } = generateDungeonFloor(
+    floor, area?.id, 0, { openingTowerFloor: area === undefined && floor === 1 },
+  );
+  const mobs = spawns.filter((enemy) => enemy.tier === 'normal');
+  const elites = spawns.filter((enemy) => enemy.tier === 'elite');
+  const guardian = spawns.find((enemy) => enemy.tier === 'boss')!;
+  const experiences = spawns.map(({ tier, element }) =>
+    rollEnemyLootDrop({ tier, element, floor, playerLevel: 1, rng: new SeededRandom(1), regionalAreaId: area?.id }).exp);
+  return {
+    floor, theme: theme.id, recommended: theme.recommendedLevel,
+    mobCount: mobs.length, mobHp: [...new Set(mobs.map((enemy) => enemy.hp))].sort((a, b) => a - b).join('/'),
+    eliteCount: elites.length, eliteHp: [...new Set(elites.map((enemy) => enemy.hp))].join('/'),
+    bossHp: guardian.hp, bossAtk: guardian.attack, arenaHp: boss.maxHp, arenaAtk: boss.attack,
+    mobExp: experiences[0], eliteExp: experiences[spawns.indexOf(elites[0])], bossExp: experiences.at(-1)!,
+    fullExp: experiences.reduce((sum, exp) => sum + exp, 0),
+  };
+}
+
+function fireHit(save: SaveGame, boss: Pick<typeof BOSSES[string], 'def' | 'element' | 'resistances'>) {
+  const spell = SPELL_MAP.fire_basic;
+  const stats = computePlayerStats(save);
+  const damage = (critRate: number) => resolveDamage({
+    baseDamage: spell.baseDamage, spellElement: spell.element, masteryLevel: 1,
+    masteryBonusPerLevel: spell.masteryBonusPerLevel, stats: { ...stats, critRate },
+    targetDef: boss.def, targetArmorShred: 0, targetResistances: boss.resistances,
+    targetElement: boss.element, targetHpRatio: 1, reaction: null, rng: new SeededRandom(1),
+  }).finalDamage;
+  const noncrit = damage(0);
+  return { noncrit, expected: round(noncrit + (damage(1) - noncrit) * stats.critRate) };
+}
+
+type ManualControls = 'attack_only' | 'timed_dodge';
+
+function manualInput(sim: CombatSimulation, spells: string[], controls: ManualControls): CombatPlayerInput {
+  const input: CombatPlayerInput = { moveX: 0, moveZ: 0 };
+  const warning = sim.bossTelegraph;
+  if (controls === 'timed_dodge' && warning && warning.elapsed >= 0.15) {
+    const remaining = warning.duration - warning.elapsed;
+    const dx = sim.playerX - warning.x;
+    const dz = sim.playerZ - warning.z;
+    const inside = Math.hypot(dx, dz) <= warning.radius + 0.3;
+    if (warning.requiresTimedDodge) {
+      if (remaining <= 0.26 && sim.playerDodgeCooldown <= 0.05) input.dodgeJustPressed = true;
+      if (remaining <= 0.48) return input;
+    } else if (inside) {
+      const safeZone = !warning.committed && sim.thermalCores.find((core) => core.kind === 'safe_zone');
+      if (safeZone) {
+        input.moveX = safeZone.x - sim.playerX;
+        input.moveZ = safeZone.z - sim.playerZ;
+      } else {
+        const centered = Math.hypot(dx, dz) < 0.05;
+        input.moveX = centered ? -sim.playerX || Number(sim.playerZ === 0) : dx;
+        input.moveZ = centered ? -sim.playerZ : dz;
+      }
+      if (remaining <= 0.26 && sim.playerDodgeCooldown <= 0.05) input.dodgeJustPressed = true;
+      if (remaining <= 0.48) return input;
+    }
+  }
+  if (sim.playerCasting) return input;
+  if (sim.playerUltimate >= 100) return { ...input, ultimateJustPressed: true };
+  const slots = spells.map((id, index) => ({ index, spell: SPELL_MAP[id] }))
+    .filter(({ spell }) => !sim.spellCooldowns[spell.id] && sim.playerMana >= spell.manaCost);
+  const preferred = slots.find(({ spell }) => !sim.bossAuras.some((aura) => aura.element === spell.element));
+  const slot = preferred ?? slots[0];
+  if (slot) input.castSlotIndex = slot.index;
+  else if (sim.playerMana < 20) input.channelHeld = true;
+  return input;
+}
+
+function fight(
+  mode: 'boss' | 'tower' | 'dungeon' | 'pinnacle',
+  area: AreaDef,
+  save: SaveGame,
+  seed: number,
+  options: Pick<CombatInitConfig, 'dungeonDifficulty' | 'towerFloor' | 'pinnacleBossId'> & {
+    liveLevels?: boolean;
+    manual?: ManualControls;
+    strategy?: CombatInitConfig['strategy'];
+  } = {},
+) {
+  const { liveLevels, manual, strategy = 'reaction_first', ...config } = options;
+  const sim = new CombatSimulation({
+    ...config, mode, areaId: area.id, bossId: area.bossId, seed,
+    playerLevel: save.player.level, playerStats: computePlayerStats(save),
+    equippedSpellIds: save.magic.equippedSpells, spellMastery: save.magic.spellMastery,
+    progression: getCombatProgression(save), autoEnabled: !manual, strategy,
+    reducedEffects: true,
+  });
+  let exp = cumulativeExp[save.player.level];
+  let killExp = 0;
+  let cleared = false;
+  const spells = save.magic.equippedSpells.slice(0, getUnlockedSpellSlots(save.player.level));
+  for (let step = 0; step < 3600 && !cleared && sim.outcome === 'ongoing'; step++) {
+    sim.step(0.05, manual ? manualInput(sim, spells, manual) : undefined);
+    sim.drainVfxEvents();
+    for (const reward of sim.drainRewardEvents()) {
+      if (reward.isKill) killExp += reward.exp;
+      exp += reward.exp;
+      cleared ||= Boolean(reward.floorCleared);
+    }
+    if (liveLevels && levelAt(exp) > save.player.level) {
+      save.player.level = levelAt(exp);
+      save.magic.equippedSpells = ensureUnlockedSlotsEquipped(
+        save.magic.equippedSpells, save.magic.learnedSpells, save.player.level,
+      );
+      sim.hotUpdatePlayerStats(computePlayerStats(save), save.player.level, true, save.magic.equippedSpells);
+    }
+  }
+  const floorBoss = sim.getSnapshot().dungeon?.enemies.find((enemy) => enemy.tier === 'boss');
+  return {
+    outcome: cleared ? 'victory' : sim.outcome,
+    time: round(sim.elapsedTime), hpPct: round(sim.playerHp / sim.playerMaxHp * 100),
+    damageTaken: Math.round(sim.damageTaken), level: save.player.level, killExp,
+    totalDamage: Math.round(sim.totalDamageDealt), reactions: sim.reactionsTriggered,
+    bossAttacks: floorBoss?.attackSequence ?? sim.bossAttackSequence,
+    bossHpPct: round(sim.bossHp / sim.bossMaxHp * 100), perfectDodges: sim.perfectDodgeCount,
+    log: [...sim.combatLog].reverse().map((entry) => entry.text),
+  };
+}
+
+type Result = ReturnType<typeof fight>;
+function median(values: number[]) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return round((sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2);
+}
+
+function summarize(label: string, results: Result[]) {
+  const wins = results.filter((result) => result.outcome === 'victory');
+  return {
+    label, runs: results.length, wins: wins.length,
+    defeats: results.filter((result) => result.outcome === 'defeat').length,
+    timeout: results.filter((result) => result.outcome === 'ongoing').length,
+    winSec: median(wins.map((result) => result.time)), winHpPct: median(wins.map((result) => result.hpPct)),
+    winDamageTaken: median(wins.map((result) => result.damageTaken)),
+    bossAttacks: median(results.map((result) => result.bossAttacks)),
+    levelEnd: median(results.map((result) => result.level)), killExp: median(results.map((result) => result.killExp)),
+  };
+}
+
+console.log('EXP, milestones and stats with unchanged starter loadout');
+console.table([1, 2, 3, 4, 5, 6, 10, 15, 22, 30, 44, 50, 64, 100].map((level) => ({
+  level, nextExp: level < 100 ? expRequiredForLevel(level) : null, cumulative: cumulativeExp[level],
+  attributes: totalAttributePointsForLevel(level), talents: totalTalentPointsForLevel(level),
+  slots: getUnlockedSpellSlots(level), ...Object.fromEntries(
+    Object.entries(statRow(mage(level))).filter(([key]) => ['hp', 'power', 'mana', 'regen'].includes(key)),
+  ),
+})));
+const baseline = mage(1);
+const bare = mage(1);
+bare.inventory.equipped = { staff: null, robe: null, ring: null, core: null };
+bare.inventory.relics = {};
+bare.magic.equippedAspects = {};
+bare.magic.discoveredReactions = [];
+console.table([bare, ...starters.map((element) => mage(1, element)), mage(3, 'fire', true), mage(10, 'fire', true)].map(statRow));
+console.table(QUESTS.map((quest) => ({
+  quest: quest.id, exp: quest.rewardExp, readyOnNewSave: getUiQuestProgress(baseline, quest) >= quest.targetCount,
+})));
+
+console.log('Base routes and full floor rewards (no events, branches or modifiers)');
+const floors = Array.from({ length: 23 }, (_, index) => floorRow(index + 1));
+const firstFloor = generateDungeonFloor(1);
+console.table(Object.values(ENEMY_DROP_RATES).map((rate) => {
+  const count = firstFloor.spawns.filter((enemy) => enemy.tier === rate.tier).length;
+  const { epic, legendary, mythic } = rate.rarityWeights;
+  return {
+    tier: rate.tier, count, gearPct: rate.gearChance * 100,
+    epicOrHigherPctPerKill: round(rate.gearChance * (epic + legendary + mythic) * 100),
+    expectedGear: round(count * rate.gearChance),
+  };
+}));
+let towerExp = 0;
+console.table(floors.map((row) => ({
+  ...row, levelBefore: levelAt(towerExp), levelAfter: levelAt(towerExp += row.fullExp),
+})));
+console.table(AREAS.map((area) => floorRow(1, area)));
+console.table(AREAS.map((area) => {
+  const boss = BOSSES[area.bossId];
+  const save = mage(area.recommendedLevel);
+  const stats = computePlayerStats(save);
+  const hit = fireHit(save, boss);
+  return {
+    area: area.id, level: area.recommendedLevel, bossLevel: boss.recommendedLevel,
+    hp: boss.maxHp, atk: boss.attack, def: boss.def, exp: boss.rewardExp,
+    atkPctPlayerHp: round(boss.attack / stats.maxHp * 100), fireHit: hit.noncrit,
+    hitsByExpectedDamage: Math.ceil(boss.maxHp / hit.expected),
+  };
+}));
+console.table(PINNACLE_BOSSES.map((boss) => ({
+  boss: boss.id, level: boss.recommendedLevel, hp: boss.maxHp, atk: boss.attack, exp: boss.rewardExp,
+})));
+
+console.log('Offline reports and levels from EXP only');
+console.table(
+  [origin, AREAS[1], AREAS.at(-1)!].flatMap((area) =>
+    (['expedition', 'offline_dungeon', 'boss_farm'] as const).flatMap((activity) => {
+      const save = mage(area.recommendedLevel);
+      save.idle = { activity, targetAreaId: area.id, targetBossId: area.bossId, lastLogoutAt: epoch };
+      save.progression.defeatedBosses[area.bossId] = 1;
+      save.progression.clearedDungeons[area.id] = ['normal'];
+      return [60, 3600, 28800].map((seconds) => {
+        const report = calculateOfflineRewards(save, epoch + seconds * 1000);
+        return {
+          area: area.id, activity, seconds, exp: report?.exp ?? 0, essence: report?.essence ?? 0,
+          levelFromAreaRecommendation: levelAt(cumulativeExp[save.player.level] + (report?.exp ?? 0)),
+        };
+      });
+    }),
+  ),
+);
+const boostedOffline = mage(1);
+boostedOffline.inventory.relics.relic_chrono_hourglass = 1;
+boostedOffline.progression.clearSpeed!.idleBonusRatio = 0.45;
+const boostedReport = calculateOfflineRewards(boostedOffline, epoch + 28_800_000)!;
+console.log('Origin expedition with Chrono relic + capped clear-speed bonus', {
+  exp: boostedReport.exp, essence: boostedReport.essence, level: levelAt(boostedReport.exp),
+});
+
+console.log('Generated staffs, same seed and set, effective power only');
+console.table([1, 3, 5, 6, 10, 20, 40, 64].map((itemLevel) => {
+  const item = generateEquipmentItem({
+    rng: new SeededRandom(11), itemLevel, slot: 'staff', rarity: 'rare', setId: 'hybrid',
+  });
+  return { itemLevel, basePower: item.basePower, plus0: computeItemEffectivePower(item),
+    plus5: computeItemEffectivePower({ ...item, enhanceLevel: 5 }) };
+}));
+
+console.log('Auto combat, fixed 50 ms steps, 180 s cap, no revival or new gear');
+console.table([
+  ...starters.map((element) => summarize(`Arena Aetherion Lv1 ${element}`,
+    seeds.map((seed) => fight('boss', origin, mage(1, element), seed)))),
+  summarize('Arena Aetherion Lv1 fire without equipment', seeds.map((seed) => {
+    const save = mage(1);
+    save.inventory.equipped = { staff: null, robe: null, ring: null, core: null };
+    return fight('boss', origin, save, seed);
+  })),
+  summarize('Arena Sylvanus Lv4 fire', seeds.map((seed) => fight('boss', AREAS[1], mage(4), seed))),
+  ...AREAS.slice(1).map((area) => summarize(`Arena ${area.id} Lv${area.recommendedLevel} fire`,
+    seeds.map((seed) => fight('boss', area, mage(area.recommendedLevel), seed)))),
+  summarize('Tower F1 Lv1 fire fixed level', seeds.map((seed) => fight('tower', origin, mage(1), seed))),
+  summarize('Tower F1 Lv1 fire live levels', seeds.map((seed) => fight('tower', origin, mage(1), seed, { liveLevels: true }))),
+  ...(['normal', 'hard', 'nightmare'] as const).flatMap((dungeonDifficulty) => [1, 6].map((level) =>
+    summarize(`Dungeon Origin ${dungeonDifficulty} Lv${level} fire`,
+      seeds.map((seed) => fight('dungeon', origin, mage(level), seed, { dungeonDifficulty, liveLevels: true }))))),
+]);
+console.log('Arena Aetherion Lv1 fire, seed 11', fight('boss', origin, mage(1), 11));
+console.log('Geared build with Rare equipment at player level and 2 INT / 1 VIT per level');
+console.table([
+  ...[1, 3, 6, 10].map((index) => {
+    const area = AREAS[index];
+    return summarize(`Arena ${area.id} geared Lv${area.recommendedLevel}`,
+      seeds.map((seed) => fight('boss', area, gearedMage(area.recommendedLevel), seed)));
+  }),
+  ...[[2, 3], [5, 8], [11, 20], [12, 20]].map(([floor, level]) =>
+    summarize(`Tower F${floor} geared Lv${level}`,
+      seeds.map((seed) => fight('tower', origin, gearedMage(level), seed, { towerFloor: floor })))),
+  ...PINNACLE_BOSSES.map((boss) => {
+    const area = AREAS.find((candidate) => candidate.bossId === boss.baseBossId)!;
+    return summarize(`${boss.id} geared Lv${boss.recommendedLevel}`,
+      seeds.map((seed) => fight('pinnacle', area, gearedMage(boss.recommendedLevel), seed, { pinnacleBossId: boss.id })));
+  }),
+]);
+
+console.log('Campaign route, one Arena win per area, main quests only');
+const campaign = seeds.map((seed) => {
+  const save = mage(1);
+  let exp = 0;
+  const stages: { startLevel: number; endLevel: number; result: Result }[] = [];
+  for (const area of AREAS) {
+    const startLevel = save.player.level;
+    const result = fight('boss', area, save, seed);
+    if (result.outcome === 'victory') {
+      const quest = QUESTS.find((entry) => entry.type === 'main' && entry.targetId === area.bossId);
+      exp += BOSSES[area.bossId].rewardExp + (quest?.rewardExp ?? 0);
+      if (quest?.rewardRelicId) {
+        const id = quest.rewardRelicId;
+        save.inventory.relics[id] = (save.inventory.relics[id] ?? 0) + 1;
+      }
+      save.player.level = levelAt(exp);
+      save.magic.equippedSpells = ensureUnlockedSlotsEquipped(
+        save.magic.equippedSpells, save.magic.learnedSpells, save.player.level,
+      );
+    }
+    stages.push({ startLevel, endLevel: save.player.level, result });
+    if (result.outcome !== 'victory') break;
+  }
+  return stages;
+});
+console.table(AREAS.map((area, index) => {
+  const stages = campaign.flatMap((run) => run[index] ? [run[index]] : []);
+  return {
+    ...summarize(area.id, stages.map((stage) => stage.result)),
+    recommended: area.recommendedLevel, startLevel: median(stages.map((stage) => stage.startLevel)),
+    endLevel: median(stages.map((stage) => stage.endLevel)),
+  };
+}));
+
+console.log('Arena controls comparison, identical starting builds per control, weak builds carry prior main-quest relics');
+const controls = [
+  ['Auto reaction', {}],
+  ['Auto survival', { strategy: 'survival' }],
+  ['Manual attack only', { manual: 'attack_only' }],
+  ['Manual timed dodge', { manual: 'timed_dodge' }],
+] as const;
+console.table([
+  { area: origin, level: 1 },
+  { area: AREAS[3], level: 4 },
+  { area: AREAS[9], level: 11 },
+  { area: AREAS[10], level: 13 },
+  { area: AREAS[10], level: 64, geared: true },
+].flatMap(({ area, level, geared }) => controls.map(([control, options]) => {
+  const results = seeds.map((seed) => {
+    const save = geared ? gearedMage(level) : mage(level);
+    if (!geared) {
+      for (const previous of AREAS.slice(0, area.index - 1)) {
+        const quest = QUESTS.find((quest) => quest.type === 'main' && quest.targetId === previous.bossId);
+        if (quest?.rewardRelicId) {
+          save.inventory.relics[quest.rewardRelicId] = (save.inventory.relics[quest.rewardRelicId] ?? 0) + 1;
+        }
+      }
+    }
+    return fight('boss', area, save, seed, options);
+  });
+  const summary = summarize(`${BOSSES[area.bossId].name} L${level} ${control}`, results);
+  return {
+    label: summary.label, wins: summary.wins, defeats: summary.defeats, timeout: summary.timeout,
+    winSec: summary.winSec, damageTaken: median(results.map((result) => result.damageTaken)),
+    perfectDodges: median(results.map((result) => result.perfectDodges)),
+    bossHpOnLossPct: median(results.filter((result) => result.outcome !== 'victory').map(({ bossHpPct }) => bossHpPct)),
+  };
+})));

@@ -225,7 +225,7 @@ test('all 5 auto-battle strategies execute cleanly in headless combat', () => {
   }
 });
 
-test('IGNIS spawns 3 Thermal Cores on Phase 2 Eruption', () => {
+test('IGNIS stops a lethal burst at Phase 2 and spawns 3 Thermal Cores', () => {
   const save = createInitialSave(1_700_000_000_000);
   const stats = computePlayerStats(save);
   const sim = new CombatSimulation({
@@ -233,19 +233,18 @@ test('IGNIS spawns 3 Thermal Cores on Phase 2 Eruption', () => {
     areaId: 'inferno_abyss',
     bossId: 'boss_ignis',
     seed: 99,
-    playerStats: stats,
+    playerStats: { ...stats, spellPower: 100_000 },
     equippedSpellIds: ['water_basic', 'ice_basic', 'fire_basic'],
     spellMastery: save.magic.spellMastery,
     autoEnabled: false,
     strategy: 'max_dps',
   });
 
-  // Drop boss HP below 65% threshold and trigger a hit
-  sim.bossHp = Math.round(sim.bossMaxHp * 0.66);
   assert.equal(sim.bossPhaseIndex, 0);
   sim.tryStartCast(0);
   for (let i = 0; i < 20; i++) sim.step(0.05);
   assert.equal(sim.bossPhaseIndex, 1);
+  assert.equal(sim.bossHp, Math.floor(sim.bossMaxHp * BOSSES['boss_ignis'].phases[1].hpThreshold));
   assert.equal(sim.thermalCores.length, 3);
 });
 
@@ -550,8 +549,10 @@ test('timed dodge triggers perfectDodgeCount, emits perfect_dodge VFX, and avoid
     interruptible: false,
   };
   assert.equal(isTimedDodgeInTelegraph(0, 4.8, expiredTg), false, 'Expired telegraph must not count as timed dodge');
-  const activeTg = { ...expiredTg, elapsed: 0.15 };
-  assert.equal(isTimedDodgeInTelegraph(0, 4.8, activeTg), true, 'Fast reflex dodge inside active danger zone must count');
+  assert.equal(isTimedDodgeInTelegraph(0, 4.8, { ...expiredTg, elapsed: 0.15 }), false,
+    'Dodging before the immunity window must not award a perfect dodge');
+  const activeTg = { ...expiredTg, elapsed: 0.75 };
+  assert.equal(isTimedDodgeInTelegraph(0, 4.8, activeTg), true, 'Dodging shortly before impact must count');
   assert.equal(isTimedDodgeInTelegraph(12, 4.8, activeTg), false, 'Far outside telegraph must not count');
 
   // 2. Simulation integration: dodging without threat stays 0; dodging inside imminent telegraph increments once

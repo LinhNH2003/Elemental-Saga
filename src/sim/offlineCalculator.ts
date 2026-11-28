@@ -1,9 +1,8 @@
 import { AREA_MAP, BOSSES } from '../content/areas';
 import { ELEMENT_IDS } from '../content/elements';
 import {
-  computeClearSpeedIdleBonus,
   computeRestedInsightFromOverflow,
-  MAX_CLEAR_SPEED_IDLE_BONUS,
+  getClearSpeedIdleBonus,
   rollExpeditionContract,
 } from '../content/endgame';
 import { IDLE_HOLY_DUST_EFFICIENCY } from '../content/itemization';
@@ -23,7 +22,7 @@ export const MAX_OFFLINE_SECONDS = 8 * 3600; // 8-hour cap (GDD 10.2)
 /**
  * Calculates deterministic Offline Idle rewards without frame-by-frame simulation (GDD 10.2)
  * plus Doc 03 §2.4 Active x Idle Bidirectional Synergy:
- * - Clear-Speed Snapshot bonus (capped at +45%)
+ * - Capped Clear-Speed Snapshot bonus
  * - DungeonContract reward from Expeditions / multi-cycle idle runs
  * - Rested Insight conversion for elapsed time beyond the 8-hour cap (capped at 30 minutes)
  */
@@ -38,13 +37,7 @@ export function calculateOfflineRewards(
   const cappedSeconds = Math.min(MAX_OFFLINE_SECONDS, Math.max(0, rawElapsedSec));
   const stats = computePlayerStats(save);
 
-  // Doc 03 §2.4: Active -> Idle Clear-Speed Snapshot (capped at +45%)
-  const clearSpeedRaw =
-    typeof save.progression.clearSpeed?.idleBonusRatio === 'number' &&
-    save.progression.clearSpeed.idleBonusRatio > 0
-      ? save.progression.clearSpeed.idleBonusRatio
-      : computeClearSpeedIdleBonus(save.progression.clearSpeed?.bestClearDps ?? 0);
-  const clearSpeedBonusRatio = Math.min(MAX_CLEAR_SPEED_IDLE_BONUS, Math.max(0, clearSpeedRaw));
+  const clearSpeedBonusRatio = getClearSpeedIdleBonus(save.progression.clearSpeed);
 
   const bonusMult = (1 + stats.offlineBonus) * (1 + clearSpeedBonusRatio);
   const rng = new SeededRandom((save.idle.lastLogoutAt ^ nowMs) >>> 0);
@@ -68,7 +61,7 @@ export function calculateOfflineRewards(
     targetName = `Farm Boss: ${effectiveBoss.name}`;
     cycleDuration = 95;
     essencePerCycle = effectiveBoss.rewardEssence * 0.42;
-    expPerCycle = effectiveBoss.rewardExp * 0.38;
+    expPerCycle = Math.min(780, effectiveBoss.rewardExp * 0.1);
     dustPerCycle = 1.5;
     primaryMaterial = effectiveBoss.dropMaterial;
     maxItems = 4;
@@ -80,19 +73,20 @@ export function calculateOfflineRewards(
     targetName = `Thám Hiểm: ${area.name}`;
     cycleDuration = 110;
     essencePerCycle = (200 + area.recommendedLevel * 28) * 0.55;
-    expPerCycle = (160 + area.recommendedLevel * 22) * 0.5;
+    expPerCycle = 22 + area.recommendedLevel * 4;
     dustPerCycle = 2.0;
     maxItems = 3;
   } else {
     targetName = `Hầm Ngục Ngoại Tuyến: ${area.name}`;
     cycleDuration = 150;
     essencePerCycle = (280 + area.recommendedLevel * 38) * 0.65;
-    expPerCycle = (220 + area.recommendedLevel * 30) * 0.6;
+    expPerCycle = 35 + area.recommendedLevel * 5;
     dustPerCycle = 2.4;
     maxItems = 4;
   }
 
-  const cyclesCompleted = Math.max(1, Math.floor(cappedSeconds / cycleDuration));
+  const cyclesCompleted = Math.floor(cappedSeconds / cycleDuration);
+  if (cyclesCompleted === 0) return null;
   const essence = Math.round(cyclesCompleted * essencePerCycle * bonusMult);
   const exp = Math.round(cyclesCompleted * expPerCycle * bonusMult);
   const holyDust = Math.max(

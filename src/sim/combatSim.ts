@@ -104,6 +104,7 @@ import {
 import { applyProgressionToSpell, CombatProgression, getProgressionManaCost, ProgressionCastSpell } from './progression';
 import { resolveDamage } from './damageResolver';
 import {
+  DUNGEON_DIFFICULTY,
   DUNGEON_MIST_MOVE_MULTIPLIER,
   DungeonEnemySpawn,
   generateBiomeObjects,
@@ -169,9 +170,13 @@ export function isTimedDodgeInTelegraph(
   playerZ: number,
   tg: BossTelegraph | null | undefined,
 ): boolean {
-  if (!tg || tg.duration <= 0 || tg.elapsed >= tg.duration) return false;
-  const dist = Math.hypot(playerX - tg.x, playerZ - tg.z);
-  return dist <= tg.radius + 1.0;
+  return Boolean(tg && tg.duration - tg.elapsed <= DODGE_INVULNERABILITY &&
+    isDodgeInActiveTelegraph(playerX, playerZ, tg));
+}
+
+function isDodgeInActiveTelegraph(playerX: number, playerZ: number, tg: BossTelegraph | null): boolean {
+  return Boolean(tg && tg.duration > 0 && tg.elapsed < tg.duration &&
+    Math.hypot(playerX - tg.x, playerZ - tg.z) <= tg.radius + 1);
 }
 
 interface DungeonEnemyRuntime {
@@ -250,6 +255,9 @@ export interface ActiveDot {
 
 export const ARENA_RADIUS = 10.5;
 const PLAYER_SPEED = 5.8;
+const DODGE_INVULNERABILITY = 0.48;
+const AUTO_DODGE_WINDOW = 0.28;
+const AUTO_DODGE_RECHECK = 0.2;
 
 /**
  * Pure deterministic combat simulation (zero React / Three.js dependencies).
@@ -290,6 +298,8 @@ export class CombatSimulation {
   public bossFrostTime = 0;
   public bossAttackTimer = 2.6;
   public bossAttackSequence = 0;
+  private nextEnragePulseAt = 0;
+  private pendingPhaseCounter = false;
   public bossHitSequence = 0;
   public bossTelegraph: BossTelegraph | null = null;
   public bossX = 0;
@@ -422,6 +432,7 @@ export class CombatSimulation {
   public perfectDodgeCount = 0;
   public perfectDodgeCounterTimer = 0;
   private perfectDodgeAwardedThisDash = false;
+  private dodgeInvulnerableUntil = 0;
   private inputBuffer: InputBufferState = createInputBuffer();
   private dashVelX = 0;
   private dashVelZ = 0;
@@ -431,10 +442,12 @@ export class CombatSimulation {
   public autoEnabled: boolean;
   public strategy: AutoBattleStrategy;
   private autoDecisionTimer = 0.25;
+  private nextArenaAutoDodgeCheckAt = 0;
   public reducedEffects: boolean;
 
   public elapsedTime = 0;
   public totalDamageDealt = 0;
+  private effectiveDamageDealt = 0;
   public damageTaken = 0;
   public reactionsTriggered = 0;
   public triReactionsTriggered = 0;
@@ -558,6 +571,7 @@ export class CombatSimulation {
 
     const diffMult = this.getDifficultyHpMult();
     this.bossMaxHp = Math.round(this.baseBoss.maxHp * diffMult * this.riftHpMultiplier());
+    if (this.isArenaBossFight()) this.bossAttackTimer = 1.15;
     this.bossHp = this.bossMaxHp;
     const basePosture =
       this.pinnacleBossId !== null
@@ -601,12 +615,16 @@ export class CombatSimulation {
     return this.mode === 'tower' || this.mode === 'dungeon' || this.mode === 'rift';
   }
 
+  private isArenaBossFight(): boolean {
+    return !this.trainingDummy && (this.mode === 'boss' || this.mode === 'pinnacle');
+  }
+
   public getRestedInsightRemaining(): number {
     return Math.max(0, Math.floor(this.restedInsightRemainingSec));
   }
 
   public getAverageDps(): number {
-    return this.elapsedTime > 0.5 ? Math.round(this.totalDamageDealt / this.elapsedTime) : 0;
+    return this.elapsedTime > 0.5 ? Math.round(this.effectiveDamageDealt / this.elapsedTime) : 0;
   }
 
   public getTrainingMetrics(): { manaSpent: number; damage: DamageSourceBreakdown } {
@@ -857,10 +875,9 @@ export class CombatSimulation {
     }
 
     if (leveledUp) {
-      // Generous level-up restoration + celebratory burst VFX without resetting dungeon progress
-      this.playerHp = Math.min(this.playerMaxHp, Math.round(this.playerHp + this.playerMaxHp * 0.45));
-      this.playerMana = Math.min(this.playerMaxMana, Math.round(this.playerMana + this.playerMaxMana * 0.6));
-      this.playerShield = Math.min(this.playerMaxHp * 0.5, this.playerShield + Math.round(this.playerMaxHp * 0.18));
+      this.playerHp = Math.min(this.playerMaxHp, Math.round(this.playerHp + this.playerMaxHp * 0.25));
+      this.playerMana = Math.min(this.playerMaxMana, Math.round(this.playerMana + this.playerMaxMana * 0.45));
+      this.playerShield = Math.min(this.playerMaxHp * 0.5, this.playerShield + Math.round(this.playerMaxHp * 0.12));
       const newlyUnlocked = getNewlyUnlockedSpellSlots(prevLevel, this.playerLevel);
       this.emitVfx({
         type: 'level_up',
@@ -942,6 +959,9 @@ export class CombatSimulation {
     const branchMult = this.activeBranchKind === 'boss_gauntlet' ? 1.2 : 1;
     const hpMult = (this.mode === 'dungeon' ? this.getDifficultyHpMult() : 1) * branchMult * this.riftHpMultiplier();
     const atkMult = (this.mode === 'dungeon' ? this.getDifficultyAtkMult() : 1) * branchMult * this.riftAttackMultiplier();
+    const attackIntervalMult = this.mode === 'dungeon'
+      ? DUNGEON_DIFFICULTY[this.dungeonDifficulty ?? 'normal'].attackInterval
+      : 1;
 
     this.dungeonEnemies = generated.spawns.map((sp: DungeonEnemySpawn, idx: number) => {
       const maxHp = Math.round(sp.hp * hpMult);
@@ -972,7 +992,7 @@ export class CombatSimulation {
         moveSpeed: sp.moveSpeed * this.riftSpeedMultiplier(),
         aggroRadius: sp.aggroRadius,
         attackRange: sp.attackRange,
-        attackInterval: sp.attackInterval,
+        attackInterval: sp.attackInterval * attackIntervalMult,
         attackTimer: (sp.attackDelay ?? 1.2) + this.rng.range(0, 1.1),
         attackSequence: 0,
         hitSequence: 0,
@@ -1026,8 +1046,8 @@ export class CombatSimulation {
 
     if (carryResources) {
       // Seamless floor-to-floor breath recovery (ZERO reset of stats, level, ultimate, or loot!)
-      this.playerHp = Math.min(this.playerMaxHp, Math.round(this.playerHp + this.playerMaxHp * 0.4));
-      this.playerMana = Math.min(this.playerMaxMana, Math.round(this.playerMana + this.playerMaxMana * 0.6));
+      this.playerHp = Math.min(this.playerMaxHp, Math.round(this.playerHp + this.playerMaxHp * 0.25));
+      this.playerMana = Math.min(this.playerMaxMana, Math.round(this.playerMana + this.playerMaxMana * 0.45));
     }
 
     this.selectNearestDungeonTarget();
@@ -1662,9 +1682,7 @@ export class CombatSimulation {
 
   private getDifficultyHpMult(): number {
     if (this.mode === 'dungeon') {
-      if (this.dungeonDifficulty === 'hard') return 1.45;
-      if (this.dungeonDifficulty === 'nightmare') return 2.1;
-      return 1.1;
+      return DUNGEON_DIFFICULTY[this.dungeonDifficulty ?? 'normal'].hp;
     }
     if (this.mode === 'survival') {
       return 0.55 + (this.wave - 1) * 0.35;
@@ -1674,9 +1692,7 @@ export class CombatSimulation {
 
   private getDifficultyAtkMult(): number {
     if (this.mode === 'dungeon') {
-      if (this.dungeonDifficulty === 'hard') return 1.25;
-      if (this.dungeonDifficulty === 'nightmare') return 1.55;
-      return 1.05;
+      return DUNGEON_DIFFICULTY[this.dungeonDifficulty ?? 'normal'].attack;
     }
     if (this.mode === 'survival') {
       return 0.72 + (this.wave - 1) * 0.16;
@@ -2115,7 +2131,7 @@ export class CombatSimulation {
           }
         }
         this.playerDodgeCooldown = 2.6;
-        this.playerInvuln = 0.48;
+        this.playerInvuln = DODGE_INVULNERABILITY;
         this.perfectDodgeAwardedThisDash = false;
         this.dashTimer = 0.22;
         this.beginProgressionDash();
@@ -2124,7 +2140,7 @@ export class CombatSimulation {
         this.dashVelX = dirX * 16.5;
         this.dashVelZ = dirZ * 16.5;
         const timedThreat = this.dungeonEnemies.some(
-          (e) => e.isAlive && isTimedDodgeInTelegraph(this.playerX, this.playerZ, e.telegraph),
+          (e) => e.isAlive && isDodgeInActiveTelegraph(this.playerX, this.playerZ, e.telegraph),
         );
         this.emitVfx({
           type: 'player_dodge',
@@ -2195,10 +2211,22 @@ export class CombatSimulation {
       return;
     }
 
-    // Auto-dodge & Safe Zone steering in Auto Battle
-    if (this.autoEnabled && mx === 0 && mz === 0) {
-      const safeZone = this.thermalCores.find((c) => c.kind === 'safe_zone');
-      if (safeZone && this.bossTelegraph) {
+    // Arena Auto reads the visible warning with a reaction delay and keeps the chosen cast priority.
+    const warning = this.bossTelegraph;
+    const defensive = this.strategy === 'survival';
+    if (this.autoEnabled && mx === 0 && mz === 0 && warning && warning.elapsed >= (defensive ? 0.15 : 0.36)) {
+      const remaining = warning.duration - warning.elapsed;
+      const shouldCheckDodge = remaining <= AUTO_DODGE_WINDOW &&
+        this.elapsedTime >= this.nextArenaAutoDodgeCheckAt;
+      if (shouldCheckDodge) {
+        this.nextArenaAutoDodgeCheckAt = this.elapsedTime + (defensive ? 0.08 : AUTO_DODGE_RECHECK);
+      }
+      const canDash = shouldCheckDodge && this.playerDodgeCooldown <= 0 &&
+        this.playerInvuln < remaining && (defensive || !this.playerCasting);
+      const safeZone = !warning.committed && this.thermalCores.find((core) => core.kind === 'safe_zone');
+      if (warning.requiresTimedDodge) {
+        if (canDash) this.inputBuffer = pushInputBuffer(this.inputBuffer, { kind: 'dodge' }, 0.1);
+      } else if (safeZone) {
         const dx = safeZone.x - this.playerX;
         const dz = safeZone.z - this.playerZ;
         const dist = Math.hypot(dx, dz);
@@ -2206,16 +2234,16 @@ export class CombatSimulation {
           mx = dx;
           mz = dz;
         }
-      } else if (this.bossTelegraph) {
-        const dx = this.playerX - this.bossTelegraph.x;
-        const dz = this.playerZ - this.bossTelegraph.z;
+      } else {
+        const dx = this.playerX - warning.x;
+        const dz = this.playerZ - warning.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < this.bossTelegraph.radius + 1.0) {
-          const nx = dist > 0.05 ? dx / dist : 1;
-          const nz = dist > 0.05 ? dz / dist : 0;
-          mx = nx;
-          mz = nz;
-          if (this.playerDodgeCooldown <= 0 && this.bossTelegraph.elapsed > this.bossTelegraph.duration * 0.45) {
+        if (dist < warning.radius + 0.6) {
+          // When the warning is centered underfoot, steer toward open space inside the rim.
+          mx = dist > 0.05 ? dx : -this.playerX;
+          mz = dist > 0.05 ? dz : -this.playerZ;
+          if (mx === 0 && mz === 0) mx = 1;
+          if (canDash && dist <= warning.radius) {
             this.inputBuffer = pushInputBuffer(this.inputBuffer, { kind: 'dodge' }, 0.1);
           }
         }
@@ -2238,7 +2266,8 @@ export class CombatSimulation {
         }
       }
       this.playerDodgeCooldown = 2.6;
-      this.playerInvuln = 0.48;
+      this.playerInvuln = DODGE_INVULNERABILITY;
+      this.dodgeInvulnerableUntil = this.elapsedTime + DODGE_INVULNERABILITY;
       this.perfectDodgeAwardedThisDash = false;
       this.dashTimer = 0.22;
       this.beginProgressionDash();
@@ -2246,7 +2275,9 @@ export class CombatSimulation {
       const dirZ = len > 0.01 ? mz : Math.cos(this.playerFacing + Math.PI * 0.5);
       this.dashVelX = dirX * 15.5;
       this.dashVelZ = dirZ * 15.5;
-      const timedThreat = isTimedDodgeInTelegraph(this.playerX, this.playerZ, this.bossTelegraph);
+      const timedThreat = this.isArenaBossFight()
+        ? isTimedDodgeInTelegraph(this.playerX, this.playerZ, this.bossTelegraph)
+        : isDodgeInActiveTelegraph(this.playerX, this.playerZ, this.bossTelegraph);
       this.emitVfx({
         type: 'player_dodge',
         element: 'wind',
@@ -3492,7 +3523,7 @@ export class CombatSimulation {
     this.bossPosture = res.state;
     if (res.brokeNow) {
       this.staggerBreaksTriggered += 1;
-      if (this.bossTelegraph) {
+      if (this.bossTelegraph && !this.bossTelegraph.committed) {
         this.bossTelegraph = null;
       }
       this.bossStunned = Math.max(this.bossStunned, res.state.staggerTimer);
@@ -4624,6 +4655,7 @@ export class CombatSimulation {
       // A single large hit can trigger Aetherion's final phase without skipping it.
       amount = Math.min(amount, Math.max(0, enemy.hp - Math.floor(enemy.maxHp * nextPhase.hpThreshold)));
     }
+    this.effectiveDamageDealt += Math.min(enemy.hp, amount);
     enemy.hp = Math.max(0, enemy.hp - amount);
     if (this.trainingDummy) {
       const reactionDamage = Math.min(amount, Math.max(0, reactionShare));
@@ -4775,6 +4807,8 @@ export class CombatSimulation {
       playerLevel: this.playerLevel,
       rng: this.rng,
       bossId: enemy.tier === 'boss' ? enemy.bossDef?.id : undefined,
+      difficulty: this.mode === 'dungeon' ? this.dungeonDifficulty : undefined,
+      regionalAreaId: this.mode === 'dungeon' ? this.areaId : undefined,
       mutators: this.mutatorProfile.activeMutators,
       restedInsightActive: this.restedInsightRemainingSec > 0,
       contract: enemy.tier === 'boss' ? this.activeContract : null,
@@ -5265,7 +5299,7 @@ export class CombatSimulation {
             enemy.hp = 0;
             this.handleDungeonEnemyKilled(enemy);
           } else {
-            this.resolveBossTelegraph(tg, 1.0, enemy);
+            this.resolveBossTelegraph(tg, enemy);
           }
         }
         continue;
@@ -5532,7 +5566,13 @@ export class CombatSimulation {
       amount = Math.round(amount * vulnerability);
       reactionShare = Math.round(reactionShare * vulnerability);
     }
+    const nextPhase = this.baseBoss.phases[this.bossPhaseIndex + 1];
+    if (this.isArenaBossFight() && nextPhase) {
+      // Stop a burst at the phase threshold so the next mechanic can trigger.
+      amount = Math.min(amount, Math.max(0, this.bossHp - Math.floor(this.bossMaxHp * nextPhase.hpThreshold)));
+    }
     if (amount > 0) this.bossHitSequence++;
+    this.effectiveDamageDealt += Math.min(this.bossHp, amount);
     this.bossHp = Math.max(0, this.bossHp - amount);
     if (this.trainingDummy) {
       const reactionDamage = Math.min(amount, Math.max(0, reactionShare));
@@ -5550,7 +5590,10 @@ export class CombatSimulation {
       const nextPhase = this.baseBoss.phases[nextIdx];
       if (ratio <= nextPhase.hpThreshold) {
         this.bossPhaseIndex = nextIdx;
-        this.bossTelegraph = null;
+        if (!this.bossTelegraph?.committed) this.bossTelegraph = null;
+        if (this.isArenaBossFight() && this.baseBoss.recommendedLevel >= 16) {
+          this.pendingPhaseCounter = true;
+        }
         this.triggerImpactSlowMo(0.065);
         this.emitVfx({
           type: 'phase_shift',
@@ -5993,12 +6036,62 @@ export class CombatSimulation {
       }
     }
 
-    if (this.bossStunned > 0 || this.bossPosture.staggered) return;
-
     const phase = this.baseBoss.phases[this.bossPhaseIndex] ?? this.baseBoss.phases[0];
     const speedFactor = 1 - this.bossSlowRatio * 0.45;
     const isEnraged = this.elapsedTime >= this.baseBoss.enrageTime;
     const enrageMult = isEnraged ? 1.65 : 1.0;
+
+    // A queued phase counter has priority. Keep enough time for the dodge cooldown before the enrage impact.
+    if (this.pendingPhaseCounter && !this.bossTelegraph?.committed) {
+      this.pendingPhaseCounter = false;
+      this.nextEnragePulseAt = Math.max(this.nextEnragePulseAt, this.elapsedTime + 2.65);
+      this.bossAttackSequence++;
+      this.bossTelegraph = {
+        id: `tg_phase_${this.nextEventId++}`,
+        type: 'arena_pulse',
+        x: this.playerX,
+        z: this.playerZ,
+        radius: 4.6,
+        elapsed: 0,
+        duration: 1.15,
+        damage: Math.round(this.baseBoss.attack * phase.damageMult * 1.05),
+        element: this.bossChaosPhaseElement ?? this.baseBoss.element,
+        label: 'Xung Chấn Chuyển Pha · Ra khỏi vòng!',
+        interruptible: false,
+        committed: true,
+      };
+    } else if (this.isArenaBossFight() && this.baseBoss.recommendedLevel >= 16 && isEnraged &&
+        this.elapsedTime >= this.nextEnragePulseAt && !this.bossTelegraph?.committed) {
+      this.nextEnragePulseAt = this.elapsedTime + 6;
+      this.bossAttackSequence++;
+      this.bossTelegraph = {
+        id: `tg_enrage_${this.nextEventId++}`,
+        type: 'arena_pulse',
+        x: 0,
+        z: 0,
+        radius: ARENA_RADIUS,
+        elapsed: 0,
+        duration: 1.25,
+        damage: Math.round(this.baseBoss.attack * phase.damageMult * 1.8),
+        element: this.bossChaosPhaseElement ?? this.baseBoss.element,
+        label: 'Cuồng Nộ Toàn Sân · Né đúng nhịp!',
+        interruptible: false,
+        committed: true,
+        requiresTimedDodge: true,
+      };
+    }
+
+    if (this.bossTelegraph?.committed) {
+      this.bossTelegraph.elapsed += dt;
+      if (this.bossTelegraph.elapsed >= this.bossTelegraph.duration) {
+        const telegraph = this.bossTelegraph;
+        this.bossTelegraph = null;
+        this.resolveBossTelegraph(telegraph);
+      }
+      return;
+    }
+
+    if (this.bossStunned > 0 || this.bossPosture.staggered) return;
 
     // Periodic unique mechanic trigger for Guardians with signature arena mechanics
     this.bossMechanicTimer -= dt;
@@ -6024,7 +6117,7 @@ export class CombatSimulation {
       if (this.bossTelegraph.elapsed >= this.bossTelegraph.duration) {
         const tg = this.bossTelegraph;
         this.bossTelegraph = null;
-        this.resolveBossTelegraph(tg, enrageMult);
+        this.resolveBossTelegraph(tg);
       }
       return;
     }
@@ -6152,31 +6245,31 @@ export class CombatSimulation {
 
   private resolveBossTelegraph(
     tg: BossTelegraph,
-    enrageMult: number,
     sourceEnemy?: DungeonEnemyRuntime,
   ) {
     // Check Opposite Safe Zone protection (Solaris / Umbrax)
-    const inSafeZone = this.thermalCores.some(
+    const inSafeZone = !tg.committed && this.thermalCores.some(
       (c) => c.kind === 'safe_zone' && Math.hypot(this.playerX - c.x, this.playerZ - c.z) <= (c.radius ?? 3.0),
     );
     const dist = Math.hypot(this.playerX - tg.x, this.playerZ - tg.z);
     const hit = !inSafeZone && dist <= tg.radius;
+    const invulnerable = this.playerInvuln > 0;
 
     this.emitVfx({
       type: 'boss_hit',
       element: tg.element,
       toX: tg.x,
       toZ: tg.z,
-      damage: hit ? tg.damage : 0,
+      damage: hit && !invulnerable ? tg.damage : 0,
       colorHex: ELEMENTS[tg.element].colorHex,
       label: hit ? undefined : inSafeZone ? 'AN TOÀN TRONG VÒNG!' : 'NÉ THÀNH CÔNG!',
     });
 
     if (hit) {
-      if (this.playerInvuln > 0) {
+      if (invulnerable) {
         this.registerPerfectDodge(10);
       } else {
-        this.applyDamageToPlayer(tg.damage * enrageMult, tg.element, sourceEnemy ?? undefined);
+        this.applyDamageToPlayer(tg.damage, tg.element, sourceEnemy);
         // Vampiric Pulse Elite Affix: heals 8% max HP when telegraph hits Mage
         if (sourceEnemy && sourceEnemy.isAlive && sourceEnemy.affixes.includes('vampiric_pulse')) {
           const heal = Math.round(sourceEnemy.maxHp * 0.08);
@@ -6189,7 +6282,7 @@ export class CombatSimulation {
     // Spawn lingering hazard zone on Lava / Poison / Arena Pulse skills
     const phase = this.baseBoss.phases[this.bossPhaseIndex] ?? this.baseBoss.phases[0];
     if (
-      !sourceEnemy &&
+      !sourceEnemy && !tg.committed &&
       (phase.specialMechanic === 'lava_zones' || phase.specialMechanic === 'poison_spores' || tg.type === 'arena_pulse') &&
       this.hazards.filter((h) => !h.isPlayerOwned).length < 3
     ) {
@@ -6208,7 +6301,8 @@ export class CombatSimulation {
   }
 
   private registerPerfectDodge(ultBonus: number) {
-    if (this.perfectDodgeAwardedThisDash) return;
+    if (this.perfectDodgeAwardedThisDash ||
+        (this.isArenaBossFight() && this.elapsedTime >= this.dodgeInvulnerableUntil)) return;
     this.perfectDodgeAwardedThisDash = true;
     this.perfectDodgeCount += 1;
     this.perfectDodgeCounterTimer = 3.5; // Next spell deals +50% Posture damage!
@@ -6489,6 +6583,8 @@ export class CombatSimulation {
         return;
       }
     }
+    if (this.isArenaBossFight() && this.strategy === 'survival' && this.bossTelegraph &&
+        isTimedDodgeInTelegraph(this.playerX, this.playerZ, this.bossTelegraph)) return;
 
     const activePosture = this.isDungeonMode() ? activeDungeonTarget?.posture : this.bossPosture;
     const targetHpRatio = this.isDungeonMode()

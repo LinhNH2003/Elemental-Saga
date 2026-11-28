@@ -7,6 +7,7 @@ import {
   DEFAULT_CLEAR_SPEED_SNAPSHOT,
   DEFAULT_RESTED_INSIGHT,
   MAX_ACTIVE_MUTATORS,
+  MAX_CLEAR_SPEED_IDLE_BONUS,
   MAX_MUTATOR_LOOT_MULTIPLIER,
   PINNACLE_BOSSES,
   PINNACLE_UNLOCK_LEVEL,
@@ -14,6 +15,7 @@ import {
   TOWER_MUTATORS,
   TOWER_MUTATOR_UNLOCK_FLOOR,
   computeTowerMutatorProfile,
+  getClearSpeedIdleBonus,
   getDailyRiftSeed,
   getWeeklyRiftSeed,
   isPinnacleUnlocked,
@@ -1310,10 +1312,10 @@ export const IdlePanel: React.FC<{
                   <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5">
                     <div className="text-[10px] text-[#9cb0cf] font-bold uppercase">Active → Idle (Clear-Speed)</div>
                     <div className="text-sm font-extrabold text-[#4ade80] mt-0.5">
-                      +{Math.round((clearSpeed.idleBonusRatio ?? 0) * 100)}% Sản Lượng Idle
+                      +{Math.round(getClearSpeedIdleBonus(clearSpeed) * 100)}% Sản Lượng Idle
                     </div>
                     <div className="text-[10px] text-[#8fa4c4] mt-0.5">
-                      DPS Kỷ Lục: {clearSpeed.bestClearDps.toLocaleString()} (Tối đa +45%)
+                      DPS Kỷ Lục: {clearSpeed.bestClearDps.toLocaleString()} (Tối đa +{Math.round(MAX_CLEAR_SPEED_IDLE_BONUS * 100)}%)
                     </div>
                   </div>
                   <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5">

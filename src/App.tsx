@@ -598,12 +598,12 @@ export function App() {
         }
 
         const nextHighestFloor =
-          sim.mode === 'rift'
-            ? prev.progression.highestTowerFloor ?? 1
-            : Math.max(
+          sim.mode === 'tower'
+            ? Math.max(
                 prev.progression.highestTowerFloor ?? 1,
                 highestClearedFloor > 0 ? highestClearedFloor + 1 : 1,
-              );
+              )
+            : prev.progression.highestTowerFloor ?? 1;
 
         const nextClearSpeed =
           highestClearedFloor > 0
@@ -1583,13 +1583,15 @@ export function App() {
     setCombatSnapshot(snap);
     const nextFloor = snap.dungeon?.floor ?? previousFloor;
     if (nextFloor === previousFloor) return;
-    commitSave((prev) => ({
-      ...prev,
-      progression: {
-        ...prev.progression,
-        highestTowerFloor: Math.max(prev.progression.highestTowerFloor ?? 1, nextFloor),
-      },
-    }));
+    if (sim.mode === 'tower') {
+      commitSave((prev) => ({
+        ...prev,
+        progression: {
+          ...prev.progression,
+          highestTowerFloor: Math.max(prev.progression.highestTowerFloor ?? 1, nextFloor),
+        },
+      }));
+    }
     soundEngine.playVictory();
     showToast(`Tiến vào ${snap.dungeon?.floorName ?? `Tầng ${nextFloor}`} — chỉ số & đồ giữ nguyên!`);
   }, [commitSave, showToast]);

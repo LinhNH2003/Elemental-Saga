@@ -320,8 +320,7 @@ test('Doc 03.2b: Dynamic Room Events execute properly inside CombatSimulation (S
 // 3. ACTIVE x IDLE BIDIRECTIONAL SYNERGY (Clear-Speed, Contracts, Rested Insight)
 // ============================================================================
 
-test('Doc 03.3: Offline calculator applies Clear-Speed Snapshot (<= +45%), awards DungeonContract, and converts >8h overflow to Rested Insight (<= 30m)', () => {
-  // Clear-Speed bonus caps strictly at +45%
+test('Offline Clear-Speed bonus caps at 25%, awards a DungeonContract and preserves Rested Insight overflow', () => {
   assert.equal(computeClearSpeedIdleBonus(0), 0);
   assert.ok(computeClearSpeedIdleBonus(250) > 0.1);
   assert.equal(computeClearSpeedIdleBonus(999_999), MAX_CLEAR_SPEED_IDLE_BONUS);
@@ -341,7 +340,7 @@ test('Doc 03.3: Offline calculator applies Clear-Speed Snapshot (<= +45%), award
   const rested = addRestedInsightSeconds(undefined, 99999);
   assert.equal(rested.remainingSeconds, MAX_RESTED_INSIGHT_SECONDS);
 
-  // Compare offline yields with 0% vs +45% Clear-Speed Snapshot over 10h
+  // A stored bonus from an existing save respects the new ceiling.
   const now = 1_700_000_000_000;
   const saveBase = createInitialSave(now - 10 * 3600 * 1000, 'fire');
   saveBase.idle.activity = 'expedition';
@@ -357,7 +356,7 @@ test('Doc 03.3: Offline calculator applies Clear-Speed Snapshot (<= +45%), award
 
   const saveFast = createInitialSave(now - 10 * 3600 * 1000, 'fire');
   saveFast.idle.activity = 'expedition';
-  saveFast.progression.clearSpeed = updateClearSpeedSnapshot(undefined, 5000, 10, 'boss');
+  saveFast.progression.clearSpeed = { ...snap, idleBonusRatio: 0.45 };
   const reportFast = calculateOfflineRewards(saveFast, now, 1);
   assert.ok(reportFast);
   assert.equal(reportFast.clearSpeedBonusRatio, MAX_CLEAR_SPEED_IDLE_BONUS);
@@ -367,7 +366,7 @@ test('Doc 03.3: Offline calculator applies Clear-Speed Snapshot (<= +45%), award
   );
   assert.ok(
     reportFast.essence <= Math.round(reportBase.essence * (1 + MAX_CLEAR_SPEED_IDLE_BONUS) + 5),
-    'Idle boost must not exceed +45% cap',
+    'Idle boost must not exceed the current cap',
   );
 
   // Rested Insight grants +25% EXP in rollEnemyLootDrop
@@ -390,6 +389,21 @@ test('Doc 03.3: Offline calculator applies Clear-Speed Snapshot (<= +45%), award
     restedInsightActive: true,
   });
   assert.ok(dropWithRested.exp > dropNoRested.exp, 'Rested Insight must grant +25% EXP');
+});
+
+test('offline rewards require a full cycle and early expeditions grant the reduced EXP', () => {
+  const save = createInitialSave(0);
+  for (const seconds of [60, 95, 109]) {
+    assert.equal(calculateOfflineRewards(save, seconds * 1000), null);
+  }
+  const firstCycle = calculateOfflineRewards(save, 110_000);
+  assert.equal(firstCycle?.cyclesCompleted, 1);
+  assert.equal(firstCycle.exp, 26);
+  assert.equal(calculateOfflineRewards(save, MAX_OFFLINE_SECONDS * 1000)?.exp, 6786);
+
+  save.idle.activity = 'boss_farm';
+  assert.equal(calculateOfflineRewards(save, 94_000), null);
+  assert.equal(calculateOfflineRewards(save, 95_000)?.exp, 24);
 });
 
 // ============================================================================

@@ -119,7 +119,7 @@ test('HUD prediction matches actual direct interrupts in the arena and Tower, in
 });
 
 test('equipment comparison reports base and affix deltas and both set thresholds', () => {
-  const original = STARTER_EQUIPMENT[0];
+  const original = { ...STARTER_EQUIPMENT[0], enhanceLevel: 1 };
   const upgraded: EquipmentItem = {
     ...original, uid: 'candidate', basePower: original.basePower + 10,
     setId: 'reaction', affixes: [{ id: 'crit-new', stat: 'critRate', value: 4, label: 'Chí Mạng', isPercent: true }],

@@ -139,9 +139,7 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
         affixes: item.affixes.map((a) => ({ ...a })),
         sockets: item.sockets ? [...item.sockets] : createDefaultSockets(item.rarity),
       })),
-      relics: {
-        relic_prism_heart: 1,
-      },
+      relics: {},
       materials: {
         fire: starter.element === 'fire' ? 10 : 5,
         water: starter.element === 'water' ? 10 : 5,

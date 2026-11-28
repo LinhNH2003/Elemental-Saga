@@ -8,6 +8,8 @@ import { getEquipmentCandidates, getStatsWithoutEquipment } from '../sim/equipme
 test('equipment options stay in the requested slot and project the actual set and stat changes', () => {
   const save = createInitialSave();
   const staff = save.inventory.items.find((item) => item.uid === save.inventory.equipped.staff)!;
+  const robe = save.inventory.items.find((item) => item.uid === save.inventory.equipped.robe)!;
+  robe.setId = staff.setId;
   const candidate: EquipmentItem = {
     ...staff,
     uid: 'mana-staff',

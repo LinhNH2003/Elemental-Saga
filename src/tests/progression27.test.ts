@@ -257,7 +257,10 @@ test('Contextual Ice, Light, Earth and Dark aspects alter the actual enemy damag
   assert.ok(light.aspect.totalDamageDealt > light.baseline.totalDamageDealt * 1.23);
   const earth = compare('earth_basic', 'earth_stagger_crush');
   assert.ok(earth.aspect.bossPosture.posture < earth.baseline.bossPosture.posture);
-  const dark = compare('dark_basic', 'dark_execute_reap', (sim) => { sim.bossHp = sim.bossMaxHp * 0.3; });
+  const dark = compare('dark_basic', 'dark_execute_reap', (sim) => {
+    sim.bossPhaseIndex = 1;
+    sim.bossHp = sim.bossMaxHp * 0.3;
+  });
   assert.ok(dark.aspect.totalDamageDealt > dark.baseline.totalDamageDealt * 1.33);
 });
 
