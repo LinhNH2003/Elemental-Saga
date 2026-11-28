@@ -21,6 +21,7 @@ import {
   DungeonRoomEvent,
   DungeonRoomEventKind,
   DungeonRoomRect,
+  DungeonTerrainRect,
   ElementId,
   EnemyAffixId,
   EnemyArchetype,
@@ -124,6 +125,7 @@ export interface DungeonEnemySpawn {
   aggroRadius: number;
   attackRange: number;
   attackInterval: number;
+  attackDelay?: number;
   affixes?: EnemyAffixId[];
   bossDef?: BossDef;
 }
@@ -198,6 +200,7 @@ function getAreaPrimaryElement(area: AreaDef, boss: BossDef, rng: SeededRandom):
 }
 
 export interface GenerateDungeonOptions {
+  openingTowerFloor?: boolean;
   mutators?: TowerMutatorId[];
   contract?: DungeonContract | null;
   customSeed?: number;
@@ -256,10 +259,7 @@ export function validateRoomEventPlacement(layout: DungeonFloorLayout): boolean 
 }
 
 /**
- * Generates a wide (~54m x 64m), multi-chamber explorable dungeon/tower floor
- * with safe south spawn, central atrium, optional left/right treasure wings with Big Elites,
- * dynamic room events (Shrine, Cursed Chest, Pact Altar, Secret Rift),
- * and a spacious northern Boss Sanctum housing the Floor Guardian & Next-Floor Portal.
+ * Both wings lead north to the forecourt. Either wing guardian opens the sanctum.
  */
 export function generateDungeonFloor(
   floor: number,
@@ -275,27 +275,33 @@ export function generateDungeonFloor(
   const rng = new SeededRandom(baseSeed);
   const mutatorProfile = computeTowerMutatorProfile(options?.mutators);
   const { area, boss } = getTowerFloorTheme(safeFloor, forcedAreaId);
-  const variant = (safeFloor + (typeof options?.customSeed === 'number' ? options.customSeed % 3 : 0)) % 3;
-
-  // Wide overlapping chambers & corridors (>= 6.6m corridor width for smooth movement & camera framing)
-  const wingZ = variant === 1 ? -4 : variant === 2 ? 6 : 2;
+  const openingTowerFloor = safeFloor === 1 && options?.openingTowerFloor === true;
+  const variant = Math.abs(baseSeed % 3);
+  const wingZ = [-2, 2, 6][variant];
+  const mistSide = baseSeed % 2 === 0 ? -1 : 1;
+  const wingX = 29;
+  const forecourtZ = -34;
+  const sanctumZ = -60;
   const rooms: DungeonRoomRect[] = [
-    // South Entry Hall (safe player spawn facing North)
-    { id: 'entry', name: 'Sảnh Nhập Tháp', role: 'entry', x: 0, z: 22, w: 14, d: 12 },
-    // South-to-Center Grand Corridor
-    { id: 'corr_s', name: 'Hành Lang Nam', role: 'corridor', x: 0, z: 13.5, w: 7.4, d: 9 },
-    // Central Atrium (first big multi-pack clash)
-    { id: 'atrium', name: 'Đại Sảnh Trung Tâm', role: 'atrium', x: 0, z: 2, w: 18, d: 16 },
-    // West Wing Corridor + Treasure Chamber
-    { id: 'corr_w', name: 'Hành Lang Tây', role: 'corridor', x: -12, z: wingZ, w: 8, d: 6.8 },
-    { id: 'wing_w', name: 'Kho Báu Cánh Tây', role: 'wing', x: -20.5, z: wingZ, w: 13, d: 13 },
-    // East Wing Corridor + Treasure Chamber
-    { id: 'corr_e', name: 'Hành Lang Đông', role: 'corridor', x: 12, z: wingZ, w: 8, d: 6.8 },
-    { id: 'wing_e', name: 'Kho Báu Cánh Đông', role: 'wing', x: 20.5, z: wingZ, w: 13, d: 13 },
-    // Center-to-North Boss Corridor
-    { id: 'corr_n', name: 'Hành Lang Bắc', role: 'corridor', x: 0, z: -9, w: 7.6, d: 9 },
-    // North Boss Sanctum + Next-Floor Portal
-    { id: 'sanctum', name: 'Điện Thủ Hộ', role: 'sanctum', x: 0, z: -20, w: 20, d: 16 },
+    { id: 'entry', name: 'Sảnh Nhập Tháp', role: 'entry', x: 0, z: 24, w: 16, d: 14 },
+    { id: 'corr_s', name: 'Hành Lang Nam', role: 'corridor', x: 0, z: 14, w: 8, d: 12 },
+    { id: 'atrium', name: 'Đại Sảnh Trung Tâm', role: 'atrium', x: 0, z: 3, w: 22, d: 17 },
+    { id: 'corr_w', name: 'Hành Lang Tây', role: 'corridor', x: -16, z: wingZ, w: 16, d: 8 },
+    { id: 'wing_w', name: 'Kho Báu Cánh Tây', role: 'wing', x: -wingX, z: wingZ, w: 20, d: 18 },
+    { id: 'corr_e', name: 'Hành Lang Đông', role: 'corridor', x: 16, z: wingZ, w: 16, d: 8 },
+    { id: 'wing_e', name: 'Kho Báu Cánh Đông', role: 'wing', x: wingX, z: wingZ, w: 20, d: 18 },
+    ...([-1, 1] as const).flatMap((side): DungeonRoomRect[] => {
+      const direction = side < 0 ? 'Tây' : 'Đông';
+      return [
+        { id: `bridge_${side}`, name: `Cầu Cánh ${direction}`, role: 'corridor', x: side * wingX,
+          z: (wingZ + forecourtZ) / 2, w: 10, d: wingZ - forecourtZ + 4 },
+        { id: `gallery_${side}`, name: `Hành Lang Bắc ${direction}`, role: 'corridor', x: side * 18,
+          z: forecourtZ, w: 26, d: 10 },
+      ];
+    }),
+    { id: 'forecourt', name: 'Tiền Điện Cổ Ngữ', role: 'atrium', x: 0, z: forecourtZ, w: 23, d: 16 },
+    { id: 'corr_n', name: 'Cổng Phong Ấn', role: 'corridor', x: 0, z: -45, w: 10, d: 16 },
+    { id: 'sanctum', name: 'Điện Thủ Hộ', role: 'sanctum', x: 0, z: sanctumZ, w: 24, d: 20 },
   ];
 
   // Decorative perimeter pillars, braziers & crystals placed cleanly outside walkable centerlines
@@ -308,21 +314,19 @@ export function generateDungeonFloor(
     { x: 7.2, z: 8.2, kind: 'brazier' },
     { x: -7.2, z: -4.2, kind: 'pillar' },
     { x: 7.2, z: -4.2, kind: 'pillar' },
-    { x: -25.2, z: wingZ - 4.6, kind: 'crystal' },
-    { x: -25.2, z: wingZ + 4.6, kind: 'brazier' },
-    { x: 25.2, z: wingZ - 4.6, kind: 'crystal' },
-    { x: 25.2, z: wingZ + 4.6, kind: 'brazier' },
-    { x: -8.2, z: -13.8, kind: 'brazier' },
-    { x: 8.2, z: -13.8, kind: 'brazier' },
-    { x: -8.2, z: -26.2, kind: 'crystal' },
-    { x: 8.2, z: -26.2, kind: 'crystal' },
+    ...[-1, 1].flatMap((side): DungeonProp[] => [
+      { x: side * (wingX + 7), z: wingZ - 6.5, kind: 'crystal' },
+      { x: side * (wingX + 7), z: wingZ + 6.5, kind: 'brazier' },
+      { x: side * 9, z: forecourtZ - 5.5, kind: 'brazier' },
+      { x: side * 10, z: sanctumZ - 7, kind: 'crystal' },
+    ]),
   ];
 
   // Deterministic 1-2 Dynamic Room Events strictly inside wing_w / wing_e (NEVER entry or sanctum)
   const events: DungeonRoomEvent[] = [];
   const candidateSlots: { roomId: 'wing_w' | 'wing_e'; x: number; z: number }[] = [
-    { roomId: 'wing_w', x: -23.6, z: wingZ },
-    { roomId: 'wing_e', x: 23.6, z: wingZ },
+    { roomId: 'wing_w', x: -wingX - 5, z: wingZ + 3.5 },
+    { roomId: 'wing_e', x: wingX + 5, z: wingZ + 3.5 },
   ];
   const standardEventPool: DungeonRoomEventKind[] = [
     'elemental_shrine',
@@ -375,16 +379,22 @@ export function generateDungeonFloor(
     floor: safeFloor,
     areaId: area.id,
     floorName: `Tầng ${safeFloor} · ${FLOOR_TITLES[(safeFloor - 1) % FLOOR_TITLES.length]} (${area.name})`,
-    minX: -27.5,
-    maxX: 27.5,
-    minZ: -28.5,
-    maxZ: 28.5,
+    minX: Math.min(...rooms.map((room) => room.x - room.w / 2)),
+    maxX: Math.max(...rooms.map((room) => room.x + room.w / 2)),
+    minZ: Math.min(...rooms.map((room) => room.z - room.d / 2)),
+    maxZ: Math.max(...rooms.map((room) => room.z + room.d / 2)),
     rooms,
     props,
+    terrain: [
+      { id: 'rubble_atrium', kind: 'rubble', x: mistSide * 6.8, z: -1, w: 3, d: 4 },
+      { id: 'rubble_forecourt', kind: 'rubble', x: -mistSide * 5.8, z: forecourtZ, w: 4, d: 5 },
+      { id: 'mist_bridge', kind: 'mist', x: mistSide * wingX, z: (wingZ + forecourtZ) / 2, w: 4.5, d: 9 },
+    ],
+    guardianGate: { x: 0, z: -44, w: 10, d: 1.3, guardianIds: [], open: false },
     spawnX: 0,
     spawnZ: 23.2,
     portalX: 0,
-    portalZ: -26.0,
+    portalZ: sanctumZ - 7.5,
     events,
   };
 
@@ -421,7 +431,8 @@ export function generateDungeonFloor(
     });
   };
 
-  const addElite = (x: number, z: number, archetype: 'brute' | 'warden', el: ElementId) => {
+  const addElite = (x: number, z: number, archetype: 'brute' | 'warden', el: ElementId, guardsGate = false) => {
+    const openingGuardian = openingTowerFloor && guardsGate;
     const affixes = rollEliteAffixes(safeFloor, () => rng.next());
     // Doc 03 §2.1: volatile_foes grants +1 extra distinct Affix to every Elite
     if (mutatorProfile.extraEliteAffix > 0) {
@@ -431,8 +442,10 @@ export function generateDungeonFloor(
         affixes.push(remaining.splice(idx, 1)[0]);
       }
     }
+    const id = `elite_f${safeFloor}_${seq++}`;
+    if (guardsGate) layout.guardianGate.guardianIds.push(id);
     spawns.push({
-      id: `elite_f${safeFloor}_${seq++}`,
+      id,
       name: ELITE_WARDEN_NAMES[el],
       tier: 'elite',
       archetype,
@@ -440,13 +453,14 @@ export function generateDungeonFloor(
       x,
       z,
       radius: 1.48,
-      hp: Math.round(780 * floorScale),
-      attack: Math.round(32 * atkScale),
+      hp: Math.round((openingGuardian ? 2050 : 780) * floorScale),
+      attack: Math.round((openingGuardian ? 65 : 32) * atkScale),
       def: Math.round(24 + safeFloor * 4.2),
       moveSpeed: 3.1,
       aggroRadius: 14.5,
-      attackRange: archetype === 'warden' ? 6.5 : 3.2,
-      attackInterval: 2.75,
+      attackRange: openingGuardian ? 10.2 : archetype === 'warden' ? 6.5 : 3.2,
+      attackInterval: openingGuardian ? 2.6 : 2.75,
+      attackDelay: openingGuardian ? 0.15 : undefined,
       affixes,
     });
   };
@@ -462,34 +476,37 @@ export function generateDungeonFloor(
   addElite(0, 2.2, 'brute', primaryEl);
 
   // 3. West Wing Farming Chamber (2 small mobs + 1 Big Elite)
-  addSmallMob(-18.2, wingZ + 2.8, 'swarmer', altEl);
-  addSmallMob(-22.5, wingZ - 2.6, 'ranged', primaryEl);
-  addElite(-19.2, wingZ, 'warden', altEl);
+  addSmallMob(-wingX + 5.3, wingZ + 2.8, 'swarmer', altEl);
+  addSmallMob(-wingX - 2.5, wingZ - 3.6, 'ranged', primaryEl);
+  addElite(-wingX, wingZ - 2, 'warden', altEl, true);
 
   // 4. East Wing Farming Chamber (2 small mobs + 1 Big Elite)
-  addSmallMob(18.2, wingZ - 2.6, 'swarmer', primaryEl);
-  addSmallMob(22.5, wingZ + 2.8, 'ranged', altEl);
-  addElite(19.2, wingZ, 'brute', primaryEl);
+  addSmallMob(wingX - 5.3, wingZ - 2.6, 'swarmer', primaryEl);
+  addSmallMob(wingX + 2.5, wingZ + 2.8, 'ranged', altEl);
+  addElite(wingX, wingZ - 2, 'brute', primaryEl, true);
+
+  addSmallMob(0, forecourtZ, 'trapper', altEl);
 
   // Doc 03 §2.1: elite_swarm spawns +2 additional Elites (4 Elite clusters across the floor)
   if (mutatorProfile.extraElitePacks > 0) {
-    addElite(-4.6, -2.2, 'warden', altEl);
-    addElite(4.6, -2.2, 'brute', primaryEl);
+    addElite(-3.5, -2.2, 'warden', altEl);
+    addElite(3.5, -2.2, 'brute', primaryEl);
   }
   if (options?.branch === 'elite_vault') {
-    addElite(-3.25, -8.7, 'warden', altEl);
-    addElite(3.25, -8.7, 'brute', primaryEl);
+    addElite(-wingX, wingZ + 4.8, 'warden', altEl);
+    addElite(wingX, wingZ + 4.8, 'brute', primaryEl);
   }
   if (options?.modifiers?.includes('rift_twin_elites')) {
-    addElite(-5.1, -20.7, 'warden', altEl);
-    addElite(5.1, -20.7, 'brute', primaryEl);
+    addElite(-5.1, sanctumZ, 'warden', altEl);
+    addElite(5.1, sanctumZ, 'brute', primaryEl);
   }
 
   // 5. North Boss Sanctum (2 small escorts + Floor Guardian Boss)
-  addSmallMob(-5.2, -16.2, 'ranged', altEl);
-  addSmallMob(5.2, -16.2, 'swarmer', primaryEl);
+  addSmallMob(-5.2, sanctumZ + 4.5, 'ranged', altEl);
+  addSmallMob(5.2, sanctumZ + 4.5, 'swarmer', primaryEl);
 
-  const scaledBossHp = Math.round(Math.max(1350, boss.maxHp * 0.55) * (1 + (safeFloor - 1) * 0.25));
+  const scaledBossHp = openingTowerFloor ? 4850
+    : Math.round(Math.max(1350, boss.maxHp * 0.55) * (1 + (safeFloor - 1) * 0.25));
   spawns.push({
     id: `boss_f${safeFloor}_${boss.id}`,
     name: `${boss.name} · Tầng ${safeFloor}`,
@@ -497,55 +514,69 @@ export function generateDungeonFloor(
     archetype: 'boss',
     element: boss.element,
     x: 0,
-    z: -20.4,
+    z: sanctumZ,
     radius: 2.15,
     hp: scaledBossHp,
-    attack: Math.round(Math.max(30, boss.attack * 0.72) * atkScale),
+    attack: openingTowerFloor ? 86 : Math.round(Math.max(30, boss.attack * 0.72) * atkScale),
     def: Math.round(boss.def * 0.7 + safeFloor * 3.5),
     moveSpeed: 2.55,
     aggroRadius: 15.5,
     attackRange: 10.5,
     attackInterval: Math.max(1.8, (boss.phases[0]?.attackInterval ?? 3.0) * 0.92),
+    attackDelay: openingTowerFloor ? 0.15 : undefined,
     bossDef: boss,
   });
 
   const biomeObjects = generateBiomeObjects(area.id, [
     { x: -2.8, z: 10.8 },
-    { x: 2.8, z: -4.3 },
-    { x: -18.6, z: wingZ + 4.5 },
-    { x: 18.6, z: wingZ + 4.5 },
-    { x: 5.8, z: -23.8 },
+    { x: 2.8, z: -2.5 },
+    { x: -wingX + 3, z: wingZ + 5.2 },
+    { x: wingX - 3, z: wingZ + 5.2 },
+    { x: 6.8, z: sanctumZ - 4.5 },
   ], options?.modifiers?.includes('rift_arcane_storm'));
   return { layout, area, boss, spawns, biomeObjects };
 }
 
-/** Checks whether a circle centered at (x, z) lies inside the union of dungeon rooms. */
+export const DUNGEON_MIST_MOVE_MULTIPLIER = 0.58;
+
+function withinRect(x: number, z: number, rect: DungeonTerrainRect, margin = 0): boolean {
+  return Math.abs(x - rect.x) <= rect.w / 2 + margin && Math.abs(z - rect.z) <= rect.d / 2 + margin;
+}
+
+export function isInDungeonMist(x: number, z: number, layout: DungeonFloorLayout): boolean {
+  return layout.terrain.some((terrain) => terrain.kind === 'mist' && withinRect(x, z, terrain));
+}
+
+function intersectsSolidTerrain(x: number, z: number, margin: number, layout: DungeonFloorLayout): boolean {
+  return (!layout.guardianGate.open && withinRect(x, z, layout.guardianGate, margin)) ||
+    layout.terrain.some((terrain) => terrain.kind === 'rubble' && withinRect(x, z, terrain, margin));
+}
+
+/** Checks whether an entity stays on the floor and clear of solid terrain. */
 export function isPointInDungeon(
   x: number,
   z: number,
   margin: number,
   layout: DungeonFloorLayout,
 ): boolean {
-  const m = Math.max(0.2, margin);
-  // Sample center + 4 cardinal edge points against the union of rooms so corridor seams never block movement
-  const pts: [number, number][] = [
-    [x, z],
-    [x + m, z],
-    [x - m, z],
-    [x, z + m],
-    [x, z - m],
-  ];
-  for (const [px, pz] of pts) {
-    let insideAny = false;
-    for (const r of layout.rooms) {
-      const halfW = r.w * 0.5;
-      const halfD = r.d * 0.5;
-      if (px >= r.x - halfW && px <= r.x + halfW && pz >= r.z - halfD && pz <= r.z + halfD) {
-        insideAny = true;
-        break;
-      }
-    }
-    if (!insideAny) return false;
+  const m = Math.max(0, margin);
+  if (intersectsSolidTerrain(x, z, m, layout)) return false;
+  if (layout.rooms.some((room) => withinRect(x, z, room, -m))) return true;
+  if (m === 0) return false;
+  // Sample the cardinal edges across overlapping rooms so an open doorway stays walkable.
+  const inside = (px: number, pz: number) => layout.rooms.some((room) => withinRect(px, pz, room));
+  return inside(x, z) && inside(x + m, z) && inside(x - m, z) && inside(x, z + m) && inside(x, z - m);
+}
+
+export function isDungeonPathClear(
+  fromX: number, fromZ: number, toX: number, toZ: number, margin: number, layout: DungeonFloorLayout,
+): boolean {
+  if (!isPointInDungeon(toX, toZ, margin, layout)) return false;
+  const dx = toX - fromX;
+  const dz = toZ - fromZ;
+  const steps = Math.ceil(Math.hypot(dx, dz) / 0.65);
+  for (let step = 1; step < steps; step++) {
+    if (!isPointInDungeon(fromX + dx * step / steps, fromZ + dz * step / steps, margin, layout)) return false;
   }
   return true;
 }
@@ -559,15 +590,15 @@ export function resolveDungeonCollision(
   radius: number,
   layout: DungeonFloorLayout,
 ): { x: number; z: number } {
-  if (isPointInDungeon(nextX, nextZ, radius, layout)) {
+  if (isDungeonPathClear(prevX, prevZ, nextX, nextZ, radius, layout)) {
     return { x: nextX, z: nextZ };
   }
   // Try X-axis slide
-  if (isPointInDungeon(nextX, prevZ, radius, layout)) {
+  if (isDungeonPathClear(prevX, prevZ, nextX, prevZ, radius, layout)) {
     return { x: nextX, z: prevZ };
   }
   // Try Z-axis slide
-  if (isPointInDungeon(prevX, nextZ, radius, layout)) {
+  if (isDungeonPathClear(prevX, prevZ, prevX, nextZ, radius, layout)) {
     return { x: prevX, z: nextZ };
   }
   // Keep previous valid spot if already valid
@@ -583,11 +614,14 @@ export function resolveDungeonCollision(
     const hd = Math.max(0.5, r.d * 0.5 - radius);
     const cx = Math.max(r.x - hw, Math.min(r.x + hw, nextX));
     const cz = Math.max(r.z - hd, Math.min(r.z + hd, nextZ));
-    const dSq = (cx - nextX) ** 2 + (cz - nextZ) ** 2;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestX = cx;
-      bestZ = cz;
+    const candidates = [{ x: cx, z: cz }, { x: r.x, z: r.z }];
+    for (const candidate of candidates) {
+      const dSq = (candidate.x - nextX) ** 2 + (candidate.z - nextZ) ** 2;
+      if (dSq < bestDistSq && isPointInDungeon(candidate.x, candidate.z, radius, layout)) {
+        bestDistSq = dSq;
+        bestX = candidate.x;
+        bestZ = candidate.z;
+      }
     }
   }
   return { x: bestX, z: bestZ };

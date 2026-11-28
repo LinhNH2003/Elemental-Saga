@@ -22,7 +22,9 @@ Boss là điểm mốc tiến trình vùng và tầng tháp. Mỗi boss có them
 
 Thế giới PvE chính được nâng cấp thành **Tháp Hầm Ngục 3D nhiều tầng** với bản đồ rộng cho từng màn chơi:
 
-- **Bản đồ rộng đa phòng & hành lang:** Mỗi tầng (`generateDungeonFloor`) sinh ra nhiều đại sảnh nối liền bằng hành lang (Sảnh Khởi Đầu, Sảnh Trung Tâm, các Sảnh Nhánh chứa Quái Tinh Anh và Thánh Sảnh Trùm ở phía Bắc) có va chạm tường chính xác và **Minimap góc phải trên** hiển thị vị trí người chơi, quái theo bậc, vật phẩm rơi và cổng tầng.
+- **Bản đồ rộng đa phòng & hành lang:** Mỗi tầng (`generateDungeonFloor`) trải trên khoảng 78 × 101 đơn vị, với 14 phòng và hành lang. Từ Sảnh Trung Tâm, hai cánh Đông và Tây đều có cầu dẫn lên Tiền Điện Cổ Ngữ. Chỉ cần hạ một trong hai **Tinh Anh giữ ấn** để mở khóa lối vào Điện Thủ Hộ.
+- **Địa hình và bản đồ nhỏ:** Đá chắn buộc nhân vật và quái đi vòng. Sương trên một cây cầu làm tốc độ đi bộ giảm 42%. Người chơi có thể né xuyên dải sương hoặc đi sát phần cầu khô. Bản đồ nhỏ có thể phóng to để xem chú giải, hai Tinh Anh giữ ấn và trạng thái cổng. HUD đổi mục tiêu khi cổng mở và báo làm chậm khi người chơi đi vào sương.
+- **Nhịp thử thách ở tầng 1 của Tháp:** Quái ở hành lang đầu là cơ hội thử hai phép khởi đầu. Tinh Anh giữ ấn có đòn địa chấn báo trước và giáp giới hạn sát thương mỗi Tuyệt Kỹ ở 50% máu tối đa của chúng. Aetherion bắt đầu giao chiến khi người chơi đã vào điện. Ở 55% máu, Trùm chuyển pha và tạo xung chấn có cảnh báo. Người chơi cần né khỏi vòng xung chấn, sau đó đối phó với các đòn đánh dồn dập hơn.
 - **Thám hiểm & Farm đồ liên mạch (Zero-Reset):** Người chơi có thể mở bảng **Túi / Chỉ Số** ngay giữa hầm ngục để trang bị ngay món đồ vừa nhặt, cộng điểm `INT / VIT / WIS / AGI`, rồi tiếp tục càn quét.
 - **Chuyển tầng không reset:** Sau khi hạ gục Trùm Tầng, **Cổng Sang Tầng `N+1`** mở ra ở phía Bắc (hoặc bấm nút chuyển tầng trên HUD). Toàn bộ cấp độ, EXP, chỉ số RPG, trang bị và tài nguyên được giữ nguyên khi tiến lên tầng sâu hơn với độ khó và phẩm chất rơi đồ cao hơn.
 

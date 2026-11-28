@@ -6,7 +6,15 @@ import { SeededRandom } from '../core/random';
 import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
 import { computePlayerStats } from '../sim/characterStats';
 import { CombatInitConfig, CombatSimulation } from '../sim/combatSim';
-import { generateDungeonFloor, isPointInDungeon, rollEnemyLootDrop } from '../sim/dungeonMap';
+import {
+  DUNGEON_MIST_MOVE_MULTIPLIER,
+  generateDungeonFloor,
+  isDungeonPathClear,
+  isPointInDungeon,
+  resolveDungeonCollision,
+  rollEnemyLootDrop,
+} from '../sim/dungeonMap';
+import { getDungeonWaypoint } from '../sim/dungeonNavigation';
 import { runTrainingDummy } from '../sim/trainingDummy';
 
 function runSim(config: Partial<CombatInitConfig> = {}) {
@@ -49,6 +57,143 @@ test('all 11 biomes generate deterministic interactables on valid floor space an
     }
   }
   assert.equal(allKinds.size, 7);
+});
+
+test('expanded seeded floors connect both wings to the gate and keep terrain clear of spawns', () => {
+  for (const seed of [11, 12, 13, 14, 15, 16]) {
+    const options = {
+      customSeed: seed,
+      mutators: ['elite_swarm'],
+      branch: 'elite_vault',
+      modifiers: ['rift_twin_elites'],
+    } satisfies NonNullable<Parameters<typeof generateDungeonFloor>[3]>;
+    const { layout, spawns } = generateDungeonFloor(1, undefined, 0, options);
+    assert.deepEqual(layout, generateDungeonFloor(1, undefined, 0, options).layout);
+    assert.ok(layout.maxX - layout.minX >= 78);
+    assert.ok(layout.maxZ - layout.minZ >= 100);
+    const { guardianGate: gate } = layout;
+    const openLayout = { ...layout, guardianGate: { ...gate, open: true } };
+    const south = { x: gate.x, z: gate.z + 2 };
+    const north = { x: gate.x, z: gate.z - 2 };
+    assert.deepEqual(resolveDungeonCollision(north.x, north.z, south.x, south.z, 0.85, layout), south);
+    assert.deepEqual(resolveDungeonCollision(north.x, north.z, south.x, south.z, 0.85, openLayout), north);
+    for (const spawn of spawns) {
+      assert.ok(isPointInDungeon(spawn.x, spawn.z, spawn.radius, layout), spawn.id);
+    }
+    for (const guardianId of gate.guardianIds) {
+      let position = spawns.find((spawn) => spawn.id === guardianId)!;
+      for (let step = 0; step < 10 && position.z !== south.z; step++) {
+        const waypoint = getDungeonWaypoint(position, south, layout);
+        assert.ok(waypoint && (waypoint.x !== position.x || waypoint.z !== position.z), guardianId);
+        assert.ok(isDungeonPathClear(position.x, position.z, waypoint.x, waypoint.z, 0.85, layout));
+        position = { ...position, ...waypoint };
+      }
+      assert.equal(position.x, south.x);
+      assert.equal(position.z, south.z);
+    }
+  }
+});
+
+test('either wing guardian opens the gate, while the portal still requires the boss', () => {
+  for (const guardianIndex of [0, 1]) {
+    const save = createInitialSave(0);
+    const sim = runSim({ playerStats: { ...computePlayerStats(save), spellPower: 8000 } });
+    const start = sim.getSnapshot().dungeon!;
+    const gate = start.layout.guardianGate;
+    assert.equal(sim.advanceToNextFloor(), false);
+    const guardian = start.enemies.find(({ id }) => id === gate.guardianIds[guardianIndex])!;
+    sim.playerX = guardian.x;
+    sim.playerZ = guardian.z - 3;
+    for (let i = 0; i < start.enemies.length && sim.getSnapshot().dungeon!.targetEnemyId !== guardian.id; i++) {
+      sim.cycleTarget();
+    }
+    assert.equal(sim.getSnapshot().dungeon!.targetEnemyId, guardian.id);
+    assert.ok(sim.tryStartCast(0));
+    for (let i = 0; i < 30; i++) sim.step(0.05);
+    const after = sim.getSnapshot().dungeon!;
+    assert.equal(after.layout.guardianGate.open, true);
+    assert.ok(after.enemies.find(({ id }) => id === gate.guardianIds[1 - guardianIndex])?.isAlive);
+    assert.ok(after.bossAlive);
+    assert.equal(after.portal.unlocked, false);
+  }
+});
+
+test('the opening tower keeps the gate and phase two playable through a burst hit, and the pulse can be dodged', () => {
+  const save = createInitialSave(0);
+  const playerStats = { ...computePlayerStats(save), spellPower: 8000 };
+  const damageByResponse: number[] = [];
+
+  for (const dodge of [false, true]) {
+    const sim = runSim({ playerLevel: 1, playerStats, activeRiftModifiers: ['rift_overcharge'] });
+    const dungeon = () => sim.getSnapshot().dungeon!;
+    const boss = () => dungeon().enemies.find((enemy) => enemy.tier === 'boss')!;
+    const target = (id: string) => {
+      for (let i = 0; i < dungeon().enemies.length && dungeon().targetEnemyId !== id; i++) sim.cycleTarget();
+      assert.equal(dungeon().targetEnemyId, id);
+    };
+    const gate = dungeon().layout.guardianGate;
+    const guardian = () => dungeon().enemies.find(({ id }) => id === gate.guardianIds[0])!;
+    sim.playerX = guardian().x;
+    sim.playerZ = guardian().z - 3;
+    target(guardian().id);
+    sim.playerUltimate = 100;
+    assert.ok(sim.triggerUltimate());
+    assert.equal(guardian().maxHp - guardian().hp, Math.floor(guardian().maxHp * 0.5));
+    assert.equal(dungeon().layout.guardianGate.open, false);
+
+    assert.ok(sim.tryStartCast(0));
+    for (let i = 0; i < 20; i++) sim.step(0.05);
+    assert.equal(dungeon().layout.guardianGate.open, true);
+
+    const sanctum = dungeon().layout.rooms.find((room) => room.role === 'sanctum')!;
+    sim.playerX = sanctum.x;
+    sim.playerZ = sanctum.z + sanctum.d / 2 + 1;
+    sim.step(0.05);
+    sim.playerUltimate = 100;
+    assert.ok(sim.triggerUltimate());
+    assert.equal(boss().hp, boss().maxHp);
+
+    sim.playerZ -= 4;
+    sim.step(0.05);
+    target(boss().id);
+    assert.ok(sim.tryStartCast(1));
+    for (let i = 0; i < 20 && !boss().phaseIndex; i++) sim.step(0.05);
+    assert.ok(boss().isAlive);
+    assert.equal(boss().hp, Math.floor(boss().maxHp * 0.55));
+    assert.equal(boss().telegraph?.type, 'arena_pulse');
+    assert.equal(boss().telegraph?.interruptible, false);
+    assert.equal(dungeon().portal.unlocked, false);
+
+    for (let i = 0; i < 30 && (boss().telegraph?.elapsed ?? 1) < 0.95; i++) sim.step(0.05);
+    assert.ok((boss().telegraph?.elapsed ?? 0) >= 0.95);
+    const damageBefore = sim.damageTaken;
+    sim.step(0.05, { moveX: dodge ? 1 : 0, moveZ: 0, dodgeJustPressed: dodge });
+    for (let i = 0; i < 10; i++) sim.step(0.05, { moveX: dodge ? 1 : 0, moveZ: 0 });
+    damageByResponse.push(sim.damageTaken - damageBefore);
+  }
+  assert.ok(damageByResponse[0] > 0);
+  assert.equal(damageByResponse[1], 0);
+});
+
+test('rubble blocks movement and bridge mist slows walking but preserves dodge distance', () => {
+  const sim = runSim();
+  const layout = sim.getSnapshot().dungeon!.layout;
+  const rubble = layout.terrain.find(({ kind }) => kind === 'rubble')!;
+  assert.equal(isPointInDungeon(rubble.x, rubble.z, 0.85, layout), false);
+  const mist = layout.terrain.find(({ kind }) => kind === 'mist')!;
+  const dry = runSim();
+  sim.playerX = mist.x;
+  dry.playerX = mist.x + mist.w / 2 + 1;
+  sim.playerZ = dry.playerZ = mist.z;
+  sim.step(0.05, { moveX: 0, moveZ: -1 });
+  dry.step(0.05, { moveX: 0, moveZ: -1 });
+  const ratio = (mist.z - sim.playerZ) / (mist.z - dry.playerZ);
+  assert.ok(Math.abs(ratio - DUNGEON_MIST_MOVE_MULTIPLIER) < 0.0001);
+  const mistZ = sim.playerZ;
+  const dryZ = dry.playerZ;
+  sim.step(0.05, { moveX: 0, moveZ: -1, dodgeJustPressed: true });
+  dry.step(0.05, { moveX: 0, moveZ: -1, dodgeJustPressed: true });
+  assert.ok(Math.abs((mistZ - sim.playerZ) - (dryZ - dry.playerZ)) < 0.0001);
 });
 
 test('a player on a lotus recovers HP and mana, consumes it once, and waits through the cooldown', () => {

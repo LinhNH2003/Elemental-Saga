@@ -40,6 +40,7 @@ import {
   DungeonContract,
   DungeonDifficulty,
   DungeonFloorLayout,
+  DungeonRoomRect,
   DungeonRewardEvent,
   DungeonRoomEvent,
   DungeonSnapshot,
@@ -101,12 +102,16 @@ import {
 import { applyProgressionToSpell, CombatProgression, getProgressionManaCost, ProgressionCastSpell } from './progression';
 import { resolveDamage } from './damageResolver';
 import {
+  DUNGEON_MIST_MOVE_MULTIPLIER,
   DungeonEnemySpawn,
   generateBiomeObjects,
   generateDungeonFloor,
+  isDungeonPathClear,
+  isInDungeonMist,
   resolveDungeonCollision,
   rollEnemyLootDrop,
 } from './dungeonMap';
+import { getDungeonWaypoint } from './dungeonNavigation';
 import { applyElementalAura, tickAuras } from './reactionEngine';
 import { addUltimateAuras, chooseElementalUltimate, createOmegaSpell, hitsElementalWeakness, OMEGA_MANA_MULTIPLIER, spellCrossesField } from './systemicMagic';
 import type { ElementUsage } from './systemicMagic';
@@ -338,6 +343,8 @@ export class CombatSimulation {
   // Dungeon / Tower Exploration state (active when mode === 'tower' | 'dungeon' | 'rift')
   public towerFloor = 1;
   private dungeonLayout: DungeonFloorLayout | null = null;
+  private unenteredTowerSanctum: DungeonRoomRect | null = null;
+  private autoDungeonPath: { goalX: number; goalZ: number; expires: number; waypoint: { x: number; z: number } | null } | null = null;
   private dungeonEnemies: DungeonEnemyRuntime[] = [];
   private targetEnemyId: string | null = null;
   private lootDrops: WorldLootDrop[] = [];
@@ -907,6 +914,7 @@ export class CombatSimulation {
       this.mode === 'rift' && this.riftSeedCode ? hashRiftSeed(this.riftSeedCode) : undefined;
 
     const generated = generateDungeonFloor(this.towerFloor, forcedArea, this.baseSeed % 1000, {
+      openingTowerFloor: this.isOpeningTowerFloor(),
       mutators: this.mutatorProfile.activeMutators,
       contract: floorContract,
       customSeed,
@@ -914,6 +922,10 @@ export class CombatSimulation {
       branch: this.activeBranchKind,
     });
     this.dungeonLayout = generated.layout;
+    this.unenteredTowerSanctum = this.isOpeningTowerFloor()
+      ? generated.layout.rooms.find((room) => room.role === 'sanctum') ?? null
+      : null;
+    this.autoDungeonPath = null;
     this.biomeObjects = generated.biomeObjects;
     this.biomeObjectDamage.clear();
     this.dungeonEvents = (generated.layout.events ?? []).map((ev) => ({ ...ev }));
@@ -959,7 +971,7 @@ export class CombatSimulation {
         aggroRadius: sp.aggroRadius,
         attackRange: sp.attackRange,
         attackInterval: sp.attackInterval,
-        attackTimer: 1.2 + this.rng.range(0, 1.1),
+        attackTimer: (sp.attackDelay ?? 1.2) + this.rng.range(0, 1.1),
         attackSequence: 0,
         hitSequence: 0,
         auras: [],
@@ -1573,7 +1585,7 @@ export class CombatSimulation {
   public cycleTarget(): void {
     if (!this.isDungeonMode()) return;
     const alive = this.dungeonEnemies
-      .filter((e) => e.isAlive)
+      .filter((e) => this.canTargetDungeonEnemy(e))
       .sort(
         (a, b) =>
           Math.hypot(a.x - this.playerX, a.z - this.playerZ) -
@@ -1589,11 +1601,20 @@ export class CombatSimulation {
     this.syncDungeonTargetToBossFields();
   }
 
+  private isOpeningTowerFloor(): boolean {
+    return this.mode === 'tower' && this.towerFloor === 1;
+  }
+
+  private canTargetDungeonEnemy(enemy: DungeonEnemyRuntime): boolean {
+    return enemy.isAlive && (enemy.tier !== 'boss' ||
+      (Boolean(this.dungeonLayout?.guardianGate.open) && this.unenteredTowerSanctum === null));
+  }
+
   private selectNearestDungeonTarget(): DungeonEnemyRuntime | null {
     let best: DungeonEnemyRuntime | null = null;
     let bestDist = Infinity;
     for (const e of this.dungeonEnemies) {
-      if (!e.isAlive) continue;
+      if (!this.canTargetDungeonEnemy(e)) continue;
       const d = Math.hypot(e.x - this.playerX, e.z - this.playerZ);
       if (d < bestDist) {
         bestDist = d;
@@ -1606,7 +1627,7 @@ export class CombatSimulation {
 
   private getActiveDungeonTarget(): DungeonEnemyRuntime | null {
     if (!this.isDungeonMode()) return null;
-    const current = this.dungeonEnemies.find((e) => e.id === this.targetEnemyId && e.isAlive);
+    const current = this.dungeonEnemies.find((e) => e.id === this.targetEnemyId && this.canTargetDungeonEnemy(e));
     if (current) {
       // Auto-switch if current target is very far and another aggro enemy is right next to player
       const currDist = Math.hypot(current.x - this.playerX, current.z - this.playerZ);
@@ -1999,6 +2020,7 @@ export class CombatSimulation {
   private updatePlayerMovement(dt: number, input: CombatPlayerInput) {
     let mx = input.moveX;
     let mz = input.moveZ;
+    let waypointDistance = Infinity;
 
     if (this.isDungeonMode() && this.dungeonLayout) {
       // Auto-navigation in Dungeon/Tower mode when autoEnabled & player not manually steering
@@ -2032,117 +2054,45 @@ export class CombatSimulation {
           mx = dist > 0.05 ? dx / dist : 1;
           mz = dist > 0.05 ? dz / dist : 0;
         } else {
-          const wingZ = this.dungeonLayout.rooms.find((r) => r.id === 'corr_e')?.z ?? 2;
-          const zoneOf = (x: number, z: number): 'wing_w' | 'wing_e' | 'entry' | 'sanctum' | 'atrium' => {
-            if (x < -9.2) return 'wing_w';
-            if (x > 9.2) return 'wing_e';
-            if (z > 10.2) return 'entry';
-            if (z < -6.2) return 'sanctum';
-            return 'atrium';
-          };
-          const routeToGoal = (gx: number, gz: number): { vx: number; vz: number } => {
-            const pZone = zoneOf(this.playerX, this.playerZ);
-            const gZone = zoneOf(gx, gz);
-            let wx = gx;
-            let wz = gz;
-            if (pZone !== gZone) {
-              if (pZone === 'wing_w') {
-                if (Math.abs(this.playerZ - wingZ) > 1.4) {
-                  wx = this.playerX;
-                  wz = wingZ;
-                } else {
-                  wx = 0;
-                  wz = wingZ;
-                }
-              } else if (pZone === 'wing_e') {
-                if (Math.abs(this.playerZ - wingZ) > 1.4) {
-                  wx = this.playerX;
-                  wz = wingZ;
-                } else {
-                  wx = 0;
-                  wz = wingZ;
-                }
-              } else if (pZone === 'entry') {
-                if (Math.abs(this.playerX) > 2.2) {
-                  wx = 0;
-                  wz = this.playerZ;
-                } else {
-                  wx = 0;
-                  wz = 4;
-                }
-              } else if (pZone === 'sanctum') {
-                if (Math.abs(this.playerX) > 2.2) {
-                  wx = 0;
-                  wz = this.playerZ;
-                } else {
-                  wx = 0;
-                  wz = 2;
-                }
-              } else {
-                // Inside central atrium -> align cleanly to target corridor centerline first
-                if (gZone === 'wing_w') {
-                  if (Math.abs(this.playerZ - wingZ) > 1.4) {
-                    wx = Math.min(this.playerX, -4);
-                    wz = wingZ;
-                  } else {
-                    wx = -16;
-                    wz = wingZ;
-                  }
-                } else if (gZone === 'wing_e') {
-                  if (Math.abs(this.playerZ - wingZ) > 1.4) {
-                    wx = Math.max(this.playerX, 4);
-                    wz = wingZ;
-                  } else {
-                    wx = 16;
-                    wz = wingZ;
-                  }
-                } else if (gZone === 'sanctum') {
-                  if (Math.abs(this.playerX) > 2.2) {
-                    wx = 0;
-                    wz = Math.min(this.playerZ, -1.5);
-                  } else {
-                    wx = 0;
-                    wz = -16;
-                  }
-                } else if (gZone === 'entry') {
-                  if (Math.abs(this.playerX) > 2.2) {
-                    wx = 0;
-                    wz = Math.max(this.playerZ, 5);
-                  } else {
-                    wx = 0;
-                    wz = 18;
-                  }
-                }
-              }
+          const layout = this.dungeonLayout;
+          const gate = layout.guardianGate;
+          const nearbyLoot = this.lootDrops.find((drop) =>
+            Math.hypot(drop.x - this.playerX, drop.z - this.playerZ) < 9.5 &&
+            isDungeonPathClear(this.playerX, this.playerZ, drop.x, drop.z, 0, layout));
+          const nearbyEnemy = this.dungeonEnemies
+            .filter((enemy) => this.canTargetDungeonEnemy(enemy))
+            .map((enemy) => ({ enemy, distance: Math.hypot(enemy.x - this.playerX, enemy.z - this.playerZ) }))
+            .filter(({ enemy, distance }) => distance <= 13.5 &&
+              isDungeonPathClear(this.playerX, this.playerZ, enemy.x, enemy.z, 0, layout))
+            .sort((a, b) => a.distance - b.distance)[0]?.enemy;
+          const guardian = !gate.open ? this.dungeonEnemies
+            .filter((enemy) => enemy.isAlive && gate.guardianIds.includes(enemy.id))
+            .sort((a, b) => Math.hypot(a.x - this.playerX, a.z - this.playerZ) -
+              Math.hypot(b.x - this.playerX, b.z - this.playerZ))[0] : null;
+          const boss = gate.open ? this.dungeonEnemies.find((enemy) => enemy.isAlive && enemy.tier === 'boss') : null;
+          const portal = { x: layout.portalX, z: layout.portalZ };
+          const goal = nearbyLoot ?? (this.portalUnlocked ? portal : nearbyEnemy ?? guardian ?? boss);
+          if (nearbyEnemy) this.targetEnemyId = nearbyEnemy.id;
+          if (goal && goal === nearbyEnemy && Math.hypot(goal.x - this.playerX, goal.z - this.playerZ) < 3.4) {
+            mx = this.playerX - goal.x;
+            mz = this.playerZ - goal.z;
+          } else if (goal && (goal !== nearbyEnemy || Math.hypot(goal.x - this.playerX, goal.z - this.playerZ) > 7.8)) {
+            const from = { x: this.playerX, z: this.playerZ };
+            const path = this.autoDungeonPath;
+            if (!path || this.elapsedTime >= path.expires ||
+                Math.hypot(goal.x - path.goalX, goal.z - path.goalZ) > 0.8 ||
+                (path.waypoint && Math.hypot(path.waypoint.x - from.x, path.waypoint.z - from.z) < 0.3)) {
+              this.autoDungeonPath = {
+                goalX: goal.x, goalZ: goal.z, expires: this.elapsedTime + 0.2,
+                waypoint: getDungeonWaypoint(from, goal, layout),
+              };
             }
-            return { vx: wx - this.playerX, vz: wz - this.playerZ };
-          };
-
-          // Scoop nearby loot orbs first
-          const nearLoot = this.lootDrops.find(
-            (d) => Math.hypot(d.x - this.playerX, d.z - this.playerZ) < 9.5,
-          );
-          const target = this.getActiveDungeonTarget();
-          if (nearLoot) {
-            const v = routeToGoal(nearLoot.x, nearLoot.z);
-            mx = v.vx;
-            mz = v.vz;
-          } else if (target) {
-            const dx = target.x - this.playerX;
-            const dz = target.z - this.playerZ;
-            const dist = Math.hypot(dx, dz);
-            if (dist > 7.8) {
-              const v = routeToGoal(target.x, target.z);
-              mx = v.vx;
-              mz = v.vz;
-            } else if (dist < 3.4) {
-              mx = -dx;
-              mz = -dz;
+            const waypoint = this.autoDungeonPath?.waypoint;
+            if (waypoint) {
+              mx = waypoint.x - from.x;
+              mz = waypoint.z - from.z;
+              waypointDistance = Math.hypot(mx, mz);
             }
-          } else if (this.portalUnlocked) {
-            const v = routeToGoal(this.dungeonLayout.portalX, this.dungeonLayout.portalZ);
-            mx = v.vx;
-            mz = v.vz;
           }
         }
       }
@@ -2197,13 +2147,21 @@ export class CombatSimulation {
         nextZ += this.dashVelZ * dt;
       } else if (len > 0.01) {
         const moveMult = this.playerCasting ? getSlideCastSpeedMultiplier(this.playerCasting.spell.tier) : 1.0;
-        nextX += mx * moveSpeed * moveMult * dt;
-        nextZ += mz * moveSpeed * moveMult * dt;
+        const terrainMult = isInDungeonMist(prevX, prevZ, this.dungeonLayout) ? DUNGEON_MIST_MOVE_MULTIPLIER : 1;
+        const step = Math.min(waypointDistance, moveSpeed * moveMult * terrainMult * dt);
+        nextX += mx * step;
+        nextZ += mz * step;
       }
 
       const resolved = resolveDungeonCollision(nextX, nextZ, prevX, prevZ, 0.85, this.dungeonLayout);
       this.playerX = resolved.x;
       this.playerZ = resolved.z;
+      const sanctum = this.unenteredTowerSanctum;
+      if (sanctum && this.dungeonLayout.guardianGate.open &&
+          Math.abs(this.playerX - sanctum.x) <= sanctum.w / 2 &&
+          Math.abs(this.playerZ - sanctum.z) <= sanctum.d / 2) {
+        this.unenteredTowerSanctum = null;
+      }
 
       // Soft separation from living enemies so Mage never clips inside monster cores
       for (const e of this.dungeonEnemies) {
@@ -2573,7 +2531,7 @@ export class CombatSimulation {
         this.addUltimateCharge(6);
       }
       if (target && damage > 0 && this.hasAspect('lightning_chain_arc')) {
-        const victims = this.dungeonEnemies.filter((enemy) => enemy.isAlive && enemy !== target &&
+        const victims = this.dungeonEnemies.filter((enemy) => this.canTargetDungeonEnemy(enemy) && enemy !== target &&
           Math.hypot(enemy.x - x, enemy.z - z) <= 6 + enemy.radius).sort((a, b) =>
             Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, 2);
         for (const enemy of victims) {
@@ -3570,7 +3528,7 @@ export class CombatSimulation {
     enemy.posture = res.state;
     if (res.brokeNow) {
       this.staggerBreaksTriggered += 1;
-      if (enemy.telegraph) {
+      if (enemy.telegraph && enemy.telegraph.type !== 'arena_pulse') {
         enemy.telegraph = null;
       }
       enemy.stunned = Math.max(enemy.stunned, res.state.staggerTimer);
@@ -3894,7 +3852,7 @@ export class CombatSimulation {
       const centerZ = target ? target.z : this.playerZ + Math.cos(this.playerFacing) * 4;
       let totalUltDmg = 0;
       const victims = this.dungeonEnemies.filter(
-        (e) => e.isAlive && (e.id === target?.id || Math.hypot(e.x - centerX, e.z - centerZ) <= 8.2),
+        (e) => this.canTargetDungeonEnemy(e) && (e.id === target?.id || Math.hypot(e.x - centerX, e.z - centerZ) <= 8.2),
       );
       for (const enemy of victims) {
         const isPunish = isPunishBurstEligible(enemy.posture, false, true);
@@ -3916,7 +3874,14 @@ export class CombatSimulation {
           isPunishBurst: isPunish,
           rng: this.rng,
         });
-        totalUltDmg += dmgOut.finalDamage;
+        const guardsOpeningGate = this.isOpeningTowerFloor() &&
+          this.dungeonLayout?.guardianGate.guardianIds.includes(enemy.id);
+        const damageCap = guardsOpeningGate ? Math.floor(enemy.maxHp * 0.5) : Infinity;
+        const damage = Math.min(dmgOut.finalDamage, damageCap);
+        if (damage < dmgOut.finalDamage) {
+          this.pushLog(`Giáp Giữ Ấn giảm sát thương Tuyệt Kỹ lên ${enemy.name}.`, '#fde68a', true);
+        }
+        totalUltDmg += damage;
         enemy.stunned = Math.max(enemy.stunned, stun);
         if (armorPierce > 0) {
           enemy.armorShred = Math.max(enemy.armorShred, armorPierce);
@@ -3927,11 +3892,11 @@ export class CombatSimulation {
         if (isPunish) {
           this.punishBurstsTriggered += 1;
         }
-        this.damageDungeonEnemy(enemy, dmgOut.finalDamage);
+        this.damageDungeonEnemy(enemy, damage, 'direct', 0, damageCap);
         enemy.auras = addUltimateAuras(enemy.auras, profile.elements);
         if (reaction) {
           enemy.icd = Math.max(enemy.icd, 0.65);
-          this.applyDungeonReactionEffects(enemy, reaction, dmgOut.finalDamage);
+          this.applyDungeonReactionEffects(enemy, reaction, damage);
         }
         if (enemy.posture) {
           const ultPosture = computePostureDamage({
@@ -4643,19 +4608,27 @@ export class CombatSimulation {
     amount: number,
     source: keyof DamageSourceBreakdown = 'direct',
     reactionShare = 0,
+    damageCap = Infinity,
   ) {
-    if (!enemy.isAlive) return;
+    if (!this.canTargetDungeonEnemy(enemy)) return;
     if (amount <= 0) return;
     if (this.activeRiftModifiers.includes('rift_overcharge')) {
       amount *= 1.4;
       reactionShare *= 1.4;
     }
     if (enemy.posture?.staggered) amount = Math.round(amount * this.getRiftStaggerDamageTakenMult());
+    amount = Math.min(amount, damageCap);
     enemy.hitSequence += 1;
     if (enemy.tacticalShield) {
       const blocked = Math.min(enemy.tacticalShield, amount);
       enemy.tacticalShield -= blocked;
       amount -= blocked;
+    }
+    const nextPhase = enemy.bossDef?.phases[enemy.phaseIndex + 1];
+    const openingBoss = enemy.tier === 'boss' && this.isOpeningTowerFloor();
+    if (openingBoss && nextPhase) {
+      // A single large hit can trigger Aetherion's final phase without skipping it.
+      amount = Math.min(amount, Math.max(0, enemy.hp - Math.floor(enemy.maxHp * nextPhase.hpThreshold)));
     }
     enemy.hp = Math.max(0, enemy.hp - amount);
     if (this.trainingDummy) {
@@ -4665,22 +4638,31 @@ export class CombatSimulation {
     }
     this.totalDamageDealt += amount;
 
-    if (enemy.tier === 'boss' && enemy.bossDef && enemy.hp > 0) {
-      const ratio = enemy.hp / Math.max(1, enemy.maxHp);
-      const nextIdx = enemy.phaseIndex + 1;
-      if (nextIdx < enemy.bossDef.phases.length && ratio <= enemy.bossDef.phases[nextIdx].hpThreshold) {
-        enemy.phaseIndex = nextIdx;
-        enemy.telegraph = null;
-        this.emitVfx({
-          type: 'phase_shift',
-          element: enemy.element,
-          toX: enemy.x,
-          toZ: enemy.z,
-          label: enemy.bossDef.phases[nextIdx].name,
-          colorHex: ELEMENTS[enemy.element].colorHex,
-        });
-        this.pushLog(`${enemy.name} chuyển sang ${enemy.bossDef.phases[nextIdx].name}!`, '#f97316', true);
-      }
+    if (enemy.tier === 'boss' && nextPhase && enemy.hp > 0 && enemy.hp <= enemy.maxHp * nextPhase.hpThreshold) {
+      enemy.phaseIndex += 1;
+      if (openingBoss) enemy.attackSequence += 1;
+      enemy.telegraph = openingBoss ? {
+        id: `tg_tower_pulse_${this.nextEventId++}`,
+        type: 'arena_pulse',
+        x: this.playerX,
+        z: this.playerZ,
+        radius: 4.0,
+        elapsed: 0,
+        duration: 1.35,
+        damage: Math.round(enemy.attack * nextPhase.damageMult * 1.25),
+        element: enemy.element,
+        label: `${enemy.name}: Xung Chấn Chuyển Pha · Né khỏi vòng`,
+        interruptible: false,
+      } : null;
+      this.emitVfx({
+        type: 'phase_shift',
+        element: enemy.element,
+        toX: enemy.x,
+        toZ: enemy.z,
+        label: nextPhase.name,
+        colorHex: ELEMENTS[enemy.element].colorHex,
+      });
+      this.pushLog(`${enemy.name} chuyển sang ${nextPhase.name}!`, '#f97316', true);
     }
 
     if (enemy.hp <= 0) {
@@ -4692,6 +4674,12 @@ export class CombatSimulation {
     enemy.isAlive = false;
     enemy.telegraph = null;
     this.sessionKills += 1;
+    const layout = this.dungeonLayout;
+    if (layout && !layout.guardianGate.open && layout.guardianGate.guardianIds.includes(enemy.id)) {
+      this.dungeonLayout = { ...layout, guardianGate: { ...layout.guardianGate, open: true } };
+      this.autoDungeonPath = null;
+      this.pushLog('Đã phá ấn Tinh Anh. Cổng Tiền Điện đã mở!', '#fde68a', true);
+    }
     const killBoon = this.getTowerBoonValue('kill_sustain');
     if (killBoon > 0) {
       this.playerHp = Math.min(this.playerMaxHp, this.playerHp + this.playerMaxHp * killBoon);
@@ -4977,7 +4965,7 @@ export class CombatSimulation {
     const summonedToSpawn: DungeonEnemyRuntime[] = [];
 
     for (const enemy of this.dungeonEnemies) {
-      if (!enemy.isAlive) continue;
+      if (!this.canTargetDungeonEnemy(enemy)) continue;
 
       if (enemy.tacticalShieldTimer) {
         enemy.tacticalShieldTimer = Math.max(0, enemy.tacticalShieldTimer - dt);
@@ -5047,7 +5035,9 @@ export class CombatSimulation {
       const dz = this.playerZ - enemy.z;
       const dist = Math.hypot(dx, dz);
 
-      if (!enemy.isAggro && dist <= enemy.aggroRadius) {
+      const hasSight = dist <= Math.max(enemy.aggroRadius, enemy.attackRange + 1.4) &&
+        isDungeonPathClear(enemy.x, enemy.z, this.playerX, this.playerZ, 0, this.dungeonLayout);
+      if (!enemy.isAggro && hasSight && dist <= enemy.aggroRadius) {
         enemy.isAggro = true;
       }
       if (!enemy.isAggro) continue;
@@ -5116,7 +5106,7 @@ export class CombatSimulation {
         }
       }
 
-      if (enemy.stunned > 0 || enemy.posture?.staggered) continue;
+      if ((enemy.stunned > 0 || enemy.posture?.staggered) && enemy.telegraph?.type !== 'arena_pulse') continue;
 
       // 5. Teleporter: every 7s warns 0.7s behind Mage, then blinks behind Mage
       if (enemy.affixes.includes('teleporter')) {
@@ -5320,7 +5310,8 @@ export class CombatSimulation {
       }
 
       if (enemy.rootTimer <= 0 && (Math.abs(moveX) > 0.01 || Math.abs(moveZ) > 0.01)) {
-        const stepDist = enemy.moveSpeed * speedFactor * dt;
+        const terrainMult = isInDungeonMist(enemy.x, enemy.z, this.dungeonLayout) ? DUNGEON_MIST_MOVE_MULTIPLIER : 1;
+        const stepDist = enemy.moveSpeed * speedFactor * terrainMult * dt;
         const resolved = resolveDungeonCollision(
           enemy.x + moveX * stepDist,
           enemy.z + moveZ * stepDist,
@@ -5356,8 +5347,9 @@ export class CombatSimulation {
 
       // Attack countdown (Frenzied gains +35% attack speed)
       enemy.attackTimer -= dt * speedFactor * atkSpeedMult;
-      if (enemy.attackTimer <= 0 && dist <= enemy.attackRange + 1.4) {
-        enemy.attackTimer = enemy.attackInterval;
+      if (enemy.attackTimer <= 0 && hasSight && dist <= enemy.attackRange + 1.4) {
+        const openingBossPhase = enemy.tier === 'boss' && this.isOpeningTowerFloor() ? enemy.phaseIndex : -1;
+        enemy.attackTimer = openingBossPhase > 0 ? enemy.attackInterval * 0.65 : enemy.attackInterval;
         enemy.attackSequence += 1;
         const enemyAtkMult =
           (1 - enemy.dmgReduction) *
@@ -5433,12 +5425,12 @@ export class CombatSimulation {
             type: this.rng.next() < 0.5 ? 'ring' : 'circle',
             x: this.playerX,
             z: this.playerZ,
-            radius: 3.6,
+            radius: openingBossPhase > 0 ? 4.0 : 3.6,
             elapsed: 0,
-            duration: 1.3,
+            duration: openingBossPhase === 0 ? 1.5 : openingBossPhase > 0 ? 1.2 : 1.3,
             damage: Math.round(effAttack * phaseMult * 1.25),
             element: enemy.element,
-            label: `${enemy.name}: Bùng Nổ Lãnh Địa`,
+            label: `${enemy.name}: ${openingBossPhase > 0 ? 'Chấn Động Cộng Hưởng' : 'Bùng Nổ Lãnh Địa'}`,
             interruptible: true,
           };
         }
@@ -6497,7 +6489,9 @@ export class CombatSimulation {
   private runAutoBattleAi() {
     const activeDungeonTarget = this.isDungeonMode() ? this.getActiveDungeonTarget() : null;
     if (this.isDungeonMode()) {
-      if (!activeDungeonTarget || Math.hypot(activeDungeonTarget.x - this.playerX, activeDungeonTarget.z - this.playerZ) > 13.5) {
+      if (!activeDungeonTarget || !this.dungeonLayout ||
+          Math.hypot(activeDungeonTarget.x - this.playerX, activeDungeonTarget.z - this.playerZ) > 13.5 ||
+          !isDungeonPathClear(this.playerX, this.playerZ, activeDungeonTarget.x, activeDungeonTarget.z, 0, this.dungeonLayout)) {
         return;
       }
     }

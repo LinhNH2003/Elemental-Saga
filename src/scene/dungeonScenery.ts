@@ -71,24 +71,26 @@ export class DungeonScenery {
     }
 
     // Low-lying color in the void makes water/lava/sky biomes distinct without adding walkable land.
-    const underGeo = new THREE.PlaneGeometry(110, 110);
+    const spanX = layout.maxX - layout.minX + 50;
+    const spanZ = layout.maxZ - layout.minZ + 50;
+    const underGeo = new THREE.PlaneGeometry(spanX, spanZ);
     underGeo.rotateX(-Math.PI / 2);
     this.underglow = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(theme.underglow) }, uTime: { value: 0 }, uMode: { value: area.element === 'fire' ? 1 : area.element === 'water' ? 2 : 0 } },
+      uniforms: { uColor: { value: new THREE.Color(theme.underglow) }, uTime: { value: 0 }, uMode: { value: area.element === 'fire' ? 1 : area.element === 'water' ? 2 : 0 }, uSpan: { value: new THREE.Vector2(spanX, spanZ) } },
       vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform vec3 uColor; uniform float uTime,uMode; varying vec2 vUv;
-        void main(){vec2 p=(vUv-.5)*110.;
+      fragmentShader: `uniform vec3 uColor; uniform float uTime,uMode; uniform vec2 uSpan; varying vec2 vUv;
+        void main(){vec2 p=(vUv-.5)*uSpan;
           float n=sin(p.x*.65+sin(p.y*.55+uTime*.12))*sin(p.y*.7+sin(p.x*.5));
           float veins=pow(1.-abs(n),12.);
           vec3 c=uColor*.32;
           if(uMode>.5&&uMode<1.5)c+=uColor*veins*.65;
           if(uMode>1.5)c+=vec3(.13,.32,.38)*pow(.5+.5*sin(p.x*.8+p.y*.5+uTime*.5+n),7.);
-          float alpha=.6*(1.-smoothstep(36.,60.,length(p)));
+          float alpha=.6*(1.-smoothstep(.32,.57,length(vUv-.5)));
           gl_FragColor=vec4(c,alpha);}`,
       transparent: true, depthWrite: false,
     });
     const under = new THREE.Mesh(underGeo, this.underglow);
-    under.position.y = -2.08;
+    under.position.set((layout.minX + layout.maxX) / 2, -2.08, (layout.minZ + layout.maxZ) / 2);
     this.root.add(under);
     this.ownGeometries.add(underGeo); this.ownMaterials.add(this.underglow);
 

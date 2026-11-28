@@ -1270,6 +1270,8 @@ export interface DungeonWorldRig {
   portalKeystone: THREE.Mesh;
   brazierFlames: THREE.Mesh[];
   setPortalUnlocked: (unlocked: boolean) => void;
+  setGuardianGateOpen: (open: boolean) => void;
+  dispose: () => void;
 }
 
 export interface DungeonEnemyRig {
@@ -1281,6 +1283,7 @@ export interface DungeonEnemyRig {
   hitFlashMaterials: THREE.MeshStandardMaterial[];
   hpBarGroup: THREE.Group;
   hpBarFill: THREE.Mesh;
+  sealMarker?: THREE.Mesh;
   tier: EnemyTier;
   hitFlashTimer: number;
   bossRig?: BossRig;
@@ -1450,13 +1453,73 @@ function createDungeonFlagstoneTexture(
   }
 
   // Highlight magic circles in Central Atrium & North Boss Sanctum
-  const atriumCircle = getGroundAuraDisc(4.4, accentHex, maxAnisotropy);
-  atriumCircle.position.set(0, 0.03, 2);
-  root.add(atriumCircle);
+  for (const room of layout.rooms) {
+    if (room.id !== 'atrium' && room.role !== 'sanctum') continue;
+    const circle = getGroundAuraDisc(room.role === 'sanctum' ? 6.2 : 4.4, accentHex, maxAnisotropy);
+    circle.position.set(room.x, 0.032, room.z);
+    root.add(circle);
+  }
 
-  const sanctumCircle = getGroundAuraDisc(6.2, accentHex, maxAnisotropy);
-  sanctumCircle.position.set(0, 0.032, -20);
-  root.add(sanctumCircle);
+  // The mesh footprints share the simulation's terrain bounds.
+  const blockGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const stoneMaterial = new THREE.MeshStandardMaterial({ color: '#697486', roughness: 0.95 });
+  const sealMaterial = new THREE.MeshStandardMaterial({
+    color: '#df9a39', emissive: '#ffae3a', emissiveIntensity: 1.35, roughness: 0.48, metalness: 0.55,
+  });
+  const block = (parent: THREE.Group, material: THREE.Material, x: number, y: number, z: number,
+    width: number, height: number, depth: number) => {
+    const mesh = new THREE.Mesh(blockGeometry, material);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(width, height, depth);
+    parent.add(mesh);
+    return mesh;
+  };
+  for (const terrain of layout.terrain) {
+    const { x, z, w, d } = terrain;
+    if (terrain.kind === 'rubble') {
+      block(root, stoneMaterial, x, 0.22, z, w, 0.44, d);
+      block(root, wallMat, x - w * 0.16, 0.68, z + d * 0.13, w * 0.52, 1.12, d * 0.55).rotation.y = 0.17;
+      block(root, stoneMaterial, x + w * 0.17, 0.55, z - d * 0.21, w * 0.47, 0.95, d * 0.42).rotation.y = -0.26;
+      continue;
+    }
+    const mist = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 vUv; void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+      fragmentShader: `varying vec2 vUv; void main() {
+        vec2 edge = min(vUv, 1. - vUv);
+        float border = 1. - smoothstep(.012, .029, min(edge.x, edge.y));
+        float lines = smoothstep(.82, .96, sin((vUv.y * 9. + vUv.x * 2.) * 6.283));
+        gl_FragColor = vec4(.24, .78, .93, .28 + .25 * lines + .42 * border);
+      }`,
+    }));
+    mist.rotation.x = -Math.PI / 2;
+    mist.position.set(x, 0.025, z);
+    root.add(mist);
+  }
+
+  const gate = layout.guardianGate;
+  const seal = new THREE.Group();
+  seal.position.set(gate.x, 0, gate.z);
+  seal.visible = !gate.open;
+  for (const side of [-1, 1]) {
+    const postX = gate.x + side * (gate.w / 2 + 0.3);
+    block(root, wallMat, postX, 1.25, gate.z, 0.68, 2.5, gate.d);
+    block(root, trimGoldMat, postX, 2.55, gate.z, 0.8, 0.18, gate.d);
+  }
+  for (let index = 1; index < 10; index++) {
+    const x = (index / 10 - 0.5) * gate.w;
+    block(seal, sealMaterial, x, 1.12, 0, 0.16, 2.24, 0.2);
+  }
+  block(seal, sealMaterial, 0, 0.2, 0, gate.w, 0.16, 0.24);
+  block(seal, sealMaterial, 0, 2.18, 0, gate.w, 0.16, 0.24);
+  const sealGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.56), sealMaterial);
+  sealGem.position.set(0, 1.36, 0.32);
+  seal.add(sealGem);
+  root.add(seal);
 
   // 3. Instanced Stone Perimeter Walls along room edges (skipping open doorways & keeping south edges low for clear camera sightlines)
   interface WallSeg {
@@ -1636,6 +1699,26 @@ function createDungeonFlagstoneTexture(
     portalKeystone,
     brazierFlames,
     setPortalUnlocked,
+    setGuardianGateOpen: (open) => { seal.visible = !open; },
+    dispose: () => {
+      const geometries = new Set<THREE.BufferGeometry>();
+      const materials = new Set<THREE.Material>();
+      const textures = new Set<THREE.Texture>([flagstoneTex]);
+      root.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) obj.dispose();
+        if (!(obj instanceof THREE.Mesh)) return;
+        geometries.add(obj.geometry);
+        for (const material of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+          materials.add(material);
+          if (material.map && material.map !== sharedAuraTex) textures.add(material.map);
+          if (material.bumpMap) textures.add(material.bumpMap);
+        }
+      });
+      for (const geometry of geometries) geometry.dispose();
+      for (const material of materials) material.dispose();
+      for (const texture of textures) texture.dispose();
+      root.removeFromParent();
+    },
   };
 }
 

@@ -387,6 +387,8 @@ export class GameViewportEngine {
   public setSceneMode(mode: ActiveSceneMode, areaId?: string, bossId?: string, isDungeon = false) {
     this.dungeonScenery?.dispose();
     this.dungeonScenery = null;
+    this.dungeonWorldRig?.dispose();
+    this.dungeonWorldRig = null;
     this.sceneMode = mode;
     this.vfx.clearAll();
     this.clearCoreMeshes();
@@ -396,7 +398,6 @@ export class GameViewportEngine {
     if (mode === 'sanctum' || mode === 'lab') {
       this.sanctumGroup.root.visible = true;
       if (this.arenaGroup) this.arenaGroup.visible = false;
-      if (this.dungeonWorldRig) this.dungeonWorldRig.root.visible = false;
       this.currentDungeonKey = '';
       if (this.bossRig) this.bossRig.root.visible = false;
       this.targetReticle.visible = false;
@@ -911,9 +912,7 @@ export class GameViewportEngine {
         const dSnap = snapshot.dungeon;
         const floorKey = `f${dSnap.floor}_${dSnap.areaId}`;
         if (this.currentDungeonKey !== floorKey) {
-          if (this.dungeonWorldRig) {
-            this.scene.remove(this.dungeonWorldRig.root);
-          }
+          this.dungeonWorldRig?.dispose();
           this.dungeonScenery?.dispose();
           this.clearDungeonRuntimeMeshes();
           const area = AREA_MAP[dSnap.areaId] ?? AREA_MAP['origin_plains'];
@@ -937,6 +936,7 @@ export class GameViewportEngine {
         if (this.dungeonWorldRig) {
           this.dungeonWorldRig.root.visible = true;
           this.dungeonWorldRig.setPortalUnlocked(dSnap.portal.unlocked);
+          this.dungeonWorldRig.setGuardianGateOpen(dSnap.layout.guardianGate.open);
           this.dungeonWorldRig.portalVortex.rotation.z -= dt * (dSnap.portal.unlocked ? 2.1 : 0.4);
           this.dungeonWorldRig.portalKeystone.rotation.y += dt * 1.4;
           for (let i = 0; i < this.dungeonWorldRig.brazierFlames.length; i++) {
@@ -959,6 +959,10 @@ export class GameViewportEngine {
           if (!rig) {
             rig = buildDungeonEnemyRig(e, this.maxAnisotropy, this.isSoftwareGl);
             this.scene.add(rig.root);
+            if (!dSnap.layout.guardianGate.open && dSnap.layout.guardianGate.guardianIds.includes(e.id)) {
+              rig.sealMarker = new THREE.Mesh(new THREE.OctahedronGeometry(0.36), new THREE.MeshBasicMaterial({ color: '#ffe291' }));
+              rig.root.add(rig.sealMarker);
+            }
             rig.lastSnapshot = e;
             if (rig.bossRig && e.bossId && e.bossArchetype) {
               rig.bossRig.lastVisualState = e;
@@ -971,6 +975,11 @@ export class GameViewportEngine {
           rig.lastSnapshot = e;
           rig.root.position.set(e.x, 0, e.z);
           rig.root.rotation.y = e.facing;
+          if (rig.sealMarker) {
+            rig.sealMarker.visible = e.isAlive && !dSnap.layout.guardianGate.open;
+            rig.sealMarker.position.y = rig.hpBarGroup.position.y + 0.48;
+            rig.sealMarker.rotation.y = this.elapsed * 1.6;
+          }
           if (rig.bossRig) {
             rig.bossRig.lastVisualState = e;
             rig.hitFlashMaterials = rig.bossRig.hitFlashMaterials;
@@ -1416,6 +1425,7 @@ export class GameViewportEngine {
     this.familiarMesh.material.dispose();
     if (this.bossRig) disposeBossRig(this.bossRig);
     this.dungeonScenery?.dispose();
+    this.dungeonWorldRig?.dispose();
     this.clearDungeonRuntimeMeshes();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);

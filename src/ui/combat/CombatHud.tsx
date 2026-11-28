@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { LockKeyhole, Maximize2, Minimize2, Waves } from 'lucide-react';
 import { ELITE_AFFIXES } from '../../content/eliteAffixes';
 import { ELEMENTS } from '../../content/elements';
 import {
@@ -19,7 +20,7 @@ import {
 import { FloatingCallout } from '../../scene/GameViewport';
 import { expRequiredForLevel, getSpellSlotUnlockLevel, getUnlockedSpellSlots } from '../../sim/characterStats';
 import { evaluateSkillReactionHints } from '../../sim/uiViewModels';
-import { ENEMY_DROP_RATES } from '../../sim/dungeonMap';
+import { DUNGEON_MIST_MOVE_MULTIPLIER, ENEMY_DROP_RATES, isInDungeonMist } from '../../sim/dungeonMap';
 import {
   computeCooldownRatio,
   computeMobileSkillClusterLayout,
@@ -206,127 +207,193 @@ const DungeonMinimap: React.FC<{
   compact: boolean;
 }> = ({ dungeon, playerX, playerZ, compact }) => {
   const { layout, enemies, lootDrops, portal, targetEnemyId } = dungeon;
+  const [expanded, setExpanded] = useState(false);
+  const mistPattern = useId();
+  const gate = layout.guardianGate;
+  const inMist = isInDungeonMist(playerX, playerZ, layout);
+  const slowPercent = Math.round((1 - DUNGEON_MIST_MOVE_MULTIPLIER) * 100);
   const pad = 2.5;
   const minX = layout.minX - pad;
   const minZ = layout.minZ - pad;
   const spanX = Math.max(10, layout.maxX - layout.minX + pad * 2);
   const spanZ = Math.max(10, layout.maxZ - layout.minZ + pad * 2);
   const size = compact ? 90 : 118;
+  const mapPosition = compact
+    ? 'fixed left-1/2 top-[4.5rem] z-30 -translate-x-1/2'
+    : 'absolute right-0 top-0 z-30';
 
   return (
-    <div
-      data-testid="dungeon-minimap"
-      className="pointer-events-none bg-[#090e1c]/90 border border-[#c8a258]/60 rounded-xl p-1 shadow-[0_6px_18px_rgba(0,0,0,0.72)]"
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox={`${minX} ${minZ} ${spanX} ${spanZ}`}
-        className="block rounded-lg bg-[#060913]"
-        aria-label={`Bản đồ nhỏ ${dungeon.floorName}`}
-      >
-        {/* Walkable Dungeon Chambers & Corridors */}
-        {layout.rooms.map((r) => (
-          <rect
-            key={r.id}
-            x={r.x - r.w / 2}
-            y={r.z - r.d / 2}
-            width={r.w}
-            height={r.d}
-            rx={0.9}
-            fill={r.role === 'sanctum' ? '#24172b' : '#162038'}
-            stroke="#59709e"
-            strokeWidth={0.55}
-          />
-        ))}
+    <div className="flex flex-col items-end gap-1">
+      <div className="relative" style={{ width: size + 10, minHeight: size + 24 }}>
+        <button
+          type="button"
+          data-testid="dungeon-minimap"
+          aria-label={expanded ? 'Thu nhỏ bản đồ hầm ngục' : 'Mở rộng bản đồ hầm ngục'}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          style={expanded ? { width: 'calc(min(250px, 52vw, 43dvh) + 10px)' } : undefined}
+          className={`${expanded ? mapPosition : 'relative w-full'} block cursor-pointer bg-[#090e1c]/95 border border-[#c8a258]/60 hover:border-[#f4cc78] rounded-xl p-1 shadow-[0_6px_18px_rgba(0,0,0,0.72)]`}
+        >
+          {expanded
+            ? <Minimize2 aria-hidden="true" className="absolute right-2 top-2 size-3 text-[#dce9ff]" />
+            : <Maximize2 aria-hidden="true" className="absolute right-2 top-2 size-3 text-[#dce9ff]" />}
+          <svg
+            width={size}
+            height={size}
+            viewBox={`${minX} ${minZ} ${spanX} ${spanZ}`}
+            className={`block rounded-lg bg-[#060913] ${expanded ? 'h-auto w-full' : ''}`}
+            role="img"
+            aria-label={`Bản đồ ${dungeon.floorName}`}
+          >
+            <defs>
+              <pattern id={mistPattern} width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+                <rect width="3" height="3" fill="#0e4560" />
+                <path d="M0 0v3" stroke="#67e8f9" strokeWidth="1.5" />
+              </pattern>
+            </defs>
+            {/* Walkable Dungeon Chambers & Corridors */}
+            {layout.rooms.map((r) => (
+              <rect
+                key={r.id}
+                x={r.x - r.w / 2}
+                y={r.z - r.d / 2}
+                width={r.w}
+                height={r.d}
+                rx={0.9}
+                fill={r.role === 'sanctum' ? '#31213f' : r.role === 'wing' ? '#28324b' : '#162038'}
+                stroke="#59709e"
+                strokeWidth={0.55}
+              />
+            ))}
 
-        {/* Dynamic Room Event Markers (Side Chambers) */}
-        {(dungeon.events ?? []).map((ev) => {
-          const meta = DUNGEON_EVENT_META[ev.kind];
-          const done = ev.status === 'resolved' || ev.status === 'failed';
-          return (
-            <polygon
-              key={ev.id}
-              points={`${ev.x},${ev.z - 2.2} ${ev.x + 2.2},${ev.z} ${ev.x},${ev.z + 2.2} ${ev.x - 2.2},${ev.z}`}
-              fill={done ? '#334155' : meta.colorHex}
-              stroke={ev.status === 'active' ? '#fde047' : '#ffffff'}
-              strokeOpacity={done ? 0.35 : 0.9}
-              strokeWidth={0.55}
+            {layout.terrain.map((terrain) => (
+              <rect
+                key={terrain.id}
+                x={terrain.x - terrain.w / 2}
+                y={terrain.z - terrain.d / 2}
+                width={terrain.w}
+                height={terrain.d}
+                fill={terrain.kind === 'mist' ? `url(#${mistPattern})` : '#a4aebc'}
+              />
+            ))}
+            <path
+              data-testid="dungeon-minimap-gate"
+              data-open={gate.open}
+              d={`M${gate.x - gate.w / 2} ${gate.z}h${gate.w}`}
+              stroke={gate.open ? '#70e9b0' : '#ffe291'}
+              strokeDasharray={gate.open ? '1 1.4' : undefined}
+              strokeWidth={gate.open ? 0.9 : 1.7}
             />
-          );
-        })}
+            {/* Dynamic Room Event Markers (Side Chambers) */}
+            {(dungeon.events ?? []).map((ev) => {
+              const meta = DUNGEON_EVENT_META[ev.kind];
+              const done = ev.status === 'resolved' || ev.status === 'failed';
+              return (
+                <polygon
+                  key={ev.id}
+                  points={`${ev.x},${ev.z - 2.2} ${ev.x + 2.2},${ev.z} ${ev.x},${ev.z + 2.2} ${ev.x - 2.2},${ev.z}`}
+                  fill={done ? '#334155' : meta.colorHex}
+                  stroke={ev.status === 'active' ? '#fde047' : '#ffffff'}
+                  strokeOpacity={done ? 0.35 : 0.9}
+                  strokeWidth={0.55}
+                />
+              );
+            })}
 
-        {/* North Floor Portal */}
-        <circle
-          cx={portal.x}
-          cy={portal.z}
-          r={portal.unlocked ? 2.4 : 1.7}
-          fill={portal.unlocked ? '#38bdf8' : '#334155'}
-          stroke={portal.unlocked ? '#fde047' : '#64748b'}
-          strokeWidth={0.7}
-        />
+            {/* North Floor Portal */}
+            <circle
+              cx={portal.x}
+              cy={portal.z}
+              r={portal.unlocked ? 2.4 : 1.7}
+              fill={portal.unlocked ? '#38bdf8' : '#334155'}
+              stroke={portal.unlocked ? '#fde047' : '#64748b'}
+              strokeWidth={0.7}
+            />
 
-        {/* Dropped World Loot Orbs */}
-        {lootDrops.map((drop) => (
-          <circle
-            key={drop.id}
-            cx={drop.x}
-            cy={drop.z}
-            r={drop.kind === 'equipment' ? 1.35 : 0.95}
-            fill={drop.colorHex}
-          />
-        ))}
+            {/* Dropped World Loot Orbs */}
+            {lootDrops.map((drop) => (
+              <circle
+                key={drop.id}
+                cx={drop.x}
+                cy={drop.z}
+                r={drop.kind === 'equipment' ? 1.35 : 0.95}
+                fill={drop.colorHex}
+              />
+            ))}
 
-        {/* Living Enemies Colored by Tier */}
-        {enemies.map((e) => {
-          if (!e.isAlive) return null;
-          const isTarget = e.id === targetEnemyId;
-          if (e.tier === 'boss') {
-            return (
-              <g key={e.id}>
+            {/* Living Enemies Colored by Tier */}
+            {enemies.map((e) => {
+              if (!e.isAlive) return null;
+              const isTarget = e.id === targetEnemyId;
+              if (e.tier === 'boss') {
+                return (
+                  <g key={e.id}>
+                    <circle
+                      cx={e.x}
+                      cy={e.z}
+                      r={2.5}
+                      fill="#ef4444"
+                      stroke={isTarget ? '#fde047' : '#fecaca'}
+                      strokeWidth={0.8}
+                    />
+                  </g>
+                );
+              }
+              if (e.tier === 'elite') {
+                const guardsGate = !gate.open && gate.guardianIds.includes(e.id);
+                return (
+                  <g key={e.id}>
+                    <polygon
+                      points={`${e.x},${e.z - 2.1} ${e.x + 2.1},${e.z} ${e.x},${e.z + 2.1} ${e.x - 2.1},${e.z}`}
+                      fill="#c084fc"
+                      stroke={isTarget ? '#fde047' : '#f3e8ff'}
+                      strokeWidth={0.6}
+                    />
+                    {guardsGate && <circle data-testid="dungeon-minimap-guardian" cx={e.x} cy={e.z} r={3.7} fill="none" stroke="#ffe291" strokeWidth={1.2} />}
+                  </g>
+                );
+              }
+              return (
                 <circle
+                  key={e.id}
                   cx={e.x}
                   cy={e.z}
-                  r={2.5}
-                  fill="#ef4444"
-                  stroke={isTarget ? '#fde047' : '#fecaca'}
-                  strokeWidth={0.8}
+                  r={1.15}
+                  fill="#fb923c"
+                  stroke={isTarget ? '#fde047' : 'none'}
+                  strokeWidth={0.55}
                 />
-              </g>
-            );
-          }
-          if (e.tier === 'elite') {
-            return (
-              <polygon
-                key={e.id}
-                points={`${e.x},${e.z - 2.1} ${e.x + 2.1},${e.z} ${e.x},${e.z + 2.1} ${e.x - 2.1},${e.z}`}
-                fill="#c084fc"
-                stroke={isTarget ? '#fde047' : '#f3e8ff'}
-                strokeWidth={0.6}
-              />
-            );
-          }
-          return (
-            <circle
-              key={e.id}
-              cx={e.x}
-              cy={e.z}
-              r={1.15}
-              fill="#fb923c"
-              stroke={isTarget ? '#fde047' : 'none'}
-              strokeWidth={0.55}
-            />
-          );
-        })}
+              );
+            })}
 
-        {/* Player Position Marker */}
-        <circle cx={playerX} cy={playerZ} r={2.2} fill="#38bdf8" stroke="#ffffff" strokeWidth={0.75} />
-      </svg>
-      <div className="mt-0.5 flex items-center justify-between px-1 text-[8.5px] font-bold text-[#cbd8ed] tabular-nums leading-none">
-        <span className="text-[#fde047]">T{dungeon.floor}</span>
-        <span>
-          {dungeon.enemiesRemaining}/{dungeon.enemiesTotal} quái
-        </span>
+            {/* Player Position Marker */}
+            <circle cx={playerX} cy={playerZ} r={2.2} fill="#38bdf8" stroke="#ffffff" strokeWidth={0.75} />
+          </svg>
+          <span className="mt-0.5 flex items-center justify-between px-1 text-[9px] font-bold text-[#cbd8ed] tabular-nums leading-none">
+            <span className="text-[#fde047]">T{dungeon.floor}</span>
+            <span>
+              {dungeon.enemiesRemaining}/{dungeon.enemiesTotal}
+            </span>
+          </span>
+          {expanded && (
+            <span className="mt-2 flex flex-wrap gap-x-2 gap-y-1 px-1 text-left text-[10px] text-[#e5eafa]">
+              <span><b className="text-[#ffe291]">◉</b> Tinh Anh giữ ấn</span>
+              <span><b style={{ color: gate.open ? '#70e9b0' : '#ffe291' }}>━</b> Cổng {gate.open ? 'mở' : 'khóa'}</span>
+              <span><b className="text-[#a4aebc]">■</b> Đá chắn</span>
+              <span><b className="text-[#67e8f9]">▨</b> Sương chậm</span>
+            </span>
+          )}
+        </button>
+      </div>
+      <div className="max-w-[min(9rem,23vw)] rounded-md bg-[#090e1c]/90 px-1.5 py-1 text-right text-[10px] font-semibold leading-tight text-[#e5eafa]" role="status">
+        {portal.unlocked ? 'Cổng sang tầng đã mở' : gate.open ? 'Tiến vào Điện Thủ Hộ' : (
+          <><LockKeyhole aria-hidden="true" className="mr-1 inline size-3 text-[#ffe291]" />Hạ 1 Tinh Anh giữ ấn</>
+        )}
+        {inMist && (
+          <span className="mt-1 block text-[#67e8f9]">
+            <Waves aria-hidden="true" className="mr-1 inline size-3" />Di chuyển −{slowPercent}%
+          </span>
+        )}
       </div>
     </div>
   );

@@ -1365,6 +1365,23 @@ export interface DungeonProp {
   kind: 'pillar' | 'brazier' | 'crystal';
 }
 
+export interface DungeonTerrainRect {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
+export interface DungeonTerrain extends DungeonTerrainRect {
+  id: string;
+  kind: 'rubble' | 'mist';
+}
+
+export interface DungeonGuardianGate extends DungeonTerrainRect {
+  guardianIds: string[];
+  open: boolean;
+}
+
 export interface DungeonFloorLayout {
   floor: number;
   areaId: string;
@@ -1375,6 +1392,8 @@ export interface DungeonFloorLayout {
   maxZ: number;
   rooms: DungeonRoomRect[];
   props: DungeonProp[];
+  terrain: DungeonTerrain[];
+  guardianGate: DungeonGuardianGate;
   spawnX: number;
   spawnZ: number;
   portalX: number;
