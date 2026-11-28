@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BOSS_VICTORY_PRESENTATION_MS } from './content/bossAssets';
 import { soundEngine } from './audio/soundEngine';
 import { AREA_MAP, AREAS, BOSSES } from './content/areas';
 import { ASPECT_MAP } from './content/aspects';
@@ -1138,7 +1139,7 @@ export function App() {
         setBattleSummary(frozenSummary);
         document.body.dataset.state = 'gameover';
         setShellState('gameover');
-      }, 420);
+      }, victory ? BOSS_VICTORY_PRESENTATION_MS : 420);
     },
     [commitSave],
   );

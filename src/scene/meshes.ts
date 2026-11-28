@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { EnemyAnimationController } from './enemyAnimation';
+import type { BossAnimationController, BossVisualState } from './bossAnimation';
 import { ELEMENTS } from '../content/elements';
 import { getDungeonVisualTheme } from '../content/worldVisualAssets';
 import {
@@ -42,6 +43,10 @@ export interface MageRig {
 }
 
 export interface BossRig {
+  visualAnimator?: BossAnimationController;
+  lastVisualState?: BossVisualState;
+  disposeModel?: () => void;
+  disposed?: boolean;
   root: THREE.Group;
   bodyGroup: THREE.Group;
   coreMesh: THREE.Mesh;

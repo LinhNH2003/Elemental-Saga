@@ -1,0 +1,524 @@
+{
+  "runtime": {
+    "dungeon": [
+      {
+        "id": "boss_aetherion",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 1.0062499999999999,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 3
+      },
+      {
+        "id": "boss_sylvanus",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.30624999999999997,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 6
+      },
+      {
+        "id": "boss_ignis",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.30624999999999997,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 5
+      },
+      {
+        "id": "boss_leviatha",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.4229166805744171,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 7
+      },
+      {
+        "id": "boss_glacieris",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 1.0062499999999999,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 2
+      },
+      {
+        "id": "boss_voltaris",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.35,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 6
+      },
+      {
+        "id": "boss_zephyra",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.4229166805744171,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 6
+      },
+      {
+        "id": "boss_terranos",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.4229166805744171,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 7
+      },
+      {
+        "id": "boss_solaris",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.8895833611488342,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 3
+      },
+      {
+        "id": "boss_umbrax",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.8895833611488342,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 3
+      },
+      {
+        "id": "boss_chaos_prime",
+        "walk": "Walk",
+        "cast": "Cast",
+        "castTime": 0.5395833194255828,
+        "hit": "Hit",
+        "stagger": "Stagger",
+        "phase": "Phase",
+        "boneMotion": true,
+        "materials": 6
+      }
+    ],
+    "arena": [
+      {
+        "id": "boss_aetherion",
+        "attack": "Attack",
+        "attackTime": 1.4000000000000001,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_sylvanus",
+        "attack": "Attack",
+        "attackTime": 0.35000000000000003,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_ignis",
+        "attack": "Attack",
+        "attackTime": 0.35000000000000003,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_leviatha",
+        "attack": "Attack",
+        "attackTime": 0.4833333492279053,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_glacieris",
+        "attack": "Attack",
+        "attackTime": 1.4000000000000001,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_voltaris",
+        "attack": "Attack",
+        "attackTime": 0.1666666626930237,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_zephyra",
+        "attack": "Attack",
+        "attackTime": 0.4833333492279053,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_terranos",
+        "attack": "Attack",
+        "attackTime": 0.4833333492279053,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_solaris",
+        "attack": "Attack",
+        "attackTime": 0.38333332538604736,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_umbrax",
+        "attack": "Attack",
+        "attackTime": 0.38333332538604736,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      },
+      {
+        "id": "boss_chaos_prime",
+        "attack": "Attack",
+        "attackTime": 0.55,
+        "hit": "Hit",
+        "phase": "Phase",
+        "death": "Death",
+        "finished": true
+      }
+    ],
+    "cleanup": {
+      "dungeonRigs": 0,
+      "arenaDisposed": true
+    },
+    "death": {
+      "held": 11,
+      "retired": 0
+    },
+    "replay": {
+      "newRig": true,
+      "oldDisposed": true,
+      "state": "Walk"
+    },
+    "lateLoadBlocked": true
+  },
+  "grounding": [
+    {
+      "id": "boss_aetherion",
+      "clip": "Idle",
+      "minY": -0.000004833528254593808
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Walk",
+      "minY": -0.0006875940490896869
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Attack",
+      "minY": -0.000006613515192988029
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Cast",
+      "minY": -0.0026572903122932257
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Hit",
+      "minY": -0.000047190789661367397
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Stagger",
+      "minY": -0.000047190789661367397
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Phase",
+      "minY": -0.000004942164335120566
+    },
+    {
+      "id": "boss_aetherion",
+      "clip": "Death",
+      "minY": -0.000011475015901429853
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Idle",
+      "minY": -5.53411483306121e-14
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Walk",
+      "minY": -0.0005790304075019848
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Attack",
+      "minY": -0.0000021178111493797003
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Cast",
+      "minY": -0.00019581810755958662
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Hit",
+      "minY": -1.2098262003844285e-7
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Stagger",
+      "minY": -1.080988803678351e-9
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Phase",
+      "minY": -7.009531046917039e-8
+    },
+    {
+      "id": "boss_sylvanus",
+      "clip": "Death",
+      "minY": -0.000027307153775704696
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Idle",
+      "minY": -1.2051299503462731e-8
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Walk",
+      "minY": -0.000667437912189317
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Attack",
+      "minY": -0.000004528956077089197
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Cast",
+      "minY": -0.00022577470207194028
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Hit",
+      "minY": -1.3885111467895617e-7
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Stagger",
+      "minY": -6.465661339660755e-14
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Phase",
+      "minY": -6.375711346026658e-8
+    },
+    {
+      "id": "boss_ignis",
+      "clip": "Death",
+      "minY": -0.000015750790653329405
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Idle",
+      "minY": -0.000004900132446574931
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Walk",
+      "minY": -0.00022520171659768003
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Attack",
+      "minY": -0.000010208125726669792
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Cast",
+      "minY": -0.00027748768642810867
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Hit",
+      "minY": -0.00004805227490759737
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Stagger",
+      "minY": -0.00004805227490759737
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Phase",
+      "minY": -0.0000049689029432906096
+    },
+    {
+      "id": "boss_glacieris",
+      "clip": "Death",
+      "minY": -0.000025262045117935283
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Idle",
+      "minY": 1.7555401576885288e-15
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Walk",
+      "minY": -0.000012811705186882572
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Attack",
+      "minY": 1.7555401576885288e-15
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Cast",
+      "minY": -0.000010991857609374267
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Hit",
+      "minY": 1.7555401576885288e-15
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Stagger",
+      "minY": -0.000004593619380668934
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Phase",
+      "minY": -0.00006380592150714848
+    },
+    {
+      "id": "boss_voltaris",
+      "clip": "Death",
+      "minY": -0.0002716290443282171
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Idle",
+      "minY": -0.000004621493613582092
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Walk",
+      "minY": -0.0006746728519018558
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Attack",
+      "minY": -0.00006911063645757224
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Cast",
+      "minY": -0.000004736554203264853
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Hit",
+      "minY": -0.00001497562304725612
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Stagger",
+      "minY": -0.00006800134749990715
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Phase",
+      "minY": -0.00023528798632233006
+    },
+    {
+      "id": "boss_solaris",
+      "clip": "Death",
+      "minY": -0.000012859554369137882
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Idle",
+      "minY": -0.000004885622946384057
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Walk",
+      "minY": -0.0006211907701785535
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Attack",
+      "minY": -0.00005994843730163825
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Cast",
+      "minY": -0.0000049827134389398165
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Hit",
+      "minY": -0.00001737372356706325
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Stagger",
+      "minY": -0.0000731392866359197
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Phase",
+      "minY": -0.000042229974321544416
+    },
+    {
+      "id": "boss_umbrax",
+      "clip": "Death",
+      "minY": -0.00003120978550708031
+    }
+  ]
+}

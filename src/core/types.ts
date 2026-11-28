@@ -1371,6 +1371,7 @@ export interface DungeonFloorLayout {
 }
 
 export interface DungeonEnemySnapshot {
+  phaseIndex?: number;
   id: string;
   name: string;
   tier: EnemyTier;
@@ -1511,6 +1512,8 @@ export interface DungeonSnapshot {
 }
 
 export interface CombatSnapshot {
+  bossAttackSequence?: number;
+  bossHitSequence?: number;
   mode: CombatMode;
   areaId: string;
   bossId: string;

@@ -7,6 +7,8 @@ import { ENEMY_MODEL_ASSETS, type EnemyModelId } from '../content/enemyAssets';
 import { BossArchetype, DungeonEnemySnapshot, ElementId } from '../core/types';
 import type { AnimatorHandle, BossRig, DungeonEnemyRig, MageRig, SanctumWorldRig } from './meshes';
 import { EnemyAnimationController } from './enemyAnimation';
+import { BossAnimationController } from './bossAnimation';
+import { BOSS_MODEL_ASSETS } from '../content/bossAssets';
 
 const MODEL_BASE = '/assets/models/';
 
@@ -195,9 +197,8 @@ export function disposeDungeonEnemyRig(rig: DungeonEnemyRig): void {
   if (rig.disposed) return;
   rig.disposed = true;
   rig.disposeModel?.();
-  rig.bossRig?.animator?.mixer.stopAllAction();
   if (rig.bossRig) {
-    rig.bossRig.root.userData.bossKey = '';
+    disposeBossRig(rig.bossRig);
   } else {
     // The imported model has been detached; only owned placeholder/HP/shadow geometry remains.
     rig.root.traverse((obj) => {
@@ -356,54 +357,78 @@ export async function upgradeBossFromGlb(
   rig.root.userData.bossKey = expectedKey;
 
   const tpl = await loadGlbTemplate(filename);
-  if (!tpl || rig.root.userData.bossKey !== expectedKey) return;
+  if (!tpl || rig.disposed || rig.root.userData.bossKey !== expectedKey) return;
 
   const model = cloneWithUniqueMaterials(tpl.scene);
-  const elDef = ELEMENTS[element];
-  const elColor = new THREE.Color(elDef.colorInt);
-
-  let coreMesh: THREE.Mesh | null = null;
-  let auraMesh: THREE.Mesh | null = null;
-  let orbitNode: THREE.Object3D | null = null;
   const hitFlashMaterials = new Set<THREE.MeshStandardMaterial>();
-  const orbitParts: THREE.Object3D[] = [];
-
   model.traverse((obj) => {
-    const base = stripBlenderSuffix(obj.name);
-    if (base === 'OrbitParts') orbitNode = obj;
-    else if (base === 'Core' && (obj as THREE.Mesh).isMesh) coreMesh = obj as THREE.Mesh;
-    else if (base === 'AuraRing' && (obj as THREE.Mesh).isMesh) auraMesh = obj as THREE.Mesh;
-
     if ((obj as THREE.Mesh).isMesh) {
-      const m = (obj as THREE.Mesh).material;
-      if (m instanceof THREE.MeshStandardMaterial) {
-        const mName = stripBlenderSuffix(m.name);
-        if (mName.startsWith('M_Core') || mName.startsWith('M_Rune') || obj === coreMesh || obj === auraMesh) {
-          m.color.copy(elColor);
-          m.emissive.copy(elColor);
-        } else {
+      const materials = (obj as THREE.Mesh).material;
+      for (const m of Array.isArray(materials) ? materials : [materials]) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.userData.restEmissive = m.emissive.clone();
+          m.userData.restOpacity = m.opacity;
           hitFlashMaterials.add(m);
         }
       }
     }
   });
-
-  if (orbitNode) {
-    const oNode = orbitNode as THREE.Object3D;
-    if (oNode.children.length > 0) {
-      orbitParts.push(...oNode.children);
-    } else {
-      orbitParts.push(oNode);
-    }
-  }
-
+  // Release only placeholder-owned geometry. Imported geometry/textures stay in the cache.
+  rig.bodyGroup.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    mesh.geometry.dispose();
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m.dispose();
+  });
   replaceGroupChildren(rig.bodyGroup, [model]);
+  rig.bodyGroup.position.set(0, 0, 0);
+  rig.bodyGroup.rotation.set(0, 0, 0);
+  rig.bodyGroup.scale.setScalar(1);
+  rig.hitFlashMaterials = [...hitFlashMaterials];
+  const initial = rig.lastVisualState ?? { x: rig.root.position.x, z: rig.root.position.z, facing: rig.root.rotation.y, hp: 1, isAlive: true, stunned: 0, telegraph: null };
+  const animator = new BossAnimationController(model, tpl.animations, initial, bossId);
+  // Measure in model space; its actor may already stand far from the origin.
+  model.removeFromParent();
+  animator.mixer.update(0);
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3();
+  model.traverse(obj => {
+    // Size and foot placement follow the body, rather than a swinging weapon or crest.
+    if ((obj as THREE.Mesh).isMesh && !/Trident|_Crest_|^Mushroom\d/.test(obj.name)) bounds.union(new THREE.Box3().setFromObject(obj));
+  });
+  const asset = BOSS_MODEL_ASSETS[bossId as keyof typeof BOSS_MODEL_ASSETS];
+  if (asset) {
+    const scale = asset.height / Math.max(.1, bounds.max.y - bounds.min.y);
+    model.scale.multiplyScalar(scale);
+    model.position.set(-(bounds.min.x + bounds.max.x) * scale / 2, -bounds.min.y * scale + (asset.floating ? .22 : 0), -(bounds.min.z + bounds.max.z) * scale / 2);
+  }
+  rig.bodyGroup.add(model);
+  model.userData.restY = model.position.y;
+  animator.update(initial, 0);
+  rig.visualAnimator = animator;
+  rig.disposeModel = () => {
+    animator.dispose();
+    for (const mat of hitFlashMaterials) mat.dispose();
+    model.traverse(obj => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) (obj as THREE.SkinnedMesh).skeleton.dispose();
+    });
+    model.removeFromParent();
+  };
+}
 
-  if (coreMesh) rig.coreMesh = coreMesh;
-  if (auraMesh) rig.auraRing = auraMesh;
-  if (orbitParts.length > 0) rig.orbitParts = orbitParts;
-  if (hitFlashMaterials.size > 0) rig.hitFlashMaterials = Array.from(hitFlashMaterials);
-  rig.animator = createAnimatorHandle(model, tpl.animations);
+export function disposeBossRig(rig: BossRig): void {
+  if (rig.disposed) return;
+  rig.disposed = true;
+  rig.root.userData.bossKey = '';
+  rig.disposeModel?.();
+  rig.animator?.mixer.stopAllAction();
+  rig.root.traverse(obj => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    mesh.geometry.dispose();
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.dispose();
+  });
+  rig.root.removeFromParent();
 }
 
 export async function upgradeThermalCoreFromGlb(group: THREE.Group): Promise<void> {

@@ -1,0 +1,43 @@
+{
+  "publisher": "Quaternius",
+  "source": "https://quaternius.com/packs/ultimatemonsters.html",
+  "distribution_page": "https://poly.pizza/bundle/Ultimate-Monsters-Bundle-5oyGWAmOB6",
+  "license": "CC0-1.0",
+  "files": [
+    {
+      "file": "Squidle.glb",
+      "distribution_url": "https://static.poly.pizza/cbe8419d-59d4-4ee8-92f1-8bccb25af378.glb",
+      "sha256": "a7c3492fbac79102c550f27306d0b07f5ab8b472f2ace9a78756a293c22d02c2"
+    },
+    {
+      "file": "Dragon.glb",
+      "distribution_url": "https://static.poly.pizza/ae5b8510-1fa5-4d53-b943-a4f3b88fb629.glb",
+      "sha256": "d8a12f3f819e86518f5a44984db611ffaaa800895da33928d66519e629615705"
+    },
+    {
+      "file": "Dragon_Evolved.glb",
+      "distribution_url": "https://static.poly.pizza/90ed3740-d8c4-4910-88ce-ac2ed426022d.glb",
+      "sha256": "f660d8f48be4ea3f39639f6206a0181127e7fe7503cb4bad8d07d27d80528f3a"
+    },
+    {
+      "file": "Goleling_Evolved.glb",
+      "distribution_url": "https://static.poly.pizza/d6308fbf-fa2e-4cfe-b235-def7ede1ab90.glb",
+      "sha256": "d397a35eeacbf64cd068d626fa82e8099dc2ae2155df051224c4b575a04f034d"
+    },
+    {
+      "file": "Demon.glb",
+      "distribution_url": "https://static.poly.pizza/46b52ba4-5d2a-4fc8-85cc-3e980f199141.glb",
+      "sha256": "7da854e1d43428b89b1afca0feca3f323b869b1d8ed7df74d17354260b607262"
+    },
+    {
+      "file": "Mushroom_King.glb",
+      "distribution_url": "https://static.poly.pizza/798301fb-b950-460c-9c67-526621ad8500.glb",
+      "sha256": "45bbb9d659697d0127be159af0a58fae3fe8eef430adacaf994efcf0769b2e09"
+    },
+    {
+      "file": "Birb.glb",
+      "distribution_url": "https://static.poly.pizza/05dac745-bdd0-4169-9e64-f497ca21f69a.glb",
+      "sha256": "63719ca3ebae056716b7e5380d4294b3a3dcc39f6a4f54dc3e5d1af962c3ca1f"
+    }
+  ]
+}

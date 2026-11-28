@@ -14,7 +14,7 @@
     },
     {
       "id": "boss_aetherion",
-      "role": "AETHERION boss (Earth Monolith) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "AETHERION boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_aetherion.glb",
       "status": "approved",
       "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit 4GTN Forgotten + Rig_Large + Blender 5.3", "license": "CC0-1.0" },
@@ -22,31 +22,31 @@
     },
     {
       "id": "boss_sylvanus",
-      "role": "SYLVANUS boss (Nature) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "SYLVANUS boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_sylvanus.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Plant Warrior + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Mushroom_King + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {
       "id": "boss_ignis",
-      "role": "IGNIS boss (Fire Demon) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "IGNIS boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_ignis.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Tiefling + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Demon + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {
       "id": "boss_leviatha",
-      "role": "LEVIATHA boss (Water Kraken) with keyframed animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "LEVIATHA boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_leviatha.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "Grab3D Kraken (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Squidle + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {
       "id": "boss_glacieris",
-      "role": "GLACIERIS boss (Ice Frost Golem) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "GLACIERIS boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_glacieris.glb",
       "status": "approved",
       "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit FrostGolem + Rig_Large + Blender 5.3", "license": "CC0-1.0" },
@@ -54,31 +54,31 @@
     },
     {
       "id": "boss_voltaris",
-      "role": "VOLTARIS boss (Lightning Avian Archon) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "VOLTARIS boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_voltaris.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Avian Swordsman + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Birb + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {
       "id": "boss_zephyra",
-      "role": "ZEPHYRA boss (Wind Wyvern) with keyframed flight animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "ZEPHYRA boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_zephyra.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "Grab3D Wyvern (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Dragon + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {
       "id": "boss_terranos",
-      "role": "TERRANOS boss (Earth Dragon) with keyframed animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "TERRANOS boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_terranos.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "OpenGameArt Earth Dragon (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Goleling_Evolved + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {
       "id": "boss_solaris",
-      "role": "SOLARIS boss (Light Paladin Seraph) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "SOLARIS boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_solaris.glb",
       "status": "approved",
       "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Paladin + Rig_Medium + Blender 5.3", "license": "CC0-1.0" },
@@ -86,7 +86,7 @@
     },
     {
       "id": "boss_umbrax",
-      "role": "UMBRAX boss (Dark Lich Archmage) with skeletal animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "UMBRAX boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_umbrax.glb",
       "status": "approved",
       "source": { "kind": "cc0-adapted", "url_or_tool": "KayKit Skeleton Mage + Blender 5.3", "license": "CC0-1.0" },
@@ -94,10 +94,10 @@
     },
     {
       "id": "boss_chaos_prime",
-      "role": "CHAOS PRIME boss (Endgame Crystal Dragon) with keyframed animations (Idle, Walk, Attack, Hit, Death)",
+      "role": "CHAOS_PRIME boss, skeletal Idle / Walk / Attack / Cast / Hit / Stagger / Phase / Death",
       "path": "public/assets/models/boss_chaos_prime.glb",
       "status": "approved",
-      "source": { "kind": "cc0-adapted", "url_or_tool": "Grab3D Crystal Dragon (CC0) + Blender 5.3 + gltf-transform meshopt", "license": "CC0-1.0" },
+      "source": { "kind": "cc0-adapted", "url_or_tool": "Quaternius Ultimate Monsters / Dragon_Evolved + Blender MCP 5.3", "license": "CC0-1.0" },
       "verification": { "in_engine_reviewed": true, "technical_checks_passed": true }
     },
     {

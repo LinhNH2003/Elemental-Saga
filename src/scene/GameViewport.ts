@@ -30,6 +30,7 @@ import {
 } from './meshes';
 import {
   disposeDungeonEnemyRig,
+  disposeBossRig,
   preloadDungeonEnemyAssets,
   upgradeArenaPylonsFromGlb,
   upgradeBossFromGlb,
@@ -41,6 +42,7 @@ import {
 import { SpellVfxSystem } from './vfx';
 import { animateLootPickup, disposeLootRig, updateLootRig, upgradeLootArt } from './lootVisuals';
 import { DungeonScenery } from './dungeonScenery';
+import { arenaBossVisualState } from './bossAnimation';
 
 export interface FloatingCallout {
   id: number;
@@ -441,8 +443,8 @@ export class GameViewportEngine {
       if (this.arenaGroup) this.arenaGroup.visible = true;
 
       const bossKey = `${boss.id}_${boss.element}`;
-      if (this.currentBossKey !== bossKey) {
-        if (this.bossRig) this.scene.remove(this.bossRig.root);
+      if (this.currentBossKey !== bossKey || this.bossRig?.visualAnimator?.currentName === 'Death') {
+        if (this.bossRig) disposeBossRig(this.bossRig);
         this.bossRig = buildBossMesh(boss.archetype, boss.element, this.maxAnisotropy, this.isSoftwareGl);
         this.scene.add(this.bossRig.root);
         void upgradeBossFromGlb(this.bossRig, boss.id, boss.archetype, boss.element);
@@ -923,6 +925,7 @@ export class GameViewportEngine {
             this.scene.add(rig.root);
             rig.lastSnapshot = e;
             if (rig.bossRig && e.bossId && e.bossArchetype) {
+              rig.bossRig.lastVisualState = e;
               void upgradeBossFromGlb(rig.bossRig, e.bossId, e.bossArchetype, e.element);
             } else {
               void upgradeDungeonEnemyFromGlb(rig, e);
@@ -932,10 +935,15 @@ export class GameViewportEngine {
           rig.lastSnapshot = e;
           rig.root.position.set(e.x, 0, e.z);
           rig.root.rotation.y = e.facing;
-          if (rig.enemyAnimator) {
-            rig.enemyAnimator.update(e, dt);
-            rig.root.rotation.y = rig.enemyAnimator.facing;
-            if (rig.enemyAnimator.finished) {
+          if (rig.bossRig) {
+            rig.bossRig.lastVisualState = e;
+            rig.hitFlashMaterials = rig.bossRig.hitFlashMaterials;
+          }
+          const visualAnimator = rig.enemyAnimator ?? rig.bossRig?.visualAnimator;
+          if (visualAnimator) {
+            visualAnimator.update(e, dt);
+            rig.root.rotation.y = visualAnimator.facing;
+            if (visualAnimator.finished) {
               disposeDungeonEnemyRig(rig);
               this.dungeonEnemyRigs.delete(e.id);
               continue;
@@ -943,10 +951,10 @@ export class GameViewportEngine {
             for (const mat of rig.hitFlashMaterials) {
               const rest = mat.userData.restEmissive as THREE.Color;
               mat.emissive.copy(rest);
-              if (rig.enemyAnimator.hitFlashRemaining > 0) mat.emissive.lerp(new THREE.Color(0xffffff), 0.6);
+              if (visualAnimator.hitFlashRemaining > 0) mat.emissive.lerp(new THREE.Color(0xffffff), 0.6);
               if (!e.isAlive) {
                 mat.transparent = true;
-                mat.opacity = (mat.userData.restOpacity as number) * rig.enemyAnimator.opacity;
+                mat.opacity = (mat.userData.restOpacity as number) * visualAnimator.opacity;
               }
             }
           } else if (!e.isAlive) {
@@ -963,7 +971,7 @@ export class GameViewportEngine {
             rig.coreMesh.rotation.y += dt * (e.tier === 'boss' ? 2.6 : 2.0);
           }
           if (rig.auraRing) rig.auraRing.rotation.y -= dt * 0.9;
-          if (!rig.enemyAnimator) {
+          if (!visualAnimator) {
             for (let idx = 0; idx < rig.orbitParts.length; idx++) {
               rig.orbitParts[idx].rotation.y += dt * (idx % 2 === 0 ? 1.5 : -1.2);
             }
@@ -1123,7 +1131,7 @@ export class GameViewportEngine {
 
         const desiredKey = `${snapshot.bossId}_${snapshot.bossElement}`;
         if (this.currentBossKey !== desiredKey) {
-          if (this.bossRig) this.scene.remove(this.bossRig.root);
+          if (this.bossRig) disposeBossRig(this.bossRig);
           this.bossRig = buildBossMesh(
             snapshot.bossArchetype,
             snapshot.bossElement,
@@ -1169,27 +1177,32 @@ export class GameViewportEngine {
 
       if (this.bossRig && !isDungeon) {
         this.bossRig.root.position.set(snapshot.bossX, 0, snapshot.bossZ);
-        if (this.bossRig.animator) {
-          if (snapshot.outcome === 'victory' && this.lastOutcome !== 'victory') {
-            this.bossRig.animator.playOnce('Death', 'Idle', 0.18, true);
-          } else if (snapshot.bossTelegraph && snapshot.bossTelegraph.id !== this.lastTelegraphId) {
-            this.lastTelegraphId = snapshot.bossTelegraph.id;
-            this.bossRig.animator.playOnce('Attack', 'Idle', 0.14);
-          } else if (!snapshot.bossTelegraph) {
-            this.lastTelegraphId = null;
+        const state = arenaBossVisualState(snapshot);
+        this.bossRig.lastVisualState = state;
+        const animator = this.bossRig.visualAnimator;
+        if (animator) {
+          animator.update(state, dt);
+          this.bossRig.root.rotation.y = animator.facing;
+          for (const mat of this.bossRig.hitFlashMaterials) {
+            mat.emissive.copy(mat.userData.restEmissive as THREE.Color);
+            if (animator.hitFlashRemaining > 0) mat.emissive.lerp(new THREE.Color(0xffffff), .6);
+            if (!state.isAlive) {
+              mat.transparent = true;
+              mat.opacity = (mat.userData.restOpacity as number) * animator.opacity;
+            }
           }
-          this.bossRig.animator.update(dt);
         } else {
           const bossHover = Math.sin(this.elapsed * 2.0) * 0.14;
           this.bossRig.bodyGroup.position.y = bossHover;
+          this.bossRig.coreMesh.rotation.y += dt * (snapshot.bossPhaseIndex >= 2 ? 4.4 : 1.9);
+          this.bossRig.orbitParts.forEach((p, idx) => {
+            p.rotation.y += dt * (idx % 2 === 0 ? 1.45 : -1.25);
+          });
         }
-        this.bossRig.coreMesh.rotation.y += dt * (snapshot.bossPhaseIndex >= 2 ? 4.4 : 1.9);
+        this.bossRig.auraRing.visible = state.isAlive;
         this.bossRig.auraRing.rotation.y -= dt * (snapshot.bossPhaseIndex >= 2 ? 1.5 : 0.65);
-        this.bossRig.orbitParts.forEach((p, idx) => {
-          p.rotation.y += dt * (idx % 2 === 0 ? 1.45 : -1.25);
-        });
 
-        if (this.bossHitFlash > 0) {
+        if (!animator && this.bossHitFlash > 0) {
           this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
           const intensity = this.bossHitFlash > 0 ? 0.9 : 0;
           for (const mat of this.bossRig.hitFlashMaterials) {
@@ -1349,6 +1362,7 @@ export class GameViewportEngine {
 
   public dispose() {
     this.destroyed = true;
+    if (this.bossRig) disposeBossRig(this.bossRig);
     this.dungeonScenery?.dispose();
     this.clearDungeonRuntimeMeshes();
     cancelAnimationFrame(this.frameId);

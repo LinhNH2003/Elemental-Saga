@@ -1,0 +1,338 @@
+[
+  {
+    "id": "boss_aetherion",
+    "clip": "Idle",
+    "duration": 2,
+    "worstPenetration": 0.00011822105461181892
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Walk",
+    "duration": 1.0833333730697632,
+    "worstPenetration": 0.04194762404514982
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Attack",
+    "duration": 3.5,
+    "worstPenetration": 0.35253842730942414
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Cast",
+    "duration": 2.875,
+    "worstPenetration": 0.3526873095983528
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Hit",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.003059394832849298
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Stagger",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.003059394832849298
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Phase",
+    "duration": 6.041666507720947,
+    "worstPenetration": 0.0001350266684005826
+  },
+  {
+    "id": "boss_aetherion",
+    "clip": "Death",
+    "duration": 1.7083333730697632,
+    "worstPenetration": 0.5623327101715878
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Idle",
+    "duration": 1.0416666269302368,
+    "worstPenetration": 5.53411483306121e-14
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Walk",
+    "duration": 1.0416666269302368,
+    "worstPenetration": 0.0914964652901612
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Attack",
+    "duration": 0.875,
+    "worstPenetration": 0.004302121975720647
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Cast",
+    "duration": 0.875,
+    "worstPenetration": 0.0016187990273317243
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Hit",
+    "duration": 0.625,
+    "worstPenetration": 1.2571839201787338e-7
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Stagger",
+    "duration": 1.7083333730697632,
+    "worstPenetration": 1.0826873963337702e-9
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Phase",
+    "duration": 1.7083333730697632,
+    "worstPenetration": 7.009531046917039e-8
+  },
+  {
+    "id": "boss_sylvanus",
+    "clip": "Death",
+    "duration": 0.7916666865348816,
+    "worstPenetration": 0.7000805191168381
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Idle",
+    "duration": 1.0416666269302368,
+    "worstPenetration": 1.2109405821830732e-8
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Walk",
+    "duration": 1.0416666269302368,
+    "worstPenetration": 0.10395588467519384
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Attack",
+    "duration": 0.875,
+    "worstPenetration": 0.004884531778173919
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Cast",
+    "duration": 0.875,
+    "worstPenetration": 0.0018078675309107124
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Hit",
+    "duration": 0.625,
+    "worstPenetration": 1.4300318550153346e-7
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Stagger",
+    "duration": 1.7083333730697632,
+    "worstPenetration": 6.465661339660755e-14
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Phase",
+    "duration": 1.7083333730697632,
+    "worstPenetration": 6.375711346026658e-8
+  },
+  {
+    "id": "boss_ignis",
+    "clip": "Death",
+    "duration": 0.7916666865348816,
+    "worstPenetration": 0.45656088966682984
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Idle",
+    "duration": 2,
+    "worstPenetration": 0.00003288008464855975
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Walk",
+    "duration": 1.0833333730697632,
+    "worstPenetration": 0.01839194331981656
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Attack",
+    "duration": 3.5,
+    "worstPenetration": 0.3244754844659633
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Cast",
+    "duration": 2.875,
+    "worstPenetration": 0.2947577499235913
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Hit",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.003265695676907326
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Stagger",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.003265695676907326
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Phase",
+    "duration": 6.041666507720947,
+    "worstPenetration": 0.00008184997873373831
+  },
+  {
+    "id": "boss_glacieris",
+    "clip": "Death",
+    "duration": 1.7083333730697632,
+    "worstPenetration": 0.6345407306191895
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Idle",
+    "duration": 2.0416667461395264,
+    "worstPenetration": 0
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Walk",
+    "duration": 0.4583333432674408,
+    "worstPenetration": 0.12998249498488976
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Attack",
+    "duration": 0.4166666567325592,
+    "worstPenetration": 0
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Cast",
+    "duration": 1,
+    "worstPenetration": 0.14208327743771654
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Hit",
+    "duration": 0.3333333432674408,
+    "worstPenetration": 0
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Stagger",
+    "duration": 1.0416666269302368,
+    "worstPenetration": 0.010212193747974885
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Phase",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.08784684184007244
+  },
+  {
+    "id": "boss_voltaris",
+    "clip": "Death",
+    "duration": 0.375,
+    "worstPenetration": 0.09521423786888644
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Idle",
+    "duration": 1.0833333730697632,
+    "worstPenetration": 0.00013446468145478317
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Walk",
+    "duration": 1.0833333730697632,
+    "worstPenetration": 0.12805482461853707
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Attack",
+    "duration": 0.9583333134651184,
+    "worstPenetration": 0.0030486372295108408
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Cast",
+    "duration": 2.5416667461395264,
+    "worstPenetration": 0.0012028347847234538
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Hit",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.0014888945846898846
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Stagger",
+    "duration": 0.875,
+    "worstPenetration": 0.13584889771923425
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Phase",
+    "duration": 4.333333492279053,
+    "worstPenetration": 0.06826765051436867
+  },
+  {
+    "id": "boss_solaris",
+    "clip": "Death",
+    "duration": 0.8333333134651184,
+    "worstPenetration": 0.6842942739427283
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Idle",
+    "duration": 4.291666507720947,
+    "worstPenetration": 0.0000955456377274098
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Walk",
+    "duration": 1.0833333730697632,
+    "worstPenetration": 0.08306654829335995
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Attack",
+    "duration": 0.9583333134651184,
+    "worstPenetration": 0.002793580991437534
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Cast",
+    "duration": 2.5416667461395264,
+    "worstPenetration": 0.0011949388074836544
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Hit",
+    "duration": 0.7083333134651184,
+    "worstPenetration": 0.00146956181689181
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Stagger",
+    "duration": 0.875,
+    "worstPenetration": 0.00821823770770358
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Phase",
+    "duration": 4.333333492279053,
+    "worstPenetration": 0.0031384784940917455
+  },
+  {
+    "id": "boss_umbrax",
+    "clip": "Death",
+    "duration": 0.8333333134651184,
+    "worstPenetration": 1.236915246477139
+  }
+]

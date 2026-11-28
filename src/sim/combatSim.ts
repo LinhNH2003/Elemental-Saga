@@ -251,6 +251,8 @@ export class CombatSimulation {
   public bossBurnTimer = 0;
   public bossFrostTime = 0;
   public bossAttackTimer = 2.6;
+  public bossAttackSequence = 0;
+  public bossHitSequence = 0;
   public bossTelegraph: BossTelegraph | null = null;
   public bossX = 0;
   public bossZ = -4.2;
@@ -4579,6 +4581,7 @@ export class CombatSimulation {
   }
 
   private applyDamageToBoss(amount: number) {
+    if (amount > 0) this.bossHitSequence++;
     this.bossHp = Math.max(0, this.bossHp - amount);
     this.totalDamageDealt += amount;
     this.checkBossPhaseTransition();
@@ -5117,6 +5120,7 @@ export class CombatSimulation {
   }
 
   private startBossSkill(dmgMult: number) {
+    this.bossAttackSequence++;
     const roll = this.rng.next();
     const atk = this.baseBoss.attack * dmgMult;
     const el = this.bossChaosPhaseElement ?? this.baseBoss.element;
@@ -5610,6 +5614,7 @@ export class CombatSimulation {
           z: e.z,
           facing: e.facing,
           attackSequence: e.attackSequence,
+          phaseIndex: e.phaseIndex,
           hitSequence: e.hitSequence,
           radius: e.radius,
           hp: Math.round(e.hp),
@@ -5706,6 +5711,8 @@ export class CombatSimulation {
         : Math.round(this.baseBoss.def * phase.defMult * (1 - this.bossArmorShred)),
       bossArmorShred: activeTarget ? activeTarget.armorShred : this.bossArmorShred,
       bossPhaseIndex: activeTarget ? activeTarget.phaseIndex : this.bossPhaseIndex,
+      bossAttackSequence: activeTarget ? activeTarget.attackSequence : this.bossAttackSequence,
+      bossHitSequence: activeTarget ? activeTarget.hitSequence : this.bossHitSequence,
       bossPhaseName: phase.name,
       bossPhaseCount: this.baseBoss.phases.length,
       bossStunned: activeTarget ? activeTarget.stunned : this.bossStunned,

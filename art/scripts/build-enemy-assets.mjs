@@ -2,7 +2,7 @@
 // Run from the repository root: node art/scripts/build-enemy-assets.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { IcosahedronGeometry, TorusGeometry } from 'three';
+import { IcosahedronGeometry, TorusGeometry, Matrix4, Vector3, Quaternion } from 'three';
 
 const sourceDir = 'art/cc0_sources';
 const outputDir = 'public/assets/models';
@@ -27,7 +27,7 @@ function readAsset(filename) {
   return { json, buffers: [binary], dir: path.dirname(filename) };
 }
 
-function buildEnemy(def) {
+export function buildEnemy(def) {
   const base = readAsset(path.join(sourceDir, def.source));
   const doc = copy(base.json);
   const chunks = [];
@@ -109,6 +109,32 @@ function buildEnemy(def) {
     };
   });
 
+  // Sparse source actions must reset unkeyed joints when Blender switches NLA tracks.
+  if (def.completePose) {
+    const joints = new Set((doc.skins ?? []).flatMap(s => s.joints));
+    function floatAccessor(values, size) {
+      const index = accessors.length;
+      accessors.push({ bufferView:addBytes(Buffer.from(new Float32Array(values).buffer)), componentType:5126, count:values.length/size, type:size===1?'SCALAR':size===4?'VEC4':'VEC3', ...(size===1?{min:[values[0]],max:[values.at(-1)]}:{}) });
+      return index;
+    }
+    for (const node of joints) {
+      const n=doc.nodes[node];
+      if(n.matrix) {
+        const p=new Vector3(),q=new Quaternion(),s=new Vector3();new Matrix4().fromArray(n.matrix).decompose(p,q,s);
+        n.translation=p.toArray();n.rotation=q.toArray();n.scale=s.toArray();delete n.matrix;
+      }
+    }
+    for (const clip of doc.animations) {
+      const duration=Math.max(...clip.samplers.map(s=>accessors[s.input].max?.[0]??0));
+      const input=floatAccessor([0,duration],1);
+      for (const node of joints) for (const [path,fallback] of [['translation',[0,0,0]],['rotation',[0,0,0,1]],['scale',[1,1,1]]]) {
+        if(clip.channels.some(c=>c.target.node===node && c.target.path===path))continue;
+        const v=doc.nodes[node][path]??fallback;
+        const sampler=clip.samplers.push({input,output:floatAccessor([...v,...v],v.length),interpolation:'LINEAR'})-1;
+        clip.channels.push({sampler,target:{node,path}});
+      }
+    }
+  }
   // Blender samples evaluated skinned foot vertices. Correct root height without altering
   // limb poses, horizontal movement or the airborne part of an attack. Death may reach the floor.
   for (const clip of doc.animations) {
@@ -213,7 +239,9 @@ function buildEnemy(def) {
   header.writeUInt32LE(28 + json.length + bin.length, 8);
   header.writeUInt32LE(json.length, 12); header.writeUInt32LE(0x4e4f534a, 16);
   const binHeader = Buffer.alloc(8); binHeader.writeUInt32LE(bin.length, 0); binHeader.writeUInt32LE(0x004e4942, 4);
-  const filename = path.join(outputDir, `enemy_${def.id}.glb`);
+  const targetDir = def.outputDirectory ?? outputDir;
+  fs.mkdirSync(targetDir, { recursive: true });
+  const filename = path.join(targetDir, def.outputFile ?? `enemy_${def.id}.glb`);
   fs.writeFileSync(filename, Buffer.concat([header, json, binHeader, bin]));
   console.log(`${filename}: ${fs.statSync(filename).size} bytes, ${doc.animations.length} skeletal clips`);
 }
@@ -227,7 +255,7 @@ const mediumClips = {
   Idle: ['Rig_Medium_General.glb', 'Idle_A'], Walk: ['Rig_Medium_MovementBasic.glb', 'Walking_A'],
   Attack: ['Rig_Medium_CombatRanged.glb', 'Ranged_Magic_Raise'], Hit: ['Rig_Medium_General.glb', 'Hit_A'], Death: ['Rig_Medium_General.glb', 'Death_A'],
 };
-for (const def of [
+if (process.argv[1]?.replaceAll('\\', '/').endsWith('/build-enemy-assets.mjs')) for (const def of [
   { id: 'swarmer', source: 'enemies/Skeleton_Minion.glb', clips: skeletonClips('Unarmed_Melee_Attack_Punch_A') },
   { id: 'ranged', source: 'kaykit_skel_mage.glb', clips: skeletonClips('Spellcast_Shoot'), gear: [['Skeleton_Staff', 'handslot.r', { rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], translation: [-0.25, 0, 0] }]] },
   { id: 'brute', source: 'kaykit_monstrosity.glb', clips: largeClips },

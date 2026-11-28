@@ -1,0 +1,4 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>Elemental Saga — Boss QA</title><body style="margin:0;background:#101827"><script type="module">
+import { createBossQA } from 'http://localhost:3000/art/scripts/browser-boss-qa.js';
+try { window.bossQA=await createBossQA(); window.qaReady=true; } catch(error) { window.qaError=String(error.stack);document.body.textContent=window.qaError; }
+</script></body></html>

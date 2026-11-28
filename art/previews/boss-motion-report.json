@@ -1,0 +1,442 @@
+[
+  {
+    "id": "boss_aetherion",
+    "height": 3.7,
+    "floating": false,
+    "bones": 21,
+    "motion": {
+      "Idle": {
+        "seconds": 1.967,
+        "poseDelta": 0.168
+      },
+      "Walk": {
+        "seconds": 1.067,
+        "poseDelta": 1.177
+      },
+      "Attack": {
+        "seconds": 3.467,
+        "poseDelta": 2.7148
+      },
+      "Cast": {
+        "seconds": 2.833,
+        "poseDelta": 2.7897
+      },
+      "Hit": {
+        "seconds": 0.7,
+        "poseDelta": 0.4477
+      },
+      "Stagger": {
+        "seconds": 0.7,
+        "poseDelta": 0.4477
+      },
+      "Phase": {
+        "seconds": 6.0,
+        "poseDelta": 0.0706
+      },
+      "Death": {
+        "seconds": 1.667,
+        "poseDelta": 1.8809
+      }
+    }
+  },
+  {
+    "id": "boss_sylvanus",
+    "height": 3.8,
+    "floating": false,
+    "bones": 43,
+    "motion": {
+      "Idle": {
+        "seconds": 1.0,
+        "poseDelta": 0.2117
+      },
+      "Walk": {
+        "seconds": 1.0,
+        "poseDelta": 1.4268
+      },
+      "Attack": {
+        "seconds": 0.833,
+        "poseDelta": 1.1279
+      },
+      "Cast": {
+        "seconds": 0.833,
+        "poseDelta": 1.4064
+      },
+      "Hit": {
+        "seconds": 0.583,
+        "poseDelta": 0.2466
+      },
+      "Stagger": {
+        "seconds": 1.667,
+        "poseDelta": 1.9095
+      },
+      "Phase": {
+        "seconds": 1.667,
+        "poseDelta": 0.3834
+      },
+      "Death": {
+        "seconds": 0.75,
+        "poseDelta": 1.7745
+      }
+    }
+  },
+  {
+    "id": "boss_ignis",
+    "height": 3.7,
+    "floating": false,
+    "bones": 43,
+    "motion": {
+      "Idle": {
+        "seconds": 1.0,
+        "poseDelta": 0.2117
+      },
+      "Walk": {
+        "seconds": 1.0,
+        "poseDelta": 1.4268
+      },
+      "Attack": {
+        "seconds": 0.833,
+        "poseDelta": 1.1279
+      },
+      "Cast": {
+        "seconds": 0.833,
+        "poseDelta": 1.4557
+      },
+      "Hit": {
+        "seconds": 0.583,
+        "poseDelta": 0.2466
+      },
+      "Stagger": {
+        "seconds": 1.667,
+        "poseDelta": 1.9095
+      },
+      "Phase": {
+        "seconds": 1.667,
+        "poseDelta": 0.3834
+      },
+      "Death": {
+        "seconds": 0.75,
+        "poseDelta": 1.7745
+      }
+    }
+  },
+  {
+    "id": "boss_leviatha",
+    "height": 3.5,
+    "floating": true,
+    "bones": 43,
+    "motion": {
+      "Idle": {
+        "seconds": 1.167,
+        "poseDelta": 0.192
+      },
+      "Walk": {
+        "seconds": 0.833,
+        "poseDelta": 0.0952
+      },
+      "Attack": {
+        "seconds": 1.167,
+        "poseDelta": 0.8593
+      },
+      "Cast": {
+        "seconds": 1.167,
+        "poseDelta": 0.7197
+      },
+      "Hit": {
+        "seconds": 0.458,
+        "poseDelta": 1.1793
+      },
+      "Stagger": {
+        "seconds": 1.167,
+        "poseDelta": 0.571
+      },
+      "Phase": {
+        "seconds": 1.167,
+        "poseDelta": 0.3403
+      },
+      "Death": {
+        "seconds": 0.667,
+        "poseDelta": 1.2768
+      }
+    }
+  },
+  {
+    "id": "boss_glacieris",
+    "height": 3.8,
+    "floating": false,
+    "bones": 23,
+    "motion": {
+      "Idle": {
+        "seconds": 1.967,
+        "poseDelta": 0.168
+      },
+      "Walk": {
+        "seconds": 1.067,
+        "poseDelta": 1.177
+      },
+      "Attack": {
+        "seconds": 3.467,
+        "poseDelta": 2.7148
+      },
+      "Cast": {
+        "seconds": 2.833,
+        "poseDelta": 2.8975
+      },
+      "Hit": {
+        "seconds": 0.7,
+        "poseDelta": 0.4477
+      },
+      "Stagger": {
+        "seconds": 0.7,
+        "poseDelta": 0.4477
+      },
+      "Phase": {
+        "seconds": 6.0,
+        "poseDelta": 0.2727
+      },
+      "Death": {
+        "seconds": 1.667,
+        "poseDelta": 1.8809
+      }
+    }
+  },
+  {
+    "id": "boss_voltaris",
+    "height": 3.2,
+    "floating": false,
+    "bones": 4,
+    "motion": {
+      "Idle": {
+        "seconds": 2.0,
+        "poseDelta": 0.0078
+      },
+      "Walk": {
+        "seconds": 0.417,
+        "poseDelta": 0.1759
+      },
+      "Attack": {
+        "seconds": 0.375,
+        "poseDelta": 0.0629
+      },
+      "Cast": {
+        "seconds": 0.958,
+        "poseDelta": 0.114
+      },
+      "Hit": {
+        "seconds": 0.292,
+        "poseDelta": 0.5052
+      },
+      "Stagger": {
+        "seconds": 1.0,
+        "poseDelta": 0.121
+      },
+      "Phase": {
+        "seconds": 0.667,
+        "poseDelta": 0.8876
+      },
+      "Death": {
+        "seconds": 0.333,
+        "poseDelta": 0.1308
+      }
+    }
+  },
+  {
+    "id": "boss_zephyra",
+    "height": 3.4,
+    "floating": true,
+    "bones": 13,
+    "motion": {
+      "Idle": {
+        "seconds": 1.167,
+        "poseDelta": 0.192
+      },
+      "Walk": {
+        "seconds": 0.833,
+        "poseDelta": 0.0952
+      },
+      "Attack": {
+        "seconds": 1.167,
+        "poseDelta": 0.1926
+      },
+      "Cast": {
+        "seconds": 1.167,
+        "poseDelta": 0.3281
+      },
+      "Hit": {
+        "seconds": 0.458,
+        "poseDelta": 1.1793
+      },
+      "Stagger": {
+        "seconds": 1.167,
+        "poseDelta": 0.571
+      },
+      "Phase": {
+        "seconds": 1.167,
+        "poseDelta": 0.3403
+      },
+      "Death": {
+        "seconds": 0.667,
+        "poseDelta": 1.2768
+      }
+    }
+  },
+  {
+    "id": "boss_terranos",
+    "height": 3.5,
+    "floating": true,
+    "bones": 13,
+    "motion": {
+      "Idle": {
+        "seconds": 1.167,
+        "poseDelta": 0.192
+      },
+      "Walk": {
+        "seconds": 0.833,
+        "poseDelta": 0.0952
+      },
+      "Attack": {
+        "seconds": 1.167,
+        "poseDelta": 0.1926
+      },
+      "Cast": {
+        "seconds": 1.167,
+        "poseDelta": 0.3281
+      },
+      "Hit": {
+        "seconds": 0.458,
+        "poseDelta": 1.1793
+      },
+      "Stagger": {
+        "seconds": 1.167,
+        "poseDelta": 0.571
+      },
+      "Phase": {
+        "seconds": 1.167,
+        "poseDelta": 0.3403
+      },
+      "Death": {
+        "seconds": 0.667,
+        "poseDelta": 1.2768
+      }
+    }
+  },
+  {
+    "id": "boss_solaris",
+    "height": 3.6,
+    "floating": false,
+    "bones": 23,
+    "motion": {
+      "Idle": {
+        "seconds": 1.067,
+        "poseDelta": 0.087
+      },
+      "Walk": {
+        "seconds": 1.067,
+        "poseDelta": 1.1767
+      },
+      "Attack": {
+        "seconds": 0.933,
+        "poseDelta": 0.6488
+      },
+      "Cast": {
+        "seconds": 2.533,
+        "poseDelta": 1.0031
+      },
+      "Hit": {
+        "seconds": 0.667,
+        "poseDelta": 0.2667
+      },
+      "Stagger": {
+        "seconds": 0.867,
+        "poseDelta": 0.6821
+      },
+      "Phase": {
+        "seconds": 4.3,
+        "poseDelta": 1.486
+      },
+      "Death": {
+        "seconds": 0.8,
+        "poseDelta": 1.9209
+      }
+    }
+  },
+  {
+    "id": "boss_umbrax",
+    "height": 3.7,
+    "floating": false,
+    "bones": 41,
+    "motion": {
+      "Idle": {
+        "seconds": 4.267,
+        "poseDelta": 0.2221
+      },
+      "Walk": {
+        "seconds": 1.067,
+        "poseDelta": 1.1784
+      },
+      "Attack": {
+        "seconds": 0.933,
+        "poseDelta": 0.6488
+      },
+      "Cast": {
+        "seconds": 2.533,
+        "poseDelta": 1.0031
+      },
+      "Hit": {
+        "seconds": 0.667,
+        "poseDelta": 0.2667
+      },
+      "Stagger": {
+        "seconds": 0.867,
+        "poseDelta": 0.6821
+      },
+      "Phase": {
+        "seconds": 4.3,
+        "poseDelta": 1.486
+      },
+      "Death": {
+        "seconds": 0.8,
+        "poseDelta": 1.9209
+      }
+    }
+  },
+  {
+    "id": "boss_chaos_prime",
+    "height": 4,
+    "floating": true,
+    "bones": 46,
+    "motion": {
+      "Idle": {
+        "seconds": 1.5,
+        "poseDelta": 0.2116
+      },
+      "Walk": {
+        "seconds": 0.833,
+        "poseDelta": 0.4119
+      },
+      "Attack": {
+        "seconds": 1.333,
+        "poseDelta": 0.8523
+      },
+      "Cast": {
+        "seconds": 1.5,
+        "poseDelta": 0.6982
+      },
+      "Hit": {
+        "seconds": 0.667,
+        "poseDelta": 1.1952
+      },
+      "Stagger": {
+        "seconds": 1.167,
+        "poseDelta": 0.6096
+      },
+      "Phase": {
+        "seconds": 1.167,
+        "poseDelta": 0.3328
+      },
+      "Death": {
+        "seconds": 0.667,
+        "poseDelta": 1.2765
+      }
+    }
+  }
+]
