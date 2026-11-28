@@ -55,7 +55,7 @@ Người chơi có thể chuyển giữa Auto (`TỰ ĐÁNH`) và Manual (`ĐÁN
 
 Boss được mô hình hóa bằng state machine. Mỗi phase có thể thay đổi pattern, tốc độ, vùng nguy hiểm, khả năng kháng và điều kiện kích hoạt. Boss cần có trạng thái rõ ràng để AI, UI, VFX và logic trận cùng hiểu.
 
-- Intro/Telegraph: giới thiệu hoặc báo hiệu đòn sắp thực hiện.
+- Intro/Telegraph: giới thiệu hoặc báo hiệu đòn sắp thực hiện. Với đòn cho phép ngắt trực tiếp, cần phép có lực phá từ 40 ở đấu trường hoặc 35 trong hầm ngục, hoặc cú đánh gây choáng từ phép hay phản ứng. HUD dùng cùng quy tắc với mô phỏng để hiện gợi ý ngắt. Phá hết Thế Thủ là cơ chế riêng dẫn tới Suy Yếu. [Quy tắc ngắt chiêu](../../src/sim/combatMechanics.ts)
 
 - Basic Pattern: đòn cơ bản tạo nhịp chiến đấu.
 

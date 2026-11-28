@@ -1,6 +1,7 @@
 # Mục 4 — Nâng Cấp UI / UX theo Chuẩn ARPG 2025–2026 (v1.5)
 
 - **Trạng thái:** ĐÃ TRIỂN KHAI · [Kết quả kiểm chứng ngày 27/11/2026](../../../docs/v1.5-upgrade-implementation.md#04--uiux)
+- **Cập nhật 28/11/2026.** Phần dưới ghi lại đề án ban đầu. Mẫu lưới đã được thay bằng màn Nhân vật và danh sách đồ theo ô. Bố cục HUD và Thư Viện mới được mô tả trong [giao diện hiện tại](../13-ui-ux-va-hinh-anh.md) và [kết quả kiểm chứng](../../../docs/v1.5-upgrade-implementation.md).
 - **Liên kết tài liệu gốc:** [13-ui-ux-va-hinh-anh.md](../13-ui-ux-va-hinh-anh.md), [00-tong-quan-nang-cap-arpg-2025-2026.md](00-tong-quan-nang-cap-arpg-2025-2026.md)
 - **Module dự kiến tác động:** `src/core/types.ts`, `src/sim/uiViewModels.ts` *(mới — pure logic cho Reactive Skill Glow, Item Delta Compare, Forge Rune Word Hint, Progressive Disclosure & Next-Step Tracker)*, `src/ui/combat/CombatHud.tsx`, `src/ui/hub/SanctumDock.tsx`, `src/ui/panels/ForgeAndInventoryPanels.tsx`, `src/ui/panels/MagicAndLabPanels.tsx`, `src/ui/panels/WorldAndIdlePanels.tsx`, `src/ui/shared/panelLayout.ts`, `src/ui/shared/CustomSelectors.tsx` *(mới)*, `src/ui/shared/KeywordTooltip.tsx` *(mới)*, `src/App.tsx`, `src/tests/uiUpgrade04.test.ts` *(mới)*
 

@@ -38,7 +38,7 @@ Khi leo Tháp tầng cao với Ấn Ký `elite_swarm` + `Field × Spell Cross-Re
 
 ### 2.3. Nâng cấp Lưu trữ Cục bộ: Save Schema v5 & Đa Hồ Sơ (Multi-Slot Profiles)
 
-Mở rộng `src/persistence/saveManager.ts` (vẫn dùng **IndexedDB** làm kho chính + dự phòng `localStorage` cho thiết lập nhỏ):
+Đề xuất mở rộng tầng lưu cho Save v5. Game hiện dùng Save v4 với IndexedDB làm kho chính và `localStorage` làm kho dự phòng. Xem [luồng lưu và phục hồi hiện tại](../14-luu-tru-du-lieu-va-trai-nghiem-offline.md).
 
 1. **Hỗ trợ 3 Ô Lưu (Save Slots `1..3`):**
    - Mỗi slot lưu metadata tóm tắt riêng (`slotName`, `level`, `starterElement`, `highestTowerFloor`, `playTime`, `updatedAt`) để chọn nhanh hồ sơ mà không cần giải mã toàn bộ dữ liệu.

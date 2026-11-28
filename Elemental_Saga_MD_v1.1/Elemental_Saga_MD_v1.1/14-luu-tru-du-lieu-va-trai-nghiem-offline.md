@@ -1,45 +1,44 @@
 ### 13.1. Lưu cục bộ
 
-IndexedDB được đề xuất làm kho save chính vì hỗ trợ dữ liệu có cấu trúc và dung lượng lớn hơn LocalStorage. LocalStorage chỉ nên dùng cho tùy chọn nhỏ nếu cần. Persistence layer phải độc lập với UI và simulation.
+Game lưu một hồ sơ **Save v4** trên thiết bị. IndexedDB là kho chính. Game dùng `localStorage` để giữ bản phản chiếu khi khả dụng và làm kho dự phòng khi IndexedDB không ghi được. Nếu kho dự phòng có bản mới hơn, game ưu tiên bản đó khi đọc. [Tầng lưu trữ](../../src/persistence/saveStorage.ts)
 
 ### 13.2. Save Schema (v4 — ĐÃ TRIỂN KHAI)
 
 | Nhóm dữ liệu | Nội dung |
 | --- | --- |
-| metadata | `saveVersion` (`4`), createdAt, updatedAt, playTime, lastOfflineTimestamp. |
-| player | Level, EXP, `attributes` (`int/vit/wis/agi`), `starterElement`, `talents` (90 nút thiên phú), `unlockedTalentNodes` (danh sách nút đã khai mở vĩnh viễn bằng vật phẩm), currencies (`essence`, `holyDust`, `astralShards`). |
+| metadata | `saveVersion` (`4`), `createdAt`, `updatedAt`, `playTimeSeconds`. |
+| player | Cấp, EXP, `attributes` (`int/vit/wis/agi`), nguyên tố khởi đầu, thiên phú, các nút đã khai mở bằng vật phẩm, bộ phép đã lưu, Thăng Hoa, Tinh Linh và tiền tệ. |
 | progression | Unlocked zones, bosses, dungeons, quests (bao gồm thưởng Lõi Đột Phá & Cổ Thư), achievements, `pityCounters`, **`activeTowerMutators`**, **`selectedContractId`**, **`pinnacleTrophies`**, **`riftRecords`**, **`clearSpeed`**, **`restedInsight`**. |
-| magic | Unlocked spells (tới 45 phép), equipped spells (`2..5` ô theo cấp), mastery, aspects, reaction journal. |
+| magic | Phép đã học, phép trang bị và Cổ Ngữ Hỗ Trợ theo ô, Thông Thạo, Tiến Hóa, bậc Đột Phá (`spellRanks`), Khía Cạnh, nhật ký phản ứng và thí nghiệm đã lưu. [Tiến trình chiêu thức](32-nang-cap-va-dot-pha-chieu-thuc.md) |
 | inventory | Items (gồm `uniquePowerId`, `sockets`, `temperAffix`, `temperCharges`, `locked`), equipment slots, 9 elemental `materials`, **9 `breakthroughCores`**, **3 `spellTomes`** (`support/control/environment`), **`runes`**, **`runeHammers`**, **`restoreStones`**, **`pinnacleKeys`**, **`dungeonContracts`**, relics. |
-| idle | Active expeditions, selected farming activity, last claim state. |
-| settings | Audio (`soundEnabled`, `sfxVolume`), graphics (`vfxQuality`), `screenShake`, `autoSalvage`, control preferences, language. |
+| idle | Hoạt động, khu vực hoặc Boss được chọn và mốc tính thời gian offline `lastLogoutAt`. |
+| settings | `muted`, `sfxVolume`, `animationQuality`, `screenShake`, `hudScale`, gợi ý phản ứng, tùy chọn joystick, tự động chiến đấu và tự phân giải đồ. |
+
+Xem [kiểu dữ liệu SaveGame](../../src/core/types.ts) để biết trường bắt buộc và tùy chọn.
 
 ### 13.3. Autosave và transaction
 
-Autosave tại các mốc quan trọng: nhận thưởng, nâng cấp, thay trang bị, mở khóa thiên phú/phép, điều chế tại Lò Rèn, hoàn thành quest và thay đổi cài đặt. Với thao tác tiêu hao tài nguyên, cập nhật inventory và currency cần được ghi theo transaction để tránh trường hợp trừ tiền nhưng không nhận vật phẩm.
+- Game tự lưu khi tiến trình thay đổi, khi tạm dừng, khi trang bị ẩn hoặc rời trang và mỗi 60 giây trong phiên chơi đang hiển thị. Mỗi lần ghi lưu chung tiến trình, vật phẩm và tiền tệ.
+- Nếu tab khác đã ghi tiến trình mới hơn, tab hiện tại báo xung đột. Nếu ghi thất bại, game giữ dữ liệu trong phiên và cung cấp nút xuất JSON trên màn tạm dừng.
+- Phần thưởng offline và mốc thời gian nhận thưởng được lưu cùng nhau. Báo cáo chỉ hiện sau khi ghi thành công. Nếu lượt ghi thất bại, phần thưởng chưa nhận vẫn có thể được tính lại lần tải tiếp theo.
 
 ### 13.4. Export/Import
 
-- Export tạo file JSON có version và metadata.
-
-- Import phải validate schema, kiểm tra dữ liệu bắt buộc và cảnh báo nếu save không tương thích.
-
-- Trước khi import cần tạo backup save hiện tại.
-
-- Không chấp nhận object có giá trị âm, ID trùng hoặc item không hợp lệ.
-
-- Hiển thị lỗi dễ hiểu và không ghi đè save tốt nếu import thất bại.
+- Trong **Cài Đặt**, có thể xuất JSON kèm phiên bản, chọn tệp để nhập hoặc dán nội dung JSON.
+- Game kiểm tra phiên bản, các trường bắt buộc và dữ liệu như tài nguyên âm, ID vật phẩm trùng hoặc tham chiếu trang bị sai ô. Chỉ báo nhập thành công khi bản mới và bản sao của tiến trình trước đó đã được ghi.
+- **Khôi Phục Bản Sao Trước Khi Nhập** nạp lại bản trước lần nhập hoặc khôi phục gần nhất. Khi khôi phục thành công, tiến trình vừa thay thế trở thành bản sao kế tiếp.
 
 ### 13.5. Migration và phục hồi (ĐÃ TRIỂN KHAI `v2 → v3 → v4`)
 
 Mỗi phiên bản save có hàm migration kế tiếp tại `src/persistence/saveManager.ts`:
 - `v2 → v3`: Mở rộng 5 Build Presets, tách `eclipse_sanctum`, khởi tạo Aspects và thuộc tính RPG.
 - `v3 → v4`: Giữ nguyên toàn bộ cấp độ, trang bị, phép và tiến trình; tự động khởi tạo kho `breakthroughCores` (tặng kèm 1 Lõi theo nguyên tố khởi đầu), `spellTomes` (mặc định 1 Thư Phụ Trợ + 1 Thư Môi Trường), `unlockedTalentNodes` và làm sạch các ID thiên phú cũ để tương thích cây 90 nút 5 tầng.
-Nếu dữ liệu hỏng, hệ thống thử bản sao lưu gần nhất và thông báo rõ; không tự âm thầm reset tiến trình.
+
+Trước khi nâng phiên bản, game giữ bản gốc để phục hồi. Khi bản chính thiếu hoặc hỏng, game lần lượt thử bản chính ở kho còn lại, bản trước khi nhập hoặc khôi phục, rồi bản trước khi nâng phiên bản. Nếu có bản lỗi và không tìm được bản hợp lệ, màn phục hồi cho xuất dữ liệu gốc hoặc xác nhận tạo tiến trình mới. Khi tạo tiến trình mới, game cất bản lỗi trong cùng lần ghi. Nếu việc phục hồi gặp lỗi ghi hoặc bản lưu đến từ phiên bản game mới hơn, màn phục hồi chỉ cho xuất dữ liệu.
 
 ### 13.6. Save Slot
 
-CHỜ XÁC NHẬN số lượng save slot. R&D cần đề xuất cách lưu nhiều profile, cách đặt tên, xóa slot và backup. Việc reset phải có xác nhận hai bước hoặc yêu cầu nhập từ khóa để tránh thao tác nhầm.
+Game hiện dùng một hồ sơ. Đặt lại tiến trình trong Cài Đặt cần xác nhận. Thiết kế nhiều hồ sơ được mô tả ở mục dự thảo bên dưới.
 
 ### 13.7. Dự thảo Save Schema v5 & Đa Hồ Sơ (v1.5 — ĐỀ XUẤT)
 

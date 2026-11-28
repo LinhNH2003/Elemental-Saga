@@ -27,5 +27,5 @@ Bản hiện tại có thể bị hoàn thành trong vài phút vì thiếu các
 | Điều khiển | Auto + Manual |
 | Cốt truyện | Nhẹ, làm nền cho khám phá |
 | Đồ họa | Stylized 3D fantasy |
-| Lưu trữ | Offline/local, IndexedDB đề xuất |
+| Lưu trữ | Save v4 cục bộ, IndexedDB và kho dự phòng. [Lưu trữ và phục hồi](14-luu-tru-du-lieu-va-trai-nghiem-offline.md) |
 | Thời lượng | Mục tiêu dài hạn 20–50 giờ; phải kiểm chứng qua playtest |
