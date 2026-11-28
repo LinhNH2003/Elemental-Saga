@@ -3,6 +3,8 @@
 **Trạng thái:** ĐÃ TRIỂN KHAI & ĐỒNG BỘ MÃ NGUỒN  
 **Phạm vi:** Nâng cấp Tháp Hầm Ngục, môi trường tương tác theo Biome, sinh thái quái chiến thuật, Bùa Biến Dị Endgame và Bù Nhìn Đo DPS tại Viện Nghiên Cứu.
 
+[Kết quả triển khai và kiểm chứng ngày 27/11/2026](../../docs/v1.5-upgrade-implementation.md#29--nội-dung-và-môi-trường-pve).
+
 ---
 
 ## 1. Vật Thể Môi Trường Tương Tác Theo 11 Biome (Interactive Biome Objects)
@@ -61,7 +63,7 @@ Tại **Bản Đồ Thế Giới (`WorldMapPanel`)**, người chơi có thể k
 
 ## 5. Bù Nhìn Đo DPS Tại Viện Nghiên Cứu (Training Dummy Lab)
 
-Tích hợp mô-đun đo kiểm sức mạnh build thực chiến (`src/sim/trainingDummy.ts`) trực tiếp làm tab thứ 5 trong **Viện Nghiên Cứu Nguyên Tố (`ElementalResearchPanel`)**:
+Mô-đun đo sức mạnh build (`src/sim/trainingDummy.ts`) mở từ tab **Bù Nhìn DPS** trong **Viện Nghiên Cứu Nguyên Tố (`ElementalResearchPanel`)**. Viện có bốn tab sau khi chuyển Khía Cạnh sang Thư Viện Pháp Thuật theo mục UI/UX.
 
 - Cho phép chọn mục tiêu thử nghiệm (**Bù Nhìn Thường**, **Bù Nhìn Giáp Cao**, **Bù Nhìn Khắc Chế / Định Lực**) và chạy phiên kiểm tra `15s` hoặc `30s` theo đúng bộ phép, Aspects, Cổ Ngữ, Chức nghiệp, Tinh Linh và Cây Thiên Phú hiện tại của người chơi.
 - Trả về bảng phân tích trực quan: **DPS trung bình**, **Tổng sát thương**, **Số Phản Ứng & Tam Nguyên kích hoạt**, **Số lần Vỡ Giáp**, **Chi phí Mana/s**, và **tỷ trọng % sát thương theo từng nguồn** (*Phép trực tiếp / Phản Ứng / Vùng Trận Địa / DoT / Tinh Linh*).

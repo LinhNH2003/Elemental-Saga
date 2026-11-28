@@ -1,5 +1,6 @@
 import { AREA_MAP, BOSSES, SURVIVAL_UPGRADES } from '../content/areas';
 import { ELEMENTS } from '../content/elements';
+import { getFamiliarStats } from '../content/progressionUpgrades';
 import { ELITE_AFFIXES, getWardPairForSeed } from '../content/eliteAffixes';
 import {
   computeTowerMutatorProfile,
@@ -10,13 +11,23 @@ import {
 } from '../content/endgame';
 import { RARITY_META } from '../content/equipment';
 import { ELEMENTAL_RUNE_BY_ELEMENT, RUNES } from '../content/itemization';
+import {
+  BIOME_OBJECT_META,
+  computeRiftRewardMultipliers,
+  getTowerBoonChoices,
+  getTowerBranchChoices,
+  sanitizeRiftModifiers,
+} from '../content/pveUpgrades';
 import { findReactionByElements } from '../content/reactions';
 import { SPELL_MAP } from '../content/spells';
 import { SeededRandom } from '../core/random';
 import {
   ActiveAura,
   ActivePlayerBuff,
+  AscensionId,
+  AspectBehaviorId,
   AutoBattleStrategy,
+  BiomeInteractiveObject,
   BossDef,
   BossPostureState,
   BossTelegraph,
@@ -25,6 +36,7 @@ import {
   CombatSnapshot,
   CombatVfxEvent,
   ComputedPlayerStats,
+  DamageSourceBreakdown,
   DungeonContract,
   DungeonDifficulty,
   DungeonFloorLayout,
@@ -43,12 +55,16 @@ import {
   PinnacleBossId,
   ReactionDef,
   RiftSeedMode,
+  RiftModifierId,
   ShrineBlessingId,
   SpellDef,
   SurvivalUpgradeDef,
   TalentKeystoneId,
   ThermalCoreEntity,
   TowerMutatorId,
+  TowerBoonDef,
+  TowerBranchChoice,
+  TowerBranchKind,
   TowerMutatorProfile,
   UniquePowerId,
   WorldLootDrop,
@@ -63,6 +79,7 @@ import {
 import {
   FIELD_REACTION_ICD_SEC,
   SlowMoState,
+  STAGGER_MANA_BONUS,
   applyPostureDamage,
   computePostureDamage,
   consumeInputBuffer,
@@ -81,14 +98,18 @@ import {
   tickPostureState,
   triggerSlowMo,
 } from './combatMechanics';
+import { applyProgressionToSpell, CombatProgression, getProgressionManaCost, ProgressionCastSpell } from './progression';
 import { resolveDamage } from './damageResolver';
 import {
   DungeonEnemySpawn,
+  generateBiomeObjects,
   generateDungeonFloor,
   resolveDungeonCollision,
   rollEnemyLootDrop,
 } from './dungeonMap';
 import { applyElementalAura, tickAuras } from './reactionEngine';
+import { addUltimateAuras, chooseElementalUltimate, createOmegaSpell, hitsElementalWeakness, OMEGA_MANA_MULTIPLIER, spellCrossesField } from './systemicMagic';
+import type { ElementUsage } from './systemicMagic';
 
 export interface CombatInitConfig {
   mode: CombatMode;
@@ -101,6 +122,7 @@ export interface CombatInitConfig {
   playerStats: ComputedPlayerStats;
   equippedSpellIds: string[];
   spellMastery: Record<string, { level: number; exp: number }>;
+  progression?: CombatProgression;
   autoEnabled: boolean;
   strategy: AutoBattleStrategy;
   reducedEffects?: boolean;
@@ -115,13 +137,18 @@ export interface CombatInitConfig {
   riftSeedMode?: RiftSeedMode;
   /** Doc 03: Remaining Rested Insight seconds carried from SaveGame. */
   restedInsightSeconds?: number;
+  activeRiftModifiers?: RiftModifierId[];
+  trainingDummy?: TrainingDummyKind;
 }
+
+export type TrainingDummyKind = 'normal' | 'armored' | 'stagger';
 
 export interface CombatPlayerInput {
   moveX: number; // -1..1
   moveZ: number; // -1..1
   dodgeJustPressed?: boolean;
   castSlotIndex?: number | null; // 0..4
+  castIsOmega?: boolean;
   channelHeld?: boolean;
   ultimateJustPressed?: boolean;
 }
@@ -153,6 +180,9 @@ interface DungeonEnemyRuntime {
   radius: number;
   hp: number;
   maxHp: number;
+  tacticalShield?: number;
+  tacticalShieldTimer?: number;
+  bomberDetonated?: boolean;
   attack: number;
   def: number;
   moveSpeed: number;
@@ -208,6 +238,7 @@ export interface ActiveDot {
   remaining: number;
   tickAccum: number;
   lifestealRatio?: number;
+  sporeStacks?: number;
 }
 
 export const ARENA_RADIUS = 10.5;
@@ -268,6 +299,24 @@ export class CombatSimulation {
   // Active Tactical Buffs, Friendly Field Auras, Talent Keystones & Unique Powers (Doc 02)
   public playerBuffs: ActivePlayerBuff[] = [];
   private activeKeystones: Set<TalentKeystoneId> = new Set();
+  private readonly progression: CombatProgression | undefined;
+  private readonly activeAscension: AscensionId | null;
+  private readonly aspectBehaviors: Set<AspectBehaviorId>;
+  private familiarAttackTimer = 0;
+  private progressionLightningCasts = 0;
+  private progressionMovingSec = 0;
+  private progressionMomentumReady = false;
+  private progressionCounterSlots = new Set<number>();
+  private progressionRootedTargets = new WeakSet<DungeonEnemyRuntime>();
+  private progressionArenaRooted = false;
+  private progressionBurnStacks = new WeakMap<DungeonEnemyRuntime, { count: number; expiresAt: number }>();
+  private progressionArenaBurn = { count: 0, expiresAt: 0 };
+  private progressionNatureHealTimer = 0;
+  private progressionDashActive = false;
+  private progressionDashArenaHit = false;
+  private progressionDashTargets = new WeakSet<DungeonEnemyRuntime>();
+  private progressionTrailDistance = 0;
+  private playerSlowTimer = 0;
   private activeUniquePowers: Set<UniquePowerId> = new Set();
   private uniqueIcds: Partial<Record<UniquePowerId, number>> = {};
   private echoCastCounter = 0;
@@ -300,6 +349,22 @@ export class CombatSimulation {
   public sessionEssenceGained = 0;
   private pendingRewards: DungeonRewardEvent[] = [];
   private nextRewardId = 1;
+  private biomeObjects: BiomeInteractiveObject[] = [];
+  private biomeObjectDamage = new Map<string, number>();
+  private pendingBranchChoices: TowerBranchChoice[] | null = null;
+  private pendingTowerBoons: TowerBoonDef[] | null = null;
+  private activeTowerBoons: TowerBoonDef[] = [];
+  private activeBranchKind: TowerBranchKind | null = null;
+  public readonly activeRiftModifiers: RiftModifierId[];
+  private riftRainTimer = 0;
+  private riftStormTimer = 8;
+  private playerRiftAuras: ActiveAura[] = [];
+  private playerRiftAuraIcd = 0;
+  private readonly trainingDummy: TrainingDummyKind | undefined;
+  private trainingManaSpent = 0;
+  private readonly trainingDamage: DamageSourceBreakdown = {
+    direct: 0, reaction: 0, field: 0, dot: 0, familiar: 0, biome: 0,
+  };
 
   // Doc 03 Endgame state: Mutators, Dynamic Room Events, Pinnacle Boss, Seeded Rift, Rested Insight
   public mutatorProfile: TowerMutatorProfile = computeTowerMutatorProfile([]);
@@ -339,7 +404,9 @@ export class CombatSimulation {
     spell: SpellDef;
     elapsed: number;
     duration: number;
+    isOmega?: boolean;
   } | null = null;
+  private readonly elementUsage: ElementUsage = {};
   public playerChanneling = false;
   public playerDodgeCooldown = 0;
   public playerInvuln = 0;
@@ -390,6 +457,11 @@ export class CombatSimulation {
       config.playerLevel !== undefined ? getUnlockedSpellSlots(this.playerLevel) : MAX_SPELL_SLOTS;
     this.initialForcedAreaId = config.mode === 'dungeon' ? config.areaId : undefined;
     this.baseSeed = config.seed;
+    this.trainingDummy = config.trainingDummy;
+    this.activeRiftModifiers =
+      !this.trainingDummy && (config.mode === 'tower' || config.mode === 'boss' || config.mode === 'dungeon' || config.mode === 'rift')
+        ? sanitizeRiftModifiers(config.activeRiftModifiers)
+        : [];
     this.rng = new SeededRandom(config.seed);
     this.stats = {
       ...config.playerStats,
@@ -403,6 +475,21 @@ export class CombatSimulation {
     this.activeKeystones = new Set(this.stats.activeKeystones ?? []);
     this.activeUniquePowers = new Set(this.stats.activeUniquePowers ?? []);
     this.baseBoss = BOSSES[config.bossId] ?? BOSSES['boss_aetherion'];
+    if (this.trainingDummy) {
+      const def = this.trainingDummy === 'armored' ? 400 : this.trainingDummy === 'stagger' ? 80 : 0;
+      this.baseBoss = {
+        ...this.baseBoss,
+        id: 'training_dummy',
+        name: 'Bù Nhìn Luyện Tập',
+        def,
+        maxHp: Number.MAX_SAFE_INTEGER,
+        attack: 0,
+        resistances: this.trainingDummy === 'stagger' ? { water: -0.25, nature: -0.2, earth: 0.4 } : {},
+        phases: this.baseBoss.phases.slice(0, 1).map((phase) => ({
+          ...phase, specialMechanic: undefined, defMult: 1, damageMult: 0,
+        })),
+      };
+    }
     this.mutatorProfile = computeTowerMutatorProfile(
       config.mode === 'tower' || config.mode === 'rift' ? config.mutators : [],
     );
@@ -441,6 +528,10 @@ export class CombatSimulation {
     }
 
     this.spellMastery = config.spellMastery;
+    this.progression = config.progression;
+    this.activeAscension = config.progression?.ascension ?? config.playerStats.activeAscension ?? null;
+    this.aspectBehaviors = new Set(config.progression?.behaviors ?? config.playerStats.activeAspectBehaviors ?? []);
+    this.familiarAttackTimer = getFamiliarStats(config.progression?.familiar.level ?? 1).attackInterval;
     this.autoEnabled = config.autoEnabled;
     this.strategy = config.strategy;
     this.reducedEffects = Boolean(config.reducedEffects);
@@ -457,13 +548,15 @@ export class CombatSimulation {
     }
 
     const diffMult = this.getDifficultyHpMult();
-    this.bossMaxHp = Math.round(this.baseBoss.maxHp * diffMult);
+    this.bossMaxHp = Math.round(this.baseBoss.maxHp * diffMult * this.riftHpMultiplier());
     this.bossHp = this.bossMaxHp;
     const basePosture =
       this.pinnacleBossId !== null
         ? Math.round(180 + this.baseBoss.def * 2.6)
         : Math.round((110 + this.baseBoss.def * 2.2) * this.mutatorProfile.postureMult);
-    this.bossPosture = createPostureState(basePosture);
+    this.bossPosture = createPostureState(Math.round(
+      (this.trainingDummy === 'stagger' ? 115 : basePosture) * this.riftPostureMultiplier(),
+    ));
     if (this.baseBoss.id === 'boss_chaos_prime' || this.pinnacleBossId === 'pinnacle_chaos_prime') {
       this.chaosPhases = rollChaosPrimePhases(() => this.rng.next());
       this.bossChaosPhaseElement = this.chaosPhases[0];
@@ -479,6 +572,12 @@ export class CombatSimulation {
     if (this.isDungeonMode()) {
       this.initializeDungeonFloor(this.towerFloor, false);
     } else {
+      if (!this.trainingDummy) {
+        this.biomeObjects = generateBiomeObjects(this.areaId, [
+          { x: -2.7, z: 1.7 }, { x: 3.2, z: -1.3 }, { x: -4.9, z: -5 },
+          { x: 4.7, z: 3.1 }, { x: -5.3, z: 5.1 },
+        ], this.activeRiftModifiers.includes('rift_arcane_storm'));
+      }
       this.pushLog(
         this.pinnacleBossId
           ? `★ THỬ THÁCH THỦ HỘ GIÁC TỈNH — đối đầu ${this.baseBoss.name}!`
@@ -499,6 +598,212 @@ export class CombatSimulation {
 
   public getAverageDps(): number {
     return this.elapsedTime > 0.5 ? Math.round(this.totalDamageDealt / this.elapsedTime) : 0;
+  }
+
+  public getTrainingMetrics(): { manaSpent: number; damage: DamageSourceBreakdown } {
+    return { manaSpent: this.trainingManaSpent, damage: { ...this.trainingDamage } };
+  }
+
+  public getRiftRewardProfile(): ReturnType<typeof computeRiftRewardMultipliers> {
+    return computeRiftRewardMultipliers(this.activeRiftModifiers);
+  }
+
+  private riftHpMultiplier(): number {
+    return this.activeRiftModifiers.includes('rift_eternal_rain') ? 1.15 : 1;
+  }
+
+  private riftAttackMultiplier(): number {
+    return this.activeRiftModifiers.includes('rift_blood_moon') ? 1.25 : 1;
+  }
+
+  private riftSpeedMultiplier(): number {
+    return this.activeRiftModifiers.includes('rift_blood_moon') ? 1.15 : 1;
+  }
+
+  private riftPostureMultiplier(): number {
+    return this.activeRiftModifiers.includes('rift_iron_guard') ? 1.4 : 1;
+  }
+
+  private getRiftStaggerDamageTakenMult(): number {
+    const base = this.activeRiftModifiers.includes('rift_iron_guard') ? 1.55 : 1.4;
+    return base + this.getTowerBoonValue('stagger_break_amp') / 3;
+  }
+
+  private getTowerBoonValue(type: TowerBoonDef['effectType']): number {
+    return this.activeTowerBoons.reduce((sum, boon) => sum + (boon.effectType === type ? boon.value : 0), 0);
+  }
+
+  private applyTowerReactionBoon(): void {
+    const haste = this.getTowerBoonValue('reaction_haste');
+    if (haste <= 0) return;
+    for (const id of Object.keys(this.spellCooldowns)) {
+      this.spellCooldowns[id] = Math.max(0, this.spellCooldowns[id] - haste);
+    }
+    this.addUltimateCharge(4 * haste / 0.35);
+  }
+
+  private updateRiftEffects(dt: number): void {
+    if (this.activeRiftModifiers.includes('rift_eternal_rain')) {
+      this.playerRiftAuras = tickAuras(this.playerRiftAuras, dt);
+      this.playerRiftAuraIcd = Math.max(0, this.playerRiftAuraIcd - dt);
+      this.riftRainTimer -= dt;
+      if (this.riftRainTimer <= 0) {
+        this.riftRainTimer += 6;
+        this.playerRiftAuras = applyElementalAura(this.playerRiftAuras, 'water', 1, 1).updatedAuras;
+        if (this.isDungeonMode()) {
+          for (const enemy of this.dungeonEnemies) {
+            if (enemy.isAlive) enemy.auras = applyElementalAura(enemy.auras, 'water', 1, 1).updatedAuras;
+          }
+        } else {
+          this.bossAuras = applyElementalAura(this.bossAuras, 'water', 1, 1).updatedAuras;
+        }
+      }
+    }
+    if (!this.activeRiftModifiers.includes('rift_arcane_storm')) return;
+    this.riftStormTimer -= dt;
+    if (this.riftStormTimer > 0) return;
+    this.riftStormTimer += 8;
+    const elements = Object.keys(ELEMENTS) as ElementId[];
+    const element = this.rng.pick(elements);
+    this.hazards.push({
+      id: `hz_arcane_storm_${this.nextEventId++}`,
+      x: this.playerX,
+      z: this.playerZ,
+      radius: 2.9,
+      remaining: 1.65,
+      maxDuration: 1.65,
+      element,
+      dps: 0,
+      isPlayerOwned: false,
+      hazardKind: 'death_bomb',
+      explodeDamage: Math.round(this.baseBoss.attack * 0.85),
+    });
+    this.pushLog(`Bão Nguyên Tố sắp giáng ${ELEMENTS[element].name} xuống vị trí Pháp Sư!`, ELEMENTS[element].colorHex);
+  }
+
+  private updateBiomeObjects(dt: number): void {
+    for (const object of this.biomeObjects) {
+      if (!object.active) {
+        object.cooldown = Math.max(0, object.cooldown - dt);
+        object.active = object.cooldown === 0;
+      }
+      if (object.active && object.kind === 'healing_lotus' &&
+        Math.hypot(this.playerX - object.x, this.playerZ - object.z) <= object.radius &&
+        (this.playerMana < this.playerMaxMana || this.playerHp < this.playerMaxHp || this.playerRiftAuras.length > 0)) {
+        this.activateBiomeObject(object, 'light', this.stats.spellPower);
+      }
+    }
+  }
+
+  private triggerBiomeSpellTargets(spell: SpellDef, targetX: number, targetZ: number, power: number): void {
+    const selfTarget = spell.targeting === 'self';
+    const startX = this.playerX;
+    const startZ = this.playerZ;
+    const endX = selfTarget ? startX : targetX;
+    const endZ = selfTarget ? startZ : targetZ;
+    const dx = endX - startX;
+    const dz = endZ - startZ;
+    const lengthSq = dx * dx + dz * dz;
+    const reaches = (x: number, z: number, radius: number): boolean => {
+      const along = lengthSq > 0 ? Math.max(0, Math.min(1, ((x - startX) * dx + (z - startZ) * dz) / lengthSq)) : 0;
+      const impactRadius = spell.fieldConfig?.radius ??
+        ((spell.targeting === 'aoe' || spell.targeting === 'nova') ? 4.5 * (spell.aoeRadiusMultiplier ?? 1) : 0);
+      return Math.hypot(x - startX - dx * along, z - startZ - dz * along) <= radius ||
+        Math.hypot(x - endX, z - endZ) <= radius + impactRadius;
+    };
+    for (const object of this.biomeObjects) {
+      if (!object.active || !reaches(object.x, object.z, object.radius)) continue;
+      const meta = BIOME_OBJECT_META[object.kind];
+      if (!meta.triggerElements.includes(spell.element)) {
+        if (object.kind !== 'sulfur_crystal' || spell.baseDamage <= 0) continue;
+        const damage = (this.biomeObjectDamage.get(object.id) ?? 0) + spell.baseDamage;
+        if (damage < 85) {
+          this.biomeObjectDamage.set(object.id, damage);
+          continue;
+        }
+      }
+      if ((object.kind === 'spore_flower' || object.kind === 'ice_pillar' || object.kind === 'void_obelisk') &&
+        spell.baseDamage <= 0 && !spell.fieldConfig) continue;
+      this.activateBiomeObject(object, spell.element, power);
+    }
+    if (spell.element === 'earth' || spell.element === 'light') {
+      for (const enemy of this.dungeonEnemies) {
+        const trap = enemy.telegraph;
+        if (trap?.isPveTrap && reaches(trap.x, trap.z, trap.radius)) {
+          enemy.telegraph = null;
+          this.pushLog(`Đã hóa giải trận bẫy của ${enemy.name}.`, '#fde047');
+          this.emitVfx({ type: 'core_break', element: spell.element, toX: trap.x, toZ: trap.z, label: 'HÓA GIẢI BẪY', colorHex: '#fde047' });
+        }
+      }
+    }
+  }
+
+  private activateBiomeObject(object: BiomeInteractiveObject, trigger: ElementId, power: number): void {
+    object.active = false;
+    object.cooldown = object.maxCooldown;
+    this.biomeObjectDamage.delete(object.id);
+    const { kind, x, z, name } = object;
+    const meta = BIOME_OBJECT_META[kind];
+    this.pushLog(`Kích hoạt ${name}.`, meta.colorHex);
+    this.emitVfx({ type: 'reaction', element: trigger, toX: x, toZ: z, label: name, colorHex: meta.colorHex });
+    if (kind === 'healing_lotus') {
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + this.playerMaxHp * 0.22);
+      this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 30);
+      this.playerRiftAuras = [];
+      this.playerRiftAuraIcd = 0;
+      this.playerSlowTimer = 0;
+      return;
+    }
+    if (kind === 'void_obelisk') {
+      this.addUltimateCharge(20);
+      this.playerShield = Math.min(this.getShieldCap(), this.playerShield + this.playerMaxHp * 0.15);
+    }
+    const radius = kind === 'lightning_rod' ? 7.5 : kind === 'sulfur_crystal' ? 5.5
+      : kind === 'ice_pillar' ? 5.2 : kind === 'water_pool' ? object.radius : 5.0;
+    const wildfire = kind === 'spore_flower' && trigger === 'fire';
+    const freeze = kind === 'water_pool' && trigger === 'ice';
+    const impactRatio = kind === 'sulfur_crystal' ? 2.2 : kind === 'lightning_rod' ? 1.75
+      : wildfire ? 2.4 : kind === 'ice_pillar' ? 1.4 : kind === 'water_pool' && !freeze ? 1.5 : 0;
+    const damage = Math.round(power * impactRatio);
+    const dotElement = kind === 'sulfur_crystal' || wildfire ? 'fire' : (kind === 'spore_flower' ? 'nature' : null);
+    const slow = kind === 'ice_pillar';
+    const armorShred = kind === 'void_obelisk';
+    const posture = kind === 'lightning_rod';
+    const dot: ActiveDot | null = dotElement
+      ? { element: dotElement, dps: Math.round(power * (wildfire ? 0.35 : 0.45)), remaining: 4, tickAccum: 0 }
+      : null;
+    if (this.isDungeonMode()) {
+      const targets = this.dungeonEnemies
+        .filter((enemy) => enemy.isAlive && Math.hypot(enemy.x - x, enemy.z - z) <= radius + (kind === 'water_pool' ? 0 : enemy.radius))
+        .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+      for (const enemy of posture ? targets.slice(0, 3) : targets) {
+        if (dot) enemy.dots.push({ ...dot });
+        if (freeze) enemy.stunned = Math.max(enemy.stunned, 2.2);
+        if (slow) {
+          enemy.slowRatio = Math.max(enemy.slowRatio, 0.4);
+          enemy.slowTimer = Math.max(enemy.slowTimer, 3.5);
+        }
+        if (armorShred) {
+          enemy.armorShred = Math.max(enemy.armorShred, 0.2);
+          enemy.armorShredTimer = Math.max(enemy.armorShredTimer, 6);
+        }
+        if (damage > 0) this.damageDungeonEnemy(enemy, damage, 'biome');
+        if (posture && enemy.isAlive) this.applyDungeonPostureHit(enemy, 55, Boolean(enemy.telegraph?.interruptible));
+      }
+    } else if (this.bossHp > 0 && Math.hypot(this.bossX - x, this.bossZ - z) <= radius) {
+      if (dot) this.bossDots.push(dot);
+      if (freeze) this.bossStunned = Math.max(this.bossStunned, 2.2);
+      if (slow) {
+        this.bossSlowRatio = Math.max(this.bossSlowRatio, 0.4);
+        this.bossSlowTimer = Math.max(this.bossSlowTimer, 3.5);
+      }
+      if (armorShred) {
+        this.bossArmorShred = Math.max(this.bossArmorShred, 0.2);
+        this.bossArmorShredTimer = Math.max(this.bossArmorShredTimer, 6);
+      }
+      if (damage > 0) this.applyDamageToBoss(damage, 'biome');
+      if (posture && this.bossHp > 0) this.applyArenaPostureHit(55, Boolean(this.bossTelegraph?.interruptible));
+    }
   }
 
   /**
@@ -605,26 +910,33 @@ export class CombatSimulation {
       mutators: this.mutatorProfile.activeMutators,
       contract: floorContract,
       customSeed,
+      modifiers: this.activeRiftModifiers,
+      branch: this.activeBranchKind,
     });
     this.dungeonLayout = generated.layout;
+    this.biomeObjects = generated.biomeObjects;
+    this.biomeObjectDamage.clear();
     this.dungeonEvents = (generated.layout.events ?? []).map((ev) => ({ ...ev }));
     this.nearbyEventId = null;
     this.pendingEventChoice = null;
     this.elementalStormTimer = 18.0;
+    this.riftRainTimer = 0;
+    this.riftStormTimer = 8;
     this.areaId = generated.area.id;
     this.baseBoss = generated.boss;
 
-    const hpMult = this.mode === 'dungeon' ? this.getDifficultyHpMult() : 1.0;
-    const atkMult = this.mode === 'dungeon' ? this.getDifficultyAtkMult() : 1.0;
+    const branchMult = this.activeBranchKind === 'boss_gauntlet' ? 1.2 : 1;
+    const hpMult = (this.mode === 'dungeon' ? this.getDifficultyHpMult() : 1) * branchMult * this.riftHpMultiplier();
+    const atkMult = (this.mode === 'dungeon' ? this.getDifficultyAtkMult() : 1) * branchMult * this.riftAttackMultiplier();
 
     this.dungeonEnemies = generated.spawns.map((sp: DungeonEnemySpawn, idx: number) => {
       const maxHp = Math.round(sp.hp * hpMult);
       const affixes: EnemyAffixId[] = sp.affixes ? [...sp.affixes] : [];
       const posture =
         sp.tier === 'boss'
-          ? createPostureState(Math.round((130 + sp.def * 2.2) * this.mutatorProfile.postureMult))
+          ? createPostureState(Math.round((130 + sp.def * 2.2) * this.mutatorProfile.postureMult * this.riftPostureMultiplier()))
           : sp.tier === 'elite'
-            ? createPostureState(Math.round((90 + sp.def * 1.8) * this.mutatorProfile.postureMult))
+            ? createPostureState(Math.round((90 + sp.def * 1.8) * this.mutatorProfile.postureMult * this.riftPostureMultiplier()))
             : undefined;
       const mutatorAtkMult =
         sp.tier === 'boss' ? this.mutatorProfile.bossDamageMult : this.mutatorProfile.enemyDamageMult;
@@ -643,7 +955,7 @@ export class CombatSimulation {
         maxHp,
         attack: Math.round(sp.attack * atkMult * mutatorAtkMult),
         def: sp.def,
-        moveSpeed: sp.moveSpeed,
+        moveSpeed: sp.moveSpeed * this.riftSpeedMultiplier(),
         aggroRadius: sp.aggroRadius,
         attackRange: sp.attackRange,
         attackInterval: sp.attackInterval,
@@ -1187,11 +1499,53 @@ export class CombatSimulation {
 
   /** Seamless zero-reset floor progression to Floor N+1 once Floor Boss is slain. */
   public advanceToNextFloor(): boolean {
-    if (!this.isDungeonMode() || !this.portalUnlocked) return false;
+    if (!this.isDungeonMode() || !this.portalUnlocked || this.pendingBranchChoices || this.pendingTowerBoons) return false;
     // Scoop any uncollected floor loot automatically when stepping through the portal so nothing is lost!
     this.collectAllRemainingLoot();
     this.initializeDungeonFloor(this.towerFloor + 1, true);
     return true;
+  }
+
+  public requestTowerRoute(): boolean {
+    if (this.mode !== 'tower') return this.advanceToNextFloor();
+    if (!this.portalUnlocked || this.outcome !== 'ongoing' || this.pendingBranchChoices || this.pendingTowerBoons) return false;
+    this.collectAllRemainingLoot();
+    this.pendingBranchChoices = getTowerBranchChoices(this.baseSeed, this.towerFloor);
+    return true;
+  }
+
+  public chooseTowerRoute(choiceId: string): boolean {
+    const choice = this.pendingBranchChoices?.find((entry) => entry.id === choiceId);
+    if (!choice) return false;
+    this.pendingBranchChoices = null;
+    this.activeBranchKind = choice.kind;
+    if (choice.kind === 'arcane_altar') {
+      this.pendingTowerBoons = getTowerBoonChoices(this.baseSeed, this.towerFloor);
+      return true;
+    }
+    if (choice.kind === 'forge_cache') {
+      this.sessionEssenceGained += 280;
+      this.pendingRewards.push({
+        id: this.nextRewardId++,
+        sourceTier: 'boss',
+        sourceName: choice.title,
+        exp: 0,
+        essence: 280,
+        holyDust: 3,
+        astralShards: 0,
+        areaId: this.areaId,
+        isPickup: true,
+      });
+    }
+    return this.advanceToNextFloor();
+  }
+
+  public chooseTowerBoon(boonId: string): boolean {
+    const boon = this.pendingTowerBoons?.find((candidate) => candidate.id === boonId);
+    if (!boon) return false;
+    this.activeTowerBoons.push(boon);
+    this.pendingTowerBoons = null;
+    return this.advanceToNextFloor();
   }
 
   /** Revives Mage at current floor entrance keeping ALL farmed EXP, level, stats & loot. */
@@ -1355,6 +1709,8 @@ export class CombatSimulation {
 
   private spawnNextSurvivalWave() {
     this.wave += 1;
+    this.progressionArenaRooted = false;
+    this.progressionArenaBurn = { count: 0, expiresAt: 0 };
     const bossIds = Object.keys(BOSSES);
     const nextBossId = bossIds[(this.wave - 1) % Math.min(bossIds.length, 6)];
     this.baseBoss = BOSSES[nextBossId];
@@ -1395,7 +1751,7 @@ export class CombatSimulation {
   }
 
   public step(rawDt: number, input: CombatPlayerInput = { moveX: 0, moveZ: 0 }) {
-    if (this.outcome !== 'ongoing' || this.pendingSurvivalUpgrades) return;
+    if (this.outcome !== 'ongoing' || this.pendingSurvivalUpgrades || this.pendingBranchChoices || this.pendingTowerBoons) return;
 
     const realDt = Math.min(rawDt, 0.05);
     // Micro-Hitstop slow-mo (timeScale = 0.25 for 45-75ms, 1.5s ICD, disabled in reducedEffects)
@@ -1430,6 +1786,8 @@ export class CombatSimulation {
     }
     if (this.playerDodgeCooldown > 0) this.playerDodgeCooldown = Math.max(0, this.playerDodgeCooldown - dt);
     if (this.playerInvuln > 0) this.playerInvuln = Math.max(0, this.playerInvuln - dt);
+    this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
+    this.progressionNatureHealTimer = Math.max(0, this.progressionNatureHealTimer - dt);
     if (this.perfectDodgeCounterTimer > 0) {
       this.perfectDodgeCounterTimer = Math.max(0, this.perfectDodgeCounterTimer - dt);
     }
@@ -1484,7 +1842,7 @@ export class CombatSimulation {
     // 2. Unified Input Buffer (140ms window, max 1 command, Dodge overrides Spell Cast)
     this.inputBuffer = tickInputBuffer(this.inputBuffer, realDt);
     if (input.castSlotIndex !== undefined && input.castSlotIndex !== null) {
-      this.inputBuffer = pushInputBuffer(this.inputBuffer, { kind: 'cast', slotIndex: input.castSlotIndex });
+      this.inputBuffer = pushInputBuffer(this.inputBuffer, { kind: 'cast', slotIndex: input.castSlotIndex, isOmega: input.castIsOmega });
     }
     if (input.ultimateJustPressed) {
       this.inputBuffer = pushInputBuffer(this.inputBuffer, { kind: 'ultimate' });
@@ -1494,7 +1852,11 @@ export class CombatSimulation {
     }
 
     // 3. Player movement, Slide-Casting & Dodge Cancel
+    const previousX = this.playerX;
+    const previousZ = this.playerZ;
     this.updatePlayerMovement(dt, input);
+    this.updateProgressionMomentum(dt, previousX, previousZ);
+    this.updateProgressionDash(previousX, previousZ);
 
     // Doc 03 §2.4: Consume Rested Insight timer during active combat & decay Rift reaction combo
     if (this.restedInsightRemainingSec > 0) {
@@ -1515,13 +1877,14 @@ export class CombatSimulation {
       this.playerMana +
         (this.stats.manaRegen * areaManaMult * this.mutatorProfile.manaRegenMult +
           channelBonus +
-          shrineManaBonus) *
+          shrineManaBonus +
+          (this.isRunemasterInField() ? 4 : 0)) *
           dt,
     );
     if (this.playerChanneling) {
       this.playerShield = Math.min(
         this.playerMaxHp * 0.45,
-        this.playerShield + 14 * this.stats.shieldPower * dt,
+        this.playerShield + 14 * this.getProgressionShieldPower() * dt,
       );
       if (Math.floor(this.elapsedTime * 3) !== Math.floor((this.elapsedTime - dt) * 3)) {
         this.emitVfx({
@@ -1548,7 +1911,7 @@ export class CombatSimulation {
         this.resolveSpellImpact(finishedSpell);
       }
     } else if (this.inputBuffer.command?.kind === 'cast' && this.inputBuffer.command.slotIndex !== undefined) {
-      if (this.tryStartCast(this.inputBuffer.command.slotIndex)) {
+      if (this.tryStartCast(this.inputBuffer.command.slotIndex, this.inputBuffer.command.isOmega)) {
         this.inputBuffer = consumeInputBuffer(this.inputBuffer).nextState;
       }
     } else if (this.autoEnabled && !this.playerChanneling) {
@@ -1559,7 +1922,11 @@ export class CombatSimulation {
       }
     }
 
+    this.updateFamiliar(dt);
+
     // 6. Tick Enemies / Boss, Dynamic Room Events & World Loot
+    this.updateBiomeObjects(dt);
+    this.updateRiftEffects(dt);
     if (this.isDungeonMode()) {
       if (this.portalTransitionCooldown > 0) {
         this.portalTransitionCooldown = Math.max(0, this.portalTransitionCooldown - dt);
@@ -1577,7 +1944,7 @@ export class CombatSimulation {
           this.playerZ - this.dungeonLayout.portalZ,
         );
         if (distPortal <= 2.35) {
-          this.advanceToNextFloor();
+          this.requestTowerRoute();
           return;
         }
       }
@@ -1598,7 +1965,7 @@ export class CombatSimulation {
     this.updateHazards(dt);
 
     // 8. Boss AI, Phases, Unique Mechanics, and Telegraphs
-    if (this.bossHp > 0) {
+    if (this.bossHp > 0 && !this.trainingDummy) {
       this.updateBossAi(dt);
     }
 
@@ -1799,6 +2166,7 @@ export class CombatSimulation {
         this.playerInvuln = 0.48;
         this.perfectDodgeAwardedThisDash = false;
         this.dashTimer = 0.22;
+        this.beginProgressionDash();
         const dirX = len > 0.01 ? mx : Math.sin(this.playerFacing);
         const dirZ = len > 0.01 ? mz : Math.cos(this.playerFacing);
         this.dashVelX = dirX * 16.5;
@@ -1913,6 +2281,7 @@ export class CombatSimulation {
       this.playerInvuln = 0.48;
       this.perfectDodgeAwardedThisDash = false;
       this.dashTimer = 0.22;
+      this.beginProgressionDash();
       const dirX = len > 0.01 ? mx : Math.sin(this.playerFacing + Math.PI * 0.5);
       const dirZ = len > 0.01 ? mz : Math.cos(this.playerFacing + Math.PI * 0.5);
       this.dashVelX = dirX * 15.5;
@@ -1960,18 +2329,24 @@ export class CombatSimulation {
     this.playerFacing = Math.atan2(this.bossX - this.playerX, this.bossZ - this.playerZ);
   }
 
-  public tryStartCast(slotIndex: number): boolean {
+  public tryStartCast(slotIndex: number, isOmega = false): boolean {
     if (this.playerCasting || this.outcome !== 'ongoing') return false;
     if (slotIndex < 0 || slotIndex >= this.unlockedSpellSlots) return false;
-    const spell = this.equippedSpells[slotIndex];
-    if (!spell) return false;
+    const baseSpell = this.equippedSpells[slotIndex];
+    if (!baseSpell) return false;
+    const progressionSpell = this.prepareProgressionSpell(baseSpell, slotIndex);
+    const omegaBoon = this.getTowerBoonValue('omega_mastery');
+    const spell = isOmega ? createOmegaSpell(progressionSpell, omegaBoon) : progressionSpell;
     if ((this.spellCooldowns[spell.id] ?? 0) > 0) return false;
 
     const effStats = this.getEffectiveCombatStats();
-    const effectiveManaCost = Math.max(1, Math.round(spell.manaCost * (1 - effStats.manaCostReduction)));
+    const manaMultiplier = isOmega ? 1 + (OMEGA_MANA_MULTIPLIER - 1) * Math.max(0, 1 - omegaBoon * 2 / 3) : 1;
+    const effectiveManaCost = spell.manaCost === 0 ? 0 : Math.max(1, Math.round(spell.manaCost * (1 - effStats.manaCostReduction) * manaMultiplier));
     if (this.playerMana < effectiveManaCost) return false;
 
+    this.markProgressionCastStarted(spell);
     this.playerMana -= effectiveManaCost;
+    if (this.trainingDummy) this.trainingManaSpent += effectiveManaCost;
     this.lastSpellManaCost = effectiveManaCost;
     const effectiveCd = Math.max(0.45, spell.cooldown * (1 - effStats.cdr));
     this.spellCooldowns[spell.id] = effectiveCd;
@@ -1981,6 +2356,7 @@ export class CombatSimulation {
       spell,
       elapsed: 0,
       duration: effectiveCastTime,
+      isOmega,
     };
 
     const activeTarget = this.isDungeonMode() ? this.getActiveDungeonTarget() : null;
@@ -1999,12 +2375,416 @@ export class CombatSimulation {
       targeting: spell.targeting,
       label: spell.name,
     });
+    if (isOmega) {
+      this.emitVfx({
+        type: 'omega_cast',
+        element: spell.element,
+        fromX: this.playerX,
+        fromZ: this.playerZ,
+        toX: aimX,
+        toZ: aimZ,
+        label: '✦ OMEGA!',
+        colorHex: '#fde047',
+      });
+    }
 
     return true;
   }
 
   private hasKeystone(id: TalentKeystoneId): boolean {
     return this.activeKeystones.has(id);
+  }
+
+  private hasAspect(id: AspectBehaviorId): boolean {
+    return this.aspectBehaviors.has(id);
+  }
+
+  private prepareProgressionSpell(spell: SpellDef, slot: number): ProgressionCastSpell {
+    const rune = this.progression?.slotRunes[slot] ?? null;
+    const modified = applyProgressionToSpell(spell, rune, this.progression?.spellEvolutions[spell.id], {
+      counter: rune === 'rune_counter' && this.progressionCounterSlots.has(slot),
+      momentum: this.progressionMomentumReady,
+      iceControl: spell.element === 'ice' && this.hasAspect('ice_stagger_extend'),
+      earthBreak: spell.element === 'earth' && this.hasAspect('earth_stagger_crush'),
+    });
+    if (modified.progressionCast) modified.progressionCast.slot = slot;
+    return modified;
+  }
+
+  private getTapManaCost(spell: SpellDef, slot: number): number {
+    const rune = this.progression?.slotRunes[slot] ?? null;
+    const cost = getProgressionManaCost(spell, rune, rune === 'rune_counter' && this.progressionCounterSlots.has(slot));
+    return cost === 0 ? 0 : Math.max(1, Math.round(cost * (1 - this.stats.manaCostReduction)));
+  }
+
+  private markProgressionCastStarted(spell: ProgressionCastSpell): void {
+    const modifier = spell.progressionCast;
+    if (modifier?.counter && modifier.slot !== undefined) this.progressionCounterSlots.delete(modifier.slot);
+    if (modifier?.momentum) {
+      this.progressionMomentumReady = false;
+      this.progressionMovingSec = 0;
+    }
+  }
+
+  private adjustCooldowns(seconds: number, element?: ElementId): void {
+    const updated = new Set<string>();
+    for (const spell of this.equippedSpells) {
+      if ((element && spell.element !== element) || updated.has(spell.id)) continue;
+      updated.add(spell.id);
+      this.spellCooldowns[spell.id] = Math.max(0, (this.spellCooldowns[spell.id] ?? 0) - seconds);
+    }
+  }
+
+  private getProgressionShieldPower(): number {
+    return this.stats.shieldPower * this.getBattlemageShieldMultiplier();
+  }
+
+  private getBattlemageShieldMultiplier(): number {
+    return this.activeAscension === 'battlemage' ? 1.25 : 1;
+  }
+
+  private isRunemasterInField(): boolean {
+    return this.activeAscension === 'runemaster' && this.hazards.some((field) =>
+      field.isPlayerOwned && field.fieldKind && field.remaining > 0 &&
+      Math.hypot(this.playerX - field.x, this.playerZ - field.z) <= field.radius);
+  }
+
+  private updateProgressionMomentum(dt: number, x: number, z: number): void {
+    if (!this.hasAspect('wind_momentum_dmg')) return;
+    const moving = Math.hypot(this.playerX - x, this.playerZ - z) > 0.015;
+    this.progressionMovingSec = moving ? Math.min(2, this.progressionMovingSec + dt) : 0;
+    if (this.progressionMovingSec >= 1.2) this.progressionMomentumReady = true;
+  }
+
+  private getWaterShieldMultiplier(spell: SpellDef): number {
+    return spell.element === 'water' && this.hasAspect('water_shield_cleanse') ? 1.25 : 1;
+  }
+
+  private applyAspectOnCast(spell: SpellDef): void {
+    const { element } = spell;
+    if (element === 'water' && this.hasAspect('water_cast_heal')) {
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + this.playerMaxHp * 0.04);
+    }
+    if (element === 'water' && this.hasAspect('water_shield_cleanse') &&
+      (spell.shieldAmount || spell.fieldConfig?.shieldPerSec || spell.buffConfig?.manaSacrificeRatio || this.stats.shieldOnCast)) {
+      this.playerSlowTimer = 0;
+    }
+    if (element === 'lightning' && this.hasAspect('lightning_triple_haste') && ++this.progressionLightningCasts % 3 === 0) {
+      this.addOrRefreshBuff({ id: 'aspect_lightning_haste', name: 'Siêu Tốc Lôi Điện', element,
+        remaining: 4, maxDuration: 4, castSpeedBonus: 0.25 });
+    }
+    if (element === 'light') {
+      if (this.hasAspect('light_heal_power') &&
+        (spell.healAmount || spell.shieldAmount || spell.buffConfig?.healPerSec ||
+          spell.fieldConfig?.healPerSec || spell.fieldConfig?.shieldPerSec)) {
+        this.addOrRefreshBuff({ id: 'aspect_light_power', name: 'Thánh Quang Bảo Hộ', element,
+          remaining: 4, maxDuration: 4, spellPowerBonus: 0.15 });
+      }
+      if (this.hasAspect('light_ult_hymn')) this.addUltimateCharge(8);
+    }
+  }
+
+  private applyProgressionAura(auras: ActiveAura[], element: ElementId, stacks: number, icd: number, bonus: number) {
+    const result = applyElementalAura(auras, element, stacks, icd, bonus);
+    if (this.activeAscension !== 'resonance_savant' || !result.reaction || result.reaction.isTri) return result;
+    const retained = auras.find((aura) => aura.remaining > 0 && aura.element !== element &&
+      result.reaction?.elements.includes(aura.element));
+    if (retained && !result.updatedAuras.some((aura) => aura.element === retained.element)) {
+      result.updatedAuras.push({ ...retained, stacks: 1 });
+    }
+    return result;
+  }
+
+  private applyProgressionReaction(reaction: ReactionDef, x: number, z: number): void {
+    if (this.activeAscension === 'resonance_savant') this.adjustCooldowns(0.45);
+    if (reaction.elements.includes('water') && this.hasAspect('water_reaction_cdr')) this.adjustCooldowns(0.5);
+    if (!reaction.isTri || !reaction.elements.includes('ice') || !this.hasAspect('ice_tri_frost_ring')) return;
+    const damage = Math.round(this.getEffectiveCombatStats().spellPower * 0.45);
+    if (this.isDungeonMode()) {
+      for (const enemy of this.dungeonEnemies) {
+        if (!enemy.isAlive || Math.hypot(enemy.x - x, enemy.z - z) > 4.5 + enemy.radius) continue;
+        enemy.slowRatio = Math.max(enemy.slowRatio, 0.35);
+        enemy.slowTimer = Math.max(enemy.slowTimer, 3);
+        this.damageDungeonEnemy(enemy, damage, 'reaction');
+      }
+    } else {
+      this.bossSlowRatio = Math.max(this.bossSlowRatio, 0.35);
+      this.bossSlowTimer = Math.max(this.bossSlowTimer, 3);
+      this.applyDamageToBoss(damage, 'reaction');
+    }
+    this.emitVfx({ type: 'spell_hit', element: 'ice', toX: x, toZ: z, damage, targeting: 'nova',
+      label: 'LĂNG KÍNH TUYẾT', colorHex: '#67e8f9' });
+  }
+
+  private getAspectDamageModifier(element: ElementId, controlled: boolean, hpRatio: number, posture: BossPostureState | undefined, defense: number): number {
+    if (element === 'ice' && controlled && this.hasAspect('ice_shatter_bonus')) return 1.3;
+    if (element === 'light' && this.hasAspect('light_stagger_smite') &&
+      (defense >= 75 || (posture && posture.posture / posture.maxPosture > 0.5))) return 1.25;
+    if (element === 'dark' && hpRatio < 0.35 && this.hasAspect('dark_execute_reap')) return 1.35;
+    return 1;
+  }
+
+  private getRuneDefenseMultiplier(spell: SpellDef): number {
+    return (spell as ProgressionCastSpell).progressionCast?.rune === 'rune_pierce' ? 0.75 : 1;
+  }
+
+  private applyProgressionDirectHit(spell: SpellDef, damage: number, reactionShare: number, target?: DungeonEnemyRuntime): void {
+    const rune = (spell as ProgressionCastSpell).progressionCast?.rune;
+    const hit = (amount: number, share = 0) => {
+      if (target) this.damageDungeonEnemy(target, amount, 'direct', share);
+      else if (this.bossHp > 0) this.applyDamageToBoss(amount, 'direct', share);
+    };
+    if (rune === 'rune_multishot' && damage > 1) {
+      const first = Math.ceil(damage / 2);
+      const firstShare = Math.min(first, Math.ceil(reactionShare / 2));
+      hit(first, firstShare);
+      hit(damage - first, reactionShare - firstShare);
+    } else hit(damage, reactionShare);
+
+    if (rune === 'rune_siphon') {
+      this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 8);
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + this.playerMaxHp * 0.03);
+    }
+    if (rune === 'rune_echo' && (target ? target.isAlive : this.bossHp > 0) && this.rng.chance(0.32)) {
+      const echoDamage = Math.max(1, Math.round(damage * 0.55));
+      hit(echoDamage);
+      this.emitVfx({ type: 'spell_hit', element: spell.element, toX: target?.x ?? this.bossX,
+        toZ: target?.z ?? this.bossZ, damage: echoDamage, label: 'DƯ CHẤN CỔ NGỮ', colorHex: '#c084fc' });
+    }
+  }
+
+  private applyAspectOnHit(spell: SpellDef, damage: number, critical: boolean, previousAuras: ActiveAura[], target?: DungeonEnemyRuntime): void {
+    const { element } = spell;
+    const x = target?.x ?? this.bossX;
+    const z = target?.z ?? this.bossZ;
+    if (element === 'earth' && this.hasAspect('earth_gravity_slow')) this.applyAspectGravity(x, z);
+    if (!damage && spell.elementalApplication <= 0 && !spell.ccConfig) return;
+
+    if (element === 'fire' && critical && this.hasAspect('fire_crit_splash')) {
+      this.applyAspectAreaDamage(x, z, 3.5, Math.round(damage * 0.35), 'fire', 'BÙNG NỔ TRO TÀN');
+    }
+    if (damage > 0 && this.hasAspect('fire_burn_detonate') && (element === 'fire' || this.hasBurnOnHitBuff())) {
+      const alreadyBurned = this.hasBurnOnHitBuff() || this.hasKeystone('fire_burn_spread');
+      this.applyAspectBurn(target, alreadyBurned ? 0 : damage * 0.14);
+    }
+    if (element === 'lightning') {
+      if (critical && this.hasAspect('lightning_crit_surge')) {
+        this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 6);
+        this.addUltimateCharge(6);
+      }
+      if (target && damage > 0 && this.hasAspect('lightning_chain_arc')) {
+        const victims = this.dungeonEnemies.filter((enemy) => enemy.isAlive && enemy !== target &&
+          Math.hypot(enemy.x - x, enemy.z - z) <= 6 + enemy.radius).sort((a, b) =>
+            Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, 2);
+        for (const enemy of victims) {
+          enemy.isAggro = true;
+          const arcDamage = Math.max(1, Math.round(damage * 0.45));
+          this.damageDungeonEnemy(enemy, arcDamage);
+          this.emitVfx({ type: 'spell_hit', element, fromX: x, fromZ: z, toX: enemy.x, toZ: enemy.z,
+            damage: arcDamage, label: 'CHUỖI SÉT CỘNG HƯỞNG' });
+        }
+      }
+    }
+    if (element === 'wind' && target && this.hasAspect('wind_swirl_spread')) {
+      for (const enemy of this.dungeonEnemies) {
+        if (!enemy.isAlive || enemy === target || Math.hypot(enemy.x - x, enemy.z - z) > 4.5 + enemy.radius) continue;
+        for (const aura of previousAuras) {
+          if (aura.remaining <= 0 || aura.element === 'wind') continue;
+          enemy.auras = applyElementalAura(enemy.auras, aura.element, aura.stacks, Infinity).updatedAuras;
+        }
+      }
+    }
+    if (element === 'nature') {
+      if (damage > 0 && this.hasAspect('nature_regen_tick')) this.applyAspectNatureHeal();
+      if (damage > 0 && this.hasAspect('nature_poison_burst') && (target ? target.isAlive : this.bossHp > 0)) {
+        const dots = target?.dots ?? this.bossDots;
+        const existing = dots.find((dot) => dot.sporeStacks !== undefined);
+        const stacks = Math.min(3, (existing?.sporeStacks ?? 0) + 1);
+        const dps = Math.max(1, Math.round(this.getEffectiveCombatStats().spellPower * 0.16 * stacks));
+        if (existing) Object.assign(existing, { sporeStacks: stacks, remaining: 4, dps });
+        else dots.push({ element: 'nature', remaining: 4, tickAccum: 0, dps, sporeStacks: stacks });
+      }
+      if (this.hasAspect('nature_first_root')) {
+        if (target && !this.progressionRootedTargets.has(target)) {
+          this.progressionRootedTargets.add(target);
+          target.rootTimer = Math.max(target.rootTimer, 1.5);
+        } else if (!target && !this.progressionArenaRooted) {
+          this.progressionArenaRooted = true;
+          this.bossRootTimer = Math.max(this.bossRootTimer, 1.5);
+        }
+      }
+    }
+    if (element === 'dark' && damage > 0 && this.hasAspect('dark_lifesteal')) {
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + damage * 0.08);
+    }
+  }
+
+  private applyAspectAreaDamage(x: number, z: number, radius: number, damage: number, element: ElementId,
+    label: string, source: keyof DamageSourceBreakdown = 'direct'): void {
+    if (damage <= 0) return;
+    if (this.isDungeonMode()) {
+      for (const enemy of this.dungeonEnemies) {
+        if (!enemy.isAlive || Math.hypot(enemy.x - x, enemy.z - z) > radius + enemy.radius) continue;
+        enemy.isAggro = true;
+        this.damageDungeonEnemy(enemy, damage, source);
+      }
+    } else if (this.bossHp > 0 && Math.hypot(this.bossX - x, this.bossZ - z) <= radius + 1.8) {
+      this.applyDamageToBoss(damage, source);
+    }
+    this.emitVfx({ type: 'spell_hit', element, toX: x, toZ: z, damage, label, targeting: 'nova',
+      colorHex: ELEMENTS[element].colorHex });
+  }
+
+  private applyAspectGravity(x: number, z: number): void {
+    if (!this.dungeonLayout) {
+      this.bossSlowRatio = Math.max(this.bossSlowRatio, 0.25);
+      this.bossSlowTimer = Math.max(this.bossSlowTimer, 3);
+      return;
+    }
+    for (const enemy of this.dungeonEnemies) {
+      const dx = x - enemy.x;
+      const dz = z - enemy.z;
+      const distance = Math.hypot(dx, dz);
+      if (!enemy.isAlive || distance > 4.5 + enemy.radius) continue;
+      enemy.slowRatio = Math.max(enemy.slowRatio, 0.25);
+      enemy.slowTimer = Math.max(enemy.slowTimer, 3);
+      if (distance <= 0.6) continue;
+      const step = Math.min(1.7, distance - 0.5);
+      const point = resolveDungeonCollision(enemy.x + dx / distance * step, enemy.z + dz / distance * step,
+        enemy.x, enemy.z, enemy.radius, this.dungeonLayout);
+      enemy.x = point.x;
+      enemy.z = point.z;
+    }
+  }
+
+  private applyAspectNatureHeal(): void {
+    if (this.progressionNatureHealTimer > 0 || !this.hasAspect('nature_regen_tick')) return;
+    this.progressionNatureHealTimer = 1;
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + this.playerMaxHp * 0.025);
+  }
+
+  private expireAspectSpore(dot: ActiveDot, x: number, z: number): void {
+    if (!dot.sporeStacks) return;
+    const damage = Math.round(this.getEffectiveCombatStats().spellPower * 0.4 * dot.sporeStacks);
+    this.applyAspectAreaDamage(x, z, 4.5, damage, 'nature', 'BÀO TỬ KÍCH NỔ', 'dot');
+  }
+
+  private applyAspectBurn(target?: DungeonEnemyRuntime, dps = 0): void {
+    if (!this.hasAspect('fire_burn_detonate')) return;
+    const last = target ? this.progressionBurnStacks.get(target) : this.progressionArenaBurn;
+    const count = (last && last.expiresAt > this.elapsedTime ? last.count : 0) + 1;
+    const next = { count: count % 4, expiresAt: this.elapsedTime + 6 };
+    if (target) this.progressionBurnStacks.set(target, next);
+    else this.progressionArenaBurn = next;
+    if (dps > 0 && (target ? target.isAlive : this.bossHp > 0)) {
+      const dots = target?.dots ?? this.bossDots;
+      dots.push({ element: 'fire', remaining: 4, tickAccum: 0, dps: Math.max(1, Math.round(dps)) });
+    }
+    if (count === 4) {
+      this.applyAspectAreaDamage(target?.x ?? this.bossX, target?.z ?? this.bossZ, 5.4,
+        Math.round(this.getEffectiveCombatStats().spellPower * 1.4), 'fire', 'TRO TÀN BẤT DIỆT', 'dot');
+    }
+  }
+
+  private beginProgressionDash(): void {
+    this.progressionDashActive = this.hasAspect('fire_dodge_trail') || this.activeAscension === 'battlemage';
+    this.progressionDashArenaHit = false;
+    this.progressionDashTargets = new WeakSet();
+    this.progressionTrailDistance = 0.8;
+  }
+
+  private updateProgressionDash(x: number, z: number): void {
+    if (!this.progressionDashActive) return;
+    this.progressionDashActive = this.dashTimer > 0;
+    const dx = this.playerX - x;
+    const dz = this.playerZ - z;
+    if (Math.hypot(dx, dz) <= 0.001) return;
+    this.progressionTrailDistance += Math.hypot(dx, dz);
+    if (this.hasAspect('fire_dodge_trail') && this.progressionTrailDistance >= 0.8) {
+      this.progressionTrailDistance -= 0.8;
+      this.hazards.push({ id: `hz_dash_${this.nextEventId++}`, x, z, radius: 0.85, remaining: 3, maxDuration: 3,
+        element: 'fire', isPlayerOwned: true, dps: this.getEffectiveCombatStats().spellPower * 0.16,
+        hazardKind: 'molten_trail' });
+    }
+    if (this.activeAscension !== 'battlemage') return;
+
+    const hitsDash = (tx: number, tz: number, radius: number) => {
+      const distanceAlong = Math.max(0, Math.min(1, ((tx - x) * dx + (tz - z) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(tx - x - dx * distanceAlong, tz - z - dz * distanceAlong) <= radius + 1;
+    };
+    const element = this.equippedSpells[0]?.element ?? 'earth';
+    const damage = Math.round(this.getEffectiveCombatStats().spellPower * 1.3);
+    const shock = (tx: number, tz: number, enemy?: DungeonEnemyRuntime) => {
+      if (enemy) {
+        enemy.isAggro = true;
+        this.damageDungeonEnemy(enemy, damage);
+      } else this.applyDamageToBoss(damage);
+      this.emitVfx({ type: 'spell_hit', element, fromX: x, fromZ: z, toX: tx, toZ: tz,
+        damage, targeting: 'nova', label: 'CHIẾN PHÁP XUNG KÍCH' });
+    };
+    if (this.isDungeonMode()) {
+      for (const enemy of this.dungeonEnemies) {
+        if (!enemy.isAlive || this.progressionDashTargets.has(enemy) || !hitsDash(enemy.x, enemy.z, enemy.radius)) continue;
+        this.progressionDashTargets.add(enemy);
+        shock(enemy.x, enemy.z, enemy);
+      }
+    } else if (this.bossHp > 0 && !this.progressionDashArenaHit && hitsDash(this.bossX, this.bossZ, 1.5)) {
+      this.progressionDashArenaHit = true;
+      shock(this.bossX, this.bossZ);
+    }
+  }
+
+  private getFamiliarPosition(): CombatSnapshot['familiarPos'] {
+    const familiar = this.progression?.familiar;
+    if (!familiar?.enabled) return null;
+    const angle = this.elapsedTime * 2;
+    return { x: this.playerX + Math.cos(angle) * 1.25, z: this.playerZ + Math.sin(angle) * 1.25,
+      element: familiar.element, level: familiar.level };
+  }
+
+  private updateFamiliar(dt: number): void {
+    const familiar = this.getFamiliarPosition();
+    if (!familiar) return;
+    this.familiarAttackTimer = Math.max(0, this.familiarAttackTimer - dt);
+    if (this.familiarAttackTimer > 0) return;
+    const target = this.isDungeonMode() ? this.getActiveDungeonTarget() : null;
+    if (this.isDungeonMode() ? !target : this.bossHp <= 0) return;
+    const x = target?.x ?? this.bossX;
+    const z = target?.z ?? this.bossZ;
+    if (Math.hypot(x - this.playerX, z - this.playerZ) > 13.5) return;
+    const stats = getFamiliarStats(familiar.level);
+    const boon = this.getTowerBoonValue('familiar_overdrive');
+    this.familiarAttackTimer = stats.attackInterval * Math.max(0.25, 1 - boon);
+    const power = this.getEffectiveCombatStats();
+    const element = familiar.element;
+    const auraResult = this.applyProgressionAura(target?.auras ?? this.bossAuras, element, 1,
+      target?.icd ?? this.bossIcd, power.auraDurationBonus ?? 0);
+    const reaction = auraResult.reaction;
+    const rawDamage = power.spellPower * stats.powerRatio * (1 + boon * 0.45 / 0.4);
+    const defense = (target?.def ?? this.baseBoss.def) * (1 - (target?.armorShred ?? this.bossArmorShred));
+    const resistances = target ? target.bossDef?.resistances : this.baseBoss.resistances;
+    const modifier = 100 / (100 + defense) * (1 - (resistances?.[element] ?? 0));
+    const baseDamage = Math.max(1, Math.round(rawDamage * modifier));
+    const extraDamage = reaction ? Math.max(0, Math.round(rawDamage * modifier *
+      (reaction.multiplier * (1 + power.reactionDamage + (reaction.isTri ? power.triReactionBonus : 0)) - 1))) : 0;
+    if (target) {
+      target.auras = auraResult.updatedAuras;
+      target.icd = auraResult.internalCooldown;
+      target.isAggro = true;
+      this.damageDungeonEnemy(target, baseDamage, 'familiar');
+      if (extraDamage > 0) this.damageDungeonEnemy(target, extraDamage, 'reaction');
+      if (reaction) this.applyDungeonReactionEffects(target, reaction, baseDamage + extraDamage);
+    } else {
+      this.bossAuras = auraResult.updatedAuras;
+      this.bossIcd = auraResult.internalCooldown;
+      this.applyDamageToBoss(baseDamage, 'familiar');
+      if (extraDamage > 0) this.applyDamageToBoss(extraDamage, 'reaction');
+      if (reaction) this.applyReactionEffects(reaction, baseDamage + extraDamage);
+    }
+    if (reaction) this.playerMana = Math.min(this.playerMaxMana, this.playerMana + stats.manaOnReaction);
+    if (element === 'nature') this.applyAspectNatureHeal();
+    this.emitVfx({ type: 'familiar_bolt', element, fromX: familiar.x, fromZ: familiar.z, toX: x, toZ: z,
+      damage: baseDamage, colorHex: ELEMENTS[element].colorHex });
   }
 
   private hasUniquePower(id: UniquePowerId): boolean {
@@ -2032,6 +2812,8 @@ export class CombatSimulation {
 
   private getEffectiveMoveSpeedBonus(): number {
     let bonus = (this.stats.moveSpeedBonus ?? 0) + this.fieldMoveSpeedBonus;
+    if (this.progressionMovingSec > 0) bonus += Math.min(0.16, this.progressionMovingSec * 0.08);
+    if (this.playerSlowTimer > 0) bonus -= 0.25;
     for (const b of this.playerBuffs) {
       if (b.moveSpeedBonus) bonus += b.moveSpeedBonus;
     }
@@ -2045,6 +2827,8 @@ export class CombatSimulation {
     let critDamage = this.stats.critDamage;
     let cdr = this.stats.cdr;
     let reactionDamage = this.stats.reactionDamage;
+    if (this.activeAscension === 'resonance_savant') reactionDamage += 0.2;
+    if (this.isRunemasterInField()) spellPowerMult += 0.18;
 
     for (const b of this.playerBuffs) {
       if (b.spellPowerBonus) spellPowerMult += b.spellPowerBonus;
@@ -2071,6 +2855,7 @@ export class CombatSimulation {
     return {
       ...this.stats,
       spellPower: Math.round(this.stats.spellPower * spellPowerMult),
+      shieldPower: this.getProgressionShieldPower(),
       castSpeed: Math.min(3.0, castSpeed),
       critRate: Math.min(0.96, critRate),
       critDamage: Math.min(4.8, critDamage),
@@ -2116,6 +2901,10 @@ export class CombatSimulation {
       radius = Number((radius * 1.25).toFixed(2));
       duration = Number((duration + 2.0).toFixed(2));
     }
+    if (this.activeAscension === 'runemaster') {
+      radius *= 1.25;
+      duration *= 1.25;
+    }
 
     const elemMult = 1 + (effStats.elementDamage[spell.element] ?? 0);
     const infernoBonus = cfg.kind === 'lava' && this.hasKeystone('fire_inferno_lord') ? 1.35 : 1.0;
@@ -2147,7 +2936,7 @@ export class CombatSimulation {
       friendly: Boolean(cfg.friendly),
       healPerSec: cfg.healPerSec ? Math.round(cfg.healPerSec * (1 + effStats.spellPower / 240)) : undefined,
       manaPerSec: cfg.manaPerSec,
-      shieldPerSec: cfg.shieldPerSec ? Math.round(cfg.shieldPerSec * effStats.shieldPower) : undefined,
+      shieldPerSec: cfg.shieldPerSec ? Math.round(cfg.shieldPerSec * effStats.shieldPower * this.getWaterShieldMultiplier(spell)) : undefined,
       ultPerSec: cfg.ultPerSec,
       dmgReduction: cfg.dmgReduction,
       damageAmp: cfg.damageAmp,
@@ -2201,9 +2990,11 @@ export class CombatSimulation {
   private resolveSpellImpact(spell: SpellDef, isEcho = false) {
     if (!isEcho) {
       this.usedSpellCounts[spell.id] = (this.usedSpellCounts[spell.id] ?? 0) + 1;
+      this.recordElementUsage(spell.element);
     }
     const effStats = this.getEffectiveCombatStats();
     const healMult = 1 + (effStats.healPowerBonus ?? 0);
+    if (!isEcho) this.applyAspectOnCast(spell);
 
     // 1. Direct heal / shield / relic shield_on_cast
     if (!isEcho && spell.healAmount) {
@@ -2212,7 +3003,7 @@ export class CombatSimulation {
     }
     const baseShield = isEcho ? 0 : (spell.shieldAmount ?? 0) + effStats.shieldOnCast;
     if (baseShield > 0) {
-      const shieldAdd = Math.round(baseShield * effStats.shieldPower);
+      const shieldAdd = Math.round(baseShield * effStats.shieldPower * this.getWaterShieldMultiplier(spell));
       this.playerShield = Math.min(this.getShieldCap(), this.playerShield + shieldAdd);
     }
 
@@ -2222,7 +3013,8 @@ export class CombatSimulation {
       if (bc.manaSacrificeRatio && bc.manaSacrificeRatio > 0) {
         const spentMp = Math.round(this.playerMana * bc.manaSacrificeRatio);
         this.playerMana = Math.max(0, this.playerMana - spentMp);
-        const bonusShield = Math.round(spentMp * 2.2 * effStats.shieldPower);
+        if (this.trainingDummy) this.trainingManaSpent += spentMp;
+        const bonusShield = Math.round(spentMp * 2.2 * effStats.shieldPower * this.getWaterShieldMultiplier(spell));
         this.playerShield = Math.min(this.getShieldCap(), this.playerShield + bonusShield);
       }
       if (bc.shieldSacrificeRatio && bc.shieldSacrificeRatio > 0 && this.playerShield > 0) {
@@ -2264,7 +3056,8 @@ export class CombatSimulation {
     // 3. Cast-trigger Keystones
     if ((spell.role === 'support' || spell.role === 'environment') && this.hasKeystone('mage_eternal_flow')) {
       this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 12);
-      this.playerShield = Math.min(this.getShieldCap(), this.playerShield + Math.round(this.playerMaxHp * 0.08));
+      this.playerShield = Math.min(this.getShieldCap(), this.playerShield +
+        Math.round(this.playerMaxHp * 0.08 * this.getBattlemageShieldMultiplier()));
     }
     if (spell.element === 'water' && this.hasKeystone('water_tidal_restore')) {
       this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 10);
@@ -2287,13 +3080,14 @@ export class CombatSimulation {
     const activeTarget = this.isDungeonMode() ? this.getActiveDungeonTarget() : null;
     const fieldTargetX = activeTarget ? activeTarget.x : this.bossX;
     const fieldTargetZ = activeTarget ? activeTarget.z : this.bossZ;
+    this.triggerBiomeSpellTargets(spell, fieldTargetX, fieldTargetZ, effStats.spellPower);
+    this.triggerFieldCrossReactions(spell, fieldTargetX, fieldTargetZ, effStats);
     if (spell.fieldConfig) {
       this.spawnEnvironmentalField(spell, fieldTargetX, fieldTargetZ, effStats);
     }
 
     // Pure utility / friendly field spells with no direct hit payload finish cleanly here
     if (spell.baseDamage <= 0 && !spell.ccConfig && spell.elementalApplication <= 0) {
-      this.triggerFieldCrossReactions(spell, fieldTargetX, fieldTargetZ, effStats);
       this.addUltimateCharge(8);
       return;
     }
@@ -2305,9 +3099,6 @@ export class CombatSimulation {
     }
 
     // --- ARENA BOSS MODE ---
-    // Trigger any matching Field × Spell Cross-Reaction on active player fields!
-    this.triggerFieldCrossReactions(spell, this.bossX, this.bossZ, effStats);
-
     let coreDestroyed = false;
     const targetableConstruct = this.thermalCores.find((c) => c.kind !== 'safe_zone');
     if (targetableConstruct && spell.baseDamage > 0) {
@@ -2372,9 +3163,10 @@ export class CombatSimulation {
 
     const extraStacks =
       spell.element === 'water' && this.hasKeystone('water_ocean_sovereign') ? 1 : 0;
+    const previousAuras = this.bossAuras;
     const reactRes =
       spell.elementalApplication > 0
-        ? applyElementalAura(
+        ? this.applyProgressionAura(
             this.bossAuras,
             spell.element,
             spell.elementalApplication + extraStacks,
@@ -2395,6 +3187,8 @@ export class CombatSimulation {
     let critRateBonus = 0;
     const bossIsSlowOrStun = this.bossSlowTimer > 0 || this.bossStunned > 0 || this.bossPosture.staggered;
     const bossHasWater = this.bossAuras.some((a) => a.element === 'water');
+    bonusMult *= this.getAspectDamageModifier(spell.element, bossIsSlowOrStun, this.bossHp / this.bossMaxHp,
+      this.bossPosture, this.baseBoss.def);
 
     if (bossHasWater && reaction && this.hasKeystone('water_abyss_suppress')) {
       bonusMult *= 1.22;
@@ -2437,7 +3231,7 @@ export class CombatSimulation {
             masteryLevel,
             masteryBonusPerLevel: spell.masteryBonusPerLevel,
             stats: { ...effStats, critRate: Math.min(0.96, effStats.critRate + critRateBonus) },
-            targetDef: this.baseBoss.def * phase.defMult,
+            targetDef: this.baseBoss.def * phase.defMult * this.getRuneDefenseMultiplier(spell),
             targetArmorShred: this.bossArmorShred,
             targetResistances: effectiveResistances,
             targetElement: this.bossChaosPhaseElement ?? this.baseBoss.element,
@@ -2449,10 +3243,11 @@ export class CombatSimulation {
             isPunishBurst,
             rng: this.rng,
           })
-        : { finalDamage: 0, isCrit: false };
+        : { finalDamage: 0, directDamage: 0, isCrit: false };
 
     if (dmgOut.finalDamage > 0) {
-      this.applyDamageToBoss(dmgOut.finalDamage);
+      const reactionShare = reaction ? Math.max(0, dmgOut.finalDamage - (dmgOut.directDamage ?? dmgOut.finalDamage)) : 0;
+      this.applyProgressionDirectHit(spell, dmgOut.finalDamage, reactionShare);
       const ls = this.getActiveLifestealRatio();
       if (ls > 0) {
         this.playerHp = Math.min(this.playerMaxHp, this.playerHp + Math.round(dmgOut.finalDamage * ls));
@@ -2482,6 +3277,7 @@ export class CombatSimulation {
         toZ: this.bossZ,
         damage: dmgOut.finalDamage,
         isCrit: dmgOut.isCrit,
+        additionalProjectile: (spell as ProgressionCastSpell).progressionCast?.rune === 'rune_multishot',
         tier: spell.tier,
         targeting: spell.targeting,
         colorHex: ELEMENTS[spell.element].colorHex,
@@ -2495,16 +3291,17 @@ export class CombatSimulation {
       baseBreakPower: Math.max(6, spell.breakPower),
       spellRole: spell.role,
       spellElement: spell.element,
-      isBreakReaction: Boolean(reaction?.categories.includes('Break')),
+      isBreakReaction: reaction?.categories.some((category) => category === 'Break' || category === 'Control'),
       isTriReaction: Boolean(reaction?.isTri),
       isPostPerfectDodgeCounter: usedCounterBuff,
       isChanneling: isChannelingBoss,
+      hitsWeakness: hitsElementalWeakness(spell.element, this.bossChaosPhaseElement ?? this.baseBoss.element, effectiveResistances),
     });
     const postureDmg = Math.round(rawPostureDmg * (1 + (effStats.breakPowerBonus ?? 0)));
     if (usedCounterBuff) {
       this.perfectDodgeCounterTimer = 0;
     }
-    this.applyArenaPostureHit(postureDmg, isChannelingBoss);
+    this.applyArenaPostureHit(postureDmg, isChannelingBoss, spell.element === 'ice' && this.hasAspect('ice_stagger_extend') ? 1.3 : 1);
 
     // Apply CC effects on Boss
     if (spell.ccConfig) {
@@ -2521,6 +3318,8 @@ export class CombatSimulation {
         this.bossArmorShredTimer = Math.max(this.bossArmorShredTimer, cc.armorShredDuration);
       }
     }
+
+    this.applyAspectOnHit(spell, dmgOut.finalDamage, dmgOut.isCrit, previousAuras);
 
     // Offensive Keystones on Boss hit
     if (dmgOut.finalDamage > 0) {
@@ -2688,7 +3487,7 @@ export class CombatSimulation {
 
     // Apply Reaction side-effects
     if (reaction) {
-      this.applyReactionEffects(reaction, Math.max(40, dmgOut.finalDamage));
+      this.applyReactionEffects(reaction, Math.max(40, dmgOut.finalDamage), this.getIceControlMultiplier(spell));
     } else if (dmgOut.isCrit || spell.tier === 'supreme' || coreDestroyed) {
       this.triggerImpactSlowMo(0.045);
     }
@@ -2699,7 +3498,7 @@ export class CombatSimulation {
         id: `hz_p_${this.nextEventId++}`,
         x: this.bossX,
         z: this.bossZ,
-        radius: 2.3,
+        radius: 2.3 * (spell.aoeRadiusMultiplier ?? 1),
         remaining: 3.5,
         maxDuration: 3.5,
         element: spell.element,
@@ -2731,23 +3530,24 @@ export class CombatSimulation {
     }
   }
 
-  private applyArenaPostureHit(postureDamage: number, isChanneling: boolean) {
+  private applyArenaPostureHit(postureDamage: number, isChanneling: boolean, staggerDurationMultiplier = 1) {
     if (postureDamage <= 0 || this.bossHp <= 0) return;
-    const res = applyPostureDamage(this.bossPosture, postureDamage, isChanneling);
+    const res = applyPostureDamage(this.bossPosture, postureDamage * (1 + this.getTowerBoonValue('stagger_break_amp')), isChanneling, staggerDurationMultiplier);
     this.bossPosture = res.state;
     if (res.brokeNow) {
       this.staggerBreaksTriggered += 1;
       if (this.bossTelegraph) {
         this.bossTelegraph = null;
       }
-      this.bossStunned = Math.max(this.bossStunned, 1.6);
+      this.bossStunned = Math.max(this.bossStunned, res.state.staggerTimer);
+      this.playerMana = Math.min(this.playerMaxMana, this.playerMana + STAGGER_MANA_BONUS);
       this.playerUltimate = Math.min(100, this.playerUltimate + res.rageBonus);
       // Posture Break shatters Glacieris's Reflective Ice Wall automatically!
       this.thermalCores = this.thermalCores.filter((c) => c.kind !== 'ice_wall');
-      this.triggerImpactSlowMo(0.07);
+      this.triggerImpactSlowMo(0.055);
       const label = res.interruptedChannel
         ? `NGẮT CHIÊU · PHÁ THẾ! +${res.rageBonus} NỘ`
-        : 'PHÁ THẾ! SUY YẾU 4.5s';
+        : `PHÁ THẾ! SUY YẾU ${res.state.staggerTimer.toFixed(1)}s`;
       this.emitVfx({
         type: 'stagger_break',
         element: this.baseBoss.element,
@@ -2757,32 +3557,33 @@ export class CombatSimulation {
         colorHex: '#fbbf24',
       });
       this.pushLog(
-        `★ PHÁ THẾ ${this.baseBoss.name}! Suy yếu 4.5s (-30% Giáp, +35% ST Phản ứng${res.interruptedChannel ? `, Ngắt chiêu +${res.rageBonus} Nộ` : ''})!`,
+        `★ PHÁ THẾ ${this.baseBoss.name}! +${STAGGER_MANA_BONUS} Mana, +${res.rageBonus} Nộ.`,
         '#fbbf24',
         true,
       );
     }
   }
 
-  private applyDungeonPostureHit(enemy: DungeonEnemyRuntime, postureDamage: number, isChanneling: boolean) {
+  private applyDungeonPostureHit(enemy: DungeonEnemyRuntime, postureDamage: number, isChanneling: boolean, staggerDurationMultiplier = 1) {
     if (!enemy.posture || !enemy.isAlive || postureDamage <= 0) return;
-    const res = applyPostureDamage(enemy.posture, postureDamage, isChanneling);
+    const res = applyPostureDamage(enemy.posture, postureDamage * (1 + this.getTowerBoonValue('stagger_break_amp')), isChanneling, staggerDurationMultiplier);
     enemy.posture = res.state;
     if (res.brokeNow) {
       this.staggerBreaksTriggered += 1;
       if (enemy.telegraph) {
         enemy.telegraph = null;
       }
-      enemy.stunned = Math.max(enemy.stunned, 1.8);
+      enemy.stunned = Math.max(enemy.stunned, res.state.staggerTimer);
       if (enemy.frostAegisActive) {
         enemy.frostAegisActive = false;
         this.pushLog(`Băng Giáp của ${enemy.name} đã vỡ tan nhờ Phá Thế!`, '#67e8f9', true);
       }
       this.playerUltimate = Math.min(100, this.playerUltimate + res.rageBonus);
-      this.triggerImpactSlowMo(0.065);
+      this.playerMana = Math.min(this.playerMaxMana, this.playerMana + STAGGER_MANA_BONUS);
+      this.triggerImpactSlowMo(0.055);
       const label = res.interruptedChannel
         ? `NGẮT CHIÊU · PHÁ THẾ! +${res.rageBonus} NỘ`
-        : 'PHÁ THẾ! SUY YẾU 4.5s';
+        : `PHÁ THẾ! SUY YẾU ${res.state.staggerTimer.toFixed(1)}s`;
       this.emitVfx({
         type: 'stagger_break',
         element: enemy.element,
@@ -2791,12 +3592,12 @@ export class CombatSimulation {
         label,
         colorHex: '#fbbf24',
       });
-      this.pushLog(`★ PHÁ THẾ ${enemy.name}! Suy yếu 4.5s (-30% Giáp, +35% ST Phản ứng)!`, '#fbbf24', true);
+      this.pushLog(`★ PHÁ THẾ ${enemy.name}! +${STAGGER_MANA_BONUS} Mana, +${res.rageBonus} Nộ.`, '#fbbf24', true);
     }
   }
 
   /**
-   * Resolves all 9 Field × Spell Cross-Reactions with a strict 2.0s ICD per field zone.
+   * Resolves Field × Spell interactions with a 2.0s cooldown per zone.
    */
   private triggerFieldCrossReactions(
     spell: SpellDef,
@@ -2804,13 +3605,19 @@ export class CombatSimulation {
     impactZ: number,
     effStats: ComputedPlayerStats,
   ) {
+    const selfTargeted = spell.targeting === 'self' || (spell.targeting === 'shield' && spell.baseDamage <= 0) || spell.fieldConfig?.spawnAt === 'player';
+    const targetX = selfTargeted ? this.playerX : impactX;
+    const targetZ = selfTargeted ? this.playerZ : impactZ;
+    const impactRadius = spell.fieldConfig?.radius ?? (
+      spell.targeting === 'aoe' || spell.targeting === 'nova' ? 4.8 * (spell.aoeRadiusMultiplier ?? 1) : 0
+    );
+    const interactionMult = this.activeAscension === 'runemaster' ? 1.3 : 1;
+    const powerMult = interactionMult * (1 + this.getTowerBoonValue('field_reaction_amp'));
+    let earthShieldGranted = false;
     for (const hz of this.hazards) {
-      if (!hz.isPlayerOwned || !hz.fieldKind) continue;
-      // Check if spell impacts inside/near field OR Mage casts across/from the field
-      const distImpact = Math.hypot(impactX - hz.x, impactZ - hz.z);
-      const distPlayer = Math.hypot(this.playerX - hz.x, this.playerZ - hz.z);
-      const inRange = distImpact <= hz.radius + 3.6 || distPlayer <= hz.radius + 2.4;
-      if (!inRange) continue;
+      if (hz.remaining <= 0 || hz.element === spell.element) continue;
+      const impactOverlaps = Math.hypot(targetX - hz.x, targetZ - hz.z) <= hz.radius + impactRadius;
+      if (!impactOverlaps && !spellCrossesField(this.playerX, this.playerZ, targetX, targetZ, hz)) continue;
 
       const resolved = resolveFieldSpellCrossReaction(hz, spell.element);
       if (!resolved.triggered || !resolved.spec || !resolved.mutation) continue;
@@ -2818,21 +3625,37 @@ export class CombatSimulation {
       const spec = resolved.spec;
       hz.fieldReactionCooldown = FIELD_REACTION_ICD_SEC;
       hz.mutation = resolved.mutation;
+      hz.mutation.remainingDuration *= interactionMult;
       hz.empoweredFieldTag = spec.nameVi;
-      hz.remaining = Math.max(hz.remaining, spec.durationSec);
-      const baseMaxRadius = Math.min(7.5, hz.radius * spec.radiusMult);
-      hz.radius = baseMaxRadius;
+      if (hz.isPlayerOwned) {
+        hz.remaining = Math.max(hz.remaining, spec.durationSec * interactionMult) + (spec.extendSec ?? 0) * interactionMult;
+        hz.maxDuration = Math.max(hz.maxDuration, hz.remaining);
+        hz.radius = Math.max(hz.radius, Math.min(7.5, hz.radius * spec.radiusMult));
+      }
+      if (spec.shieldRatio && !earthShieldGranted) {
+        earthShieldGranted = true;
+        this.playerShield = Math.min(this.getShieldCap(), this.playerShield +
+          this.playerMaxHp * spec.shieldRatio * powerMult * this.getBattlemageShieldMultiplier());
+      }
+      if (spec.ultimateGain) this.addUltimateCharge(spec.ultimateGain);
 
-      const burstBase = Math.max(35, Math.round((spell.baseDamage * 0.75 + effStats.spellPower * 0.9) * spec.damageMult));
+      const burstBase = spec.damageMult === 0 ? 0 : Math.round(
+        (spec.exactSpellPower ? effStats.spellPower : spell.baseDamage * 0.75 + effStats.spellPower * 0.9) * spec.damageMult * powerMult,
+      );
+      const durationMult = interactionMult * this.getIceControlMultiplier(spell);
+      const immobilizeSec = Math.max(spec.stunSec ?? 0, spec.freezeSec ?? 0) * durationMult;
+      const armorShred = spec.armorShred ?? (spec.id === 'crystalline_fracture' ? 0.35 : 0.22);
 
       // Apply specific mutation mechanics
-      if (spec.id === 'electrified_pool') {
-        hz.dps = Math.max(hz.dps, Math.round(burstBase * 0.35));
-        hz.armorShred = Math.max(hz.armorShred ?? 0, 0.22);
-      } else if (spec.id === 'fire_whirl') {
-        hz.pullStrength = Math.max(hz.pullStrength ?? 0, spec.pullStrength ?? 3.4);
-        hz.dps = Math.round(Math.max(hz.dps, 28) * 1.25);
-      } else if (spec.id === 'scalding_mist') {
+      if (hz.fieldReactionBaseDps !== undefined) hz.dps = hz.fieldReactionBaseDps;
+      hz.fieldReactionBaseDps = undefined;
+      if (spec.dpsMultiplier) {
+        hz.fieldReactionBaseDps = hz.dps;
+        const baseDps = hz.dps || burstBase * 0.35;
+        hz.dps = Math.round(baseDps * (1 + (spec.dpsMultiplier - 1) * interactionMult));
+      }
+      if (spec.pullStrength) hz.pullStrength = Math.max(hz.pullStrength ?? 0, spec.pullStrength * powerMult);
+      if (spec.id === 'scalding_mist') {
         hz.blindRatio = 0.3;
       } else if (spec.id === 'blooming_sanctuary') {
         const baseHeal = Math.max(hz.healPerSec ?? 0, Math.round(this.playerMaxHp * 0.04));
@@ -2849,97 +3672,76 @@ export class CombatSimulation {
 
       if (this.isDungeonMode()) {
         const victims = this.dungeonEnemies.filter(
-          (e) => e.isAlive && Math.hypot(e.x - hz.x, e.z - hz.z) <= hz.radius + e.radius + 1.5,
+          (e) => e.isAlive && Math.hypot(e.x - hz.x, e.z - hz.z) <= hz.radius + e.radius,
         );
-        let pulledHpSum = 0;
-        for (const e of victims) pulledHpSum += e.hp;
-        const eclipseBonus =
-          spec.earlyCollapsePercentHp && pulledHpSum > 0
-            ? Math.min(Math.round(effStats.spellPower * 6.5), Math.round(pulledHpSum * spec.earlyCollapsePercentHp))
-            : 0;
-
         for (const e of victims) {
-          let hit = burstBase + eclipseBonus;
-          if (spec.detonateDot && e.dots.length > 0) {
-            let dotBurst = 0;
-            for (const d of e.dots) {
-              dotBurst += Math.round(d.dps * Math.max(0.5, d.remaining));
-            }
-            e.dots = [];
-            hit += Math.min(Math.round(effStats.spellPower * 5.0), dotBurst);
+          if (spec.burnSec) {
+            e.dots.push({ element: 'fire', dps: Math.max(1, Math.round(burstBase * 0.25)), remaining: spec.burnSec * interactionMult, tickAccum: 0 });
+            this.applyAspectBurn(e);
           }
-          if (spec.freezeSec) {
-            e.stunned = Math.max(e.stunned, spec.freezeSec);
+          if (immobilizeSec > 0) {
+            e.stunned = Math.max(e.stunned, immobilizeSec);
           }
           if (spec.blindSec) {
-            e.blindTimer = Math.max(e.blindTimer, spec.blindSec);
+            e.blindTimer = Math.max(e.blindTimer, spec.blindSec * durationMult);
           }
           if (spec.armorShredSec) {
-            e.armorShred = Math.min(0.65, Math.max(e.armorShred, spec.id === 'crystalline_fracture' ? 0.35 : 0.22));
-            e.armorShredTimer = Math.max(e.armorShredTimer, spec.armorShredSec);
+            e.armorShred = Math.min(0.65, Math.max(e.armorShred, armorShred));
+            e.armorShredTimer = Math.max(e.armorShredTimer, spec.armorShredSec * interactionMult);
           }
-          if (spec.id !== 'blooming_sanctuary') {
-            this.damageDungeonEnemy(e, hit);
-            totalMutationDmg += hit;
+          if (burstBase > 0 && spec.id !== 'blooming_sanctuary') {
+            this.damageDungeonEnemy(e, burstBase, 'field');
+            totalMutationDmg += burstBase;
           }
           if (spec.postureDamage > 0) {
             const bonusPosture =
               spec.id === 'crystalline_fracture' && (e.slowTimer > 0 || e.stunned > 0)
                 ? Math.round(spec.postureDamage * 1.4)
                 : spec.postureDamage;
-            this.applyDungeonPostureHit(e, bonusPosture, Boolean(e.telegraph));
+            this.applyDungeonPostureHit(e, bonusPosture * powerMult, Boolean(e.telegraph), this.getIceControlMultiplier(spell));
           }
         }
       } else if (this.bossHp > 0) {
         const dBoss = Math.hypot(this.bossX - hz.x, this.bossZ - hz.z);
-        if (dBoss <= hz.radius + 3.2 || spec.id === 'blooming_sanctuary') {
-          let hit = burstBase;
-          if (spec.earlyCollapsePercentHp) {
-            hit += Math.min(
-              Math.round(effStats.spellPower * 6.0),
-              Math.round(this.bossHp * spec.earlyCollapsePercentHp * 0.5),
-            );
+        if (dBoss <= hz.radius || spec.id === 'blooming_sanctuary') {
+          if (spec.burnSec) {
+            this.bossDots.push({ element: 'fire', dps: Math.max(1, Math.round(burstBase * 0.25)), remaining: spec.burnSec * interactionMult, tickAccum: 0 });
+            this.applyAspectBurn();
           }
-          if (spec.detonateDot && this.bossDots.length > 0) {
-            let dotBurst = 0;
-            for (const d of this.bossDots) {
-              dotBurst += Math.round(d.dps * Math.max(0.5, d.remaining));
-            }
-            this.bossDots = [];
-            hit += Math.min(Math.round(effStats.spellPower * 5.0), dotBurst);
-          }
-          if (spec.freezeSec) {
-            this.bossStunned = Math.max(this.bossStunned, spec.freezeSec);
+          if (immobilizeSec > 0) {
+            this.bossStunned = Math.max(this.bossStunned, immobilizeSec);
           }
           if (spec.blindSec) {
-            this.bossBlindTimer = Math.max(this.bossBlindTimer, spec.blindSec);
+            this.bossBlindTimer = Math.max(this.bossBlindTimer, spec.blindSec * durationMult);
           }
           if (spec.armorShredSec) {
             this.bossArmorShred = Math.min(
               0.65,
-              Math.max(this.bossArmorShred, spec.id === 'crystalline_fracture' ? 0.35 : 0.22),
+              Math.max(this.bossArmorShred, armorShred),
             );
-            this.bossArmorShredTimer = Math.max(this.bossArmorShredTimer, spec.armorShredSec);
+            this.bossArmorShredTimer = Math.max(this.bossArmorShredTimer, spec.armorShredSec * interactionMult);
           }
-          if (spec.id !== 'blooming_sanctuary') {
-            this.applyDamageToBoss(hit);
-            totalMutationDmg += hit;
+          if (burstBase > 0 && spec.id !== 'blooming_sanctuary') {
+            this.applyDamageToBoss(burstBase, 'field');
+            totalMutationDmg += burstBase;
           }
           if (spec.postureDamage > 0) {
             const bonusPosture =
               spec.id === 'crystalline_fracture' && (this.bossSlowTimer > 0 || this.bossStunned > 0)
                 ? Math.round(spec.postureDamage * 1.4)
                 : spec.postureDamage;
-            this.applyArenaPostureHit(bonusPosture, Boolean(this.bossTelegraph));
+            this.applyArenaPostureHit(bonusPosture * powerMult, Boolean(this.bossTelegraph), this.getIceControlMultiplier(spell));
           }
         }
       }
 
-      if (spec.id === 'void_eclipse') {
+      if (spec.id === 'void_eclipse' || spec.burnSec) {
         hz.remaining = Math.min(hz.remaining, 0.25);
       }
 
       this.fieldReactionsTriggered += 1;
+      this.recordElementUsage(spell.element);
+      this.recordElementUsage(hz.element);
       this.triggerImpactSlowMo(0.055);
       this.emitVfx({
         type: 'field_reaction',
@@ -2959,8 +3761,15 @@ export class CombatSimulation {
     }
   }
 
-  private applyReactionEffects(reaction: ReactionDef, hitDamage: number) {
+  private getIceControlMultiplier(spell: SpellDef): number {
+    return spell.element === 'ice' && this.hasAspect('ice_stagger_extend') ? 1.3 : 1;
+  }
+
+  private applyReactionEffects(reaction: ReactionDef, hitDamage: number, controlDurationMult = 1) {
+    this.applyProgressionReaction(reaction, this.bossX, this.bossZ);
     this.reactionsTriggered += 1;
+    for (const element of reaction.elements) this.recordElementUsage(element);
+    this.applyTowerReactionBoon();
     this.discoveredReactionIds.add(reaction.id);
     if (reaction.isTri) {
       this.triReactionsTriggered += 1;
@@ -2988,7 +3797,7 @@ export class CombatSimulation {
 
     if (reaction.elements.includes('nature') && this.hasKeystone('nature_bloom_bomb')) {
       const bloomDmg = Math.round(hitDamage * 0.5);
-      this.applyDamageToBoss(bloomDmg);
+      this.applyDamageToBoss(bloomDmg, 'reaction');
       this.emitVfx({
         type: 'spell_hit',
         element: 'nature',
@@ -3007,20 +3816,21 @@ export class CombatSimulation {
         remaining: reaction.dotDuration,
         tickAccum: 0,
       });
+      if (reaction.elements[0] === 'fire') this.applyAspectBurn();
     }
     if (reaction.stunDuration) {
-      this.bossStunned = Math.max(this.bossStunned, reaction.stunDuration);
+      this.bossStunned = Math.max(this.bossStunned, reaction.stunDuration * controlDurationMult);
     }
     if (reaction.slowRatio) {
       this.bossSlowRatio = Math.max(this.bossSlowRatio, reaction.slowRatio);
-      this.bossSlowTimer = 5.0;
+      this.bossSlowTimer = Math.max(this.bossSlowTimer, 5 * controlDurationMult);
     }
     if (reaction.armorShredRatio && reaction.armorShredDuration) {
       this.bossArmorShred = Math.max(this.bossArmorShred, reaction.armorShredRatio);
       this.bossArmorShredTimer = Math.max(this.bossArmorShredTimer, reaction.armorShredDuration);
     }
     if (reaction.shieldRatio) {
-      const gain = Math.round(this.playerMaxHp * reaction.shieldRatio * this.stats.shieldPower);
+      const gain = Math.round(this.playerMaxHp * reaction.shieldRatio * this.getProgressionShieldPower());
       this.playerShield = Math.min(this.getShieldCap(), this.playerShield + gain);
     }
     const manaBack =
@@ -3049,15 +3859,34 @@ export class CombatSimulation {
     );
   }
 
+  private recordElementUsage(element: ElementId) {
+    this.elementUsage[element] = (this.elementUsage[element] ?? 0) + 1;
+  }
+
+  private getElementalUltimate() {
+    const equippedElements = this.equippedSpells.slice(0, this.unlockedSpellSlots)
+      .flatMap((spell) => spell ? [spell.element] : []);
+    return chooseElementalUltimate(this.elementUsage, equippedElements);
+  }
+
   public triggerUltimate(): boolean {
     if (this.playerUltimate < 100 || this.outcome !== 'ongoing') return false;
     this.playerUltimate = 0;
     this.playerInvuln = Math.max(this.playerInvuln, 0.85);
 
-    const leadEl = this.equippedSpells[0]?.element ?? 'fire';
-    const secondEl = this.equippedSpells[1]?.element ?? 'water';
-    const thirdEl = this.equippedSpells[2]?.element ?? 'lightning';
-    const triCheck = findReactionByElements([leadEl, secondEl, thirdEl]);
+    const profile = this.getElementalUltimate();
+    const [leadEl] = profile.elements;
+    const reaction = profile.reaction;
+    const effect = profile.effect;
+    const armorPierce = effect === 'freeze' ? 0.30 : 0;
+    const apexUltMult = this.hasKeystone('mage_archmage_apex') ? 1.3 : 1;
+    const posturePower = effect === 'overload' ? 95 : 55;
+    const stun = effect === 'freeze' ? 2.8 : 1.5;
+    if (effect === 'mana') this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 35);
+    if (effect === 'shield') {
+      this.playerShield = Math.min(this.getShieldCap(), this.playerShield +
+        this.playerMaxHp * 0.32 * this.getBattlemageShieldMultiplier());
+    }
 
     if (this.isDungeonMode()) {
       const target = this.getActiveDungeonTarget();
@@ -3068,8 +3897,7 @@ export class CombatSimulation {
         (e) => e.isAlive && (e.id === target?.id || Math.hypot(e.x - centerX, e.z - centerZ) <= 8.2),
       );
       for (const enemy of victims) {
-        const apexUltMult = this.hasKeystone('mage_archmage_apex') ? 1.3 : 1.0;
-        const isPunish = isPunishBurstEligible(enemy.posture, Boolean(triCheck?.isTri), true);
+        const isPunish = isPunishBurstEligible(enemy.posture, false, true);
         const dmgOut = resolveDamage({
           baseDamage: 320,
           spellElement: leadEl,
@@ -3077,53 +3905,64 @@ export class CombatSimulation {
           masteryBonusPerLevel: 0.08,
           stats: this.getEffectiveCombatStats(),
           targetDef: enemy.def * 0.45,
-          targetArmorShred: Math.max(enemy.armorShred, 0.3),
+          targetArmorShred: Math.max(enemy.armorShred, armorPierce),
           targetResistances: enemy.bossDef?.resistances ?? {},
           targetElement: enemy.element,
           targetHpRatio: enemy.hp / Math.max(1, enemy.maxHp),
-          reaction: triCheck,
+          reaction,
+          isTrueDamage: effect === 'shield',
           bonusMultiplier: (enemy.id === target?.id ? 1.25 : 0.9) * apexUltMult,
           isTargetStaggered: Boolean(enemy.posture?.staggered),
           isPunishBurst: isPunish,
           rng: this.rng,
         });
         totalUltDmg += dmgOut.finalDamage;
-        enemy.stunned = Math.max(enemy.stunned, 1.8);
+        enemy.stunned = Math.max(enemy.stunned, stun);
+        if (armorPierce > 0) {
+          enemy.armorShred = Math.max(enemy.armorShred, armorPierce);
+          enemy.armorShredTimer = Math.max(enemy.armorShredTimer, stun);
+        }
+        const wasChanneling = Boolean(enemy.telegraph);
         if (enemy.telegraph?.interruptible) enemy.telegraph = null;
         if (isPunish) {
           this.punishBurstsTriggered += 1;
         }
         this.damageDungeonEnemy(enemy, dmgOut.finalDamage);
+        enemy.auras = addUltimateAuras(enemy.auras, profile.elements);
+        if (reaction) {
+          enemy.icd = Math.max(enemy.icd, 0.65);
+          this.applyDungeonReactionEffects(enemy, reaction, dmgOut.finalDamage);
+        }
         if (enemy.posture) {
           const ultPosture = computePostureDamage({
-            baseBreakPower: 52,
+            baseBreakPower: posturePower,
             spellElement: leadEl,
             isUltimate: true,
-            isChanneling: Boolean(enemy.telegraph),
+            isChanneling: wasChanneling,
+            hitsWeakness: hitsElementalWeakness(leadEl, enemy.element, enemy.bossDef?.resistances),
           });
-          this.applyDungeonPostureHit(enemy, ultPosture, Boolean(enemy.telegraph));
+          this.applyDungeonPostureHit(enemy, ultPosture, wasChanneling);
         }
       }
       this.triggerImpactSlowMo(0.075);
       this.emitVfx({
         type: 'ultimate',
         element: leadEl,
-        elements: [leadEl, secondEl, thirdEl],
+        elements: profile.elements,
         fromX: this.playerX,
         fromZ: this.playerZ,
         toX: centerX,
         toZ: centerZ,
         damage: totalUltDmg,
         isCrit: true,
-        label: triCheck ? `TUYỆT KỸ · ${triCheck.name}` : 'TUYỆT KỸ NGUYÊN TỐ',
-        colorHex: '#fde047',
+        label: `TUYỆT KỸ · ${profile.name}`,
+        colorHex: profile.colorHex,
       });
-      this.pushLog(`Kích hoạt Tuyệt Kỹ Nguyên Tố trúng ${victims.length} mục tiêu (${totalUltDmg} ST)!`, '#fde047', true);
+      this.pushLog(`${profile.name} trúng ${victims.length} mục tiêu (${totalUltDmg} ST)!`, profile.colorHex, true);
       return true;
     }
 
-    const apexUltMult = this.hasKeystone('mage_archmage_apex') ? 1.3 : 1.0;
-    const isArenaPunish = isPunishBurstEligible(this.bossPosture, Boolean(triCheck?.isTri), true);
+    const isArenaPunish = isPunishBurstEligible(this.bossPosture, false, true);
     const dmgOut = resolveDamage({
       baseDamage: 320,
       spellElement: leadEl,
@@ -3131,19 +3970,29 @@ export class CombatSimulation {
       masteryBonusPerLevel: 0.08,
       stats: this.getEffectiveCombatStats(),
       targetDef: this.baseBoss.def * 0.5,
-      targetArmorShred: Math.max(this.bossArmorShred, 0.3),
+      targetArmorShred: Math.max(this.bossArmorShred, armorPierce),
       targetResistances: this.baseBoss.resistances,
       targetElement: this.bossChaosPhaseElement ?? this.baseBoss.element,
       targetHpRatio: this.bossHp / this.bossMaxHp,
-      reaction: triCheck,
+      reaction,
+      isTrueDamage: effect === 'shield',
       bonusMultiplier: 1.25 * apexUltMult,
       isTargetStaggered: this.bossPosture.staggered,
       isPunishBurst: isArenaPunish,
       rng: this.rng,
     });
 
-    this.applyDamageToBoss(dmgOut.finalDamage);
-    this.bossStunned = Math.max(this.bossStunned, 1.5);
+    this.applyDamageToBoss(dmgOut.finalDamage, 'direct', Math.max(0, dmgOut.finalDamage - dmgOut.directDamage));
+    this.bossAuras = addUltimateAuras(this.bossAuras, profile.elements);
+    if (reaction) {
+      this.bossIcd = Math.max(this.bossIcd, 0.65);
+      this.applyReactionEffects(reaction, dmgOut.finalDamage);
+    }
+    this.bossStunned = Math.max(this.bossStunned, stun);
+    if (armorPierce > 0) {
+      this.bossArmorShred = Math.max(this.bossArmorShred, armorPierce);
+      this.bossArmorShredTimer = Math.max(this.bossArmorShredTimer, stun);
+    }
     const wasChanneling = Boolean(this.bossTelegraph);
     if (this.bossTelegraph?.interruptible) {
       this.bossTelegraph = null;
@@ -3153,7 +4002,7 @@ export class CombatSimulation {
       this.emitVfx({
         type: 'punish_burst',
         element: leadEl,
-        elements: [leadEl, secondEl, thirdEl],
+        elements: profile.elements,
         toX: this.bossX,
         toZ: this.bossZ,
         damage: dmgOut.finalDamage,
@@ -3163,10 +4012,11 @@ export class CombatSimulation {
       });
     } else {
       const ultPosture = computePostureDamage({
-        baseBreakPower: 55,
+        baseBreakPower: posturePower,
         spellElement: leadEl,
         isUltimate: true,
         isChanneling: wasChanneling,
+        hitsWeakness: hitsElementalWeakness(leadEl, this.bossChaosPhaseElement ?? this.baseBoss.element, this.baseBoss.resistances),
       });
       this.applyArenaPostureHit(ultPosture, wasChanneling);
     }
@@ -3183,22 +4033,18 @@ export class CombatSimulation {
     this.emitVfx({
       type: 'ultimate',
       element: leadEl,
-      elements: [leadEl, secondEl, thirdEl],
+      elements: profile.elements,
       fromX: this.playerX,
       fromZ: this.playerZ,
       toX: this.bossX,
       toZ: this.bossZ,
       damage: dmgOut.finalDamage,
       isCrit: dmgOut.isCrit,
-      label: isArenaPunish
-        ? 'PHẢN ĐÒN KẾT LIỄU · TUYỆT KỸ!'
-        : triCheck
-          ? `TUYỆT KỸ · ${triCheck.name}`
-          : 'TUYỆT KỸ NGUYÊN TỐ',
-      colorHex: '#fde047',
+      label: `TUYỆT KỸ · ${profile.name}`,
+      colorHex: profile.colorHex,
     });
 
-    this.pushLog(`Kích hoạt Tuyệt Kỹ Nguyên Tố gây ${dmgOut.finalDamage} sát thương!`, '#fde047', true);
+    this.pushLog(`${profile.name} gây ${dmgOut.finalDamage} sát thương!`, profile.colorHex, true);
     return true;
   }
 
@@ -3206,14 +4052,12 @@ export class CombatSimulation {
     const target = this.getActiveDungeonTarget();
     if (!target) return;
 
-    // Trigger Field × Spell Cross-Reactions on any active player fields near impact or player!
-    this.triggerFieldCrossReactions(spell, target.x, target.z, effStats);
-
     target.isAggro = true;
     const extraStacks = spell.element === 'water' && this.hasKeystone('water_ocean_sovereign') ? 1 : 0;
+    const previousAuras = target.auras;
     const reactRes =
       spell.elementalApplication > 0
-        ? applyElementalAura(
+        ? this.applyProgressionAura(
             target.auras,
             spell.element,
             spell.elementalApplication + extraStacks,
@@ -3225,6 +4069,11 @@ export class CombatSimulation {
     target.icd = reactRes.internalCooldown;
     const reaction = reactRes.reaction;
 
+    if (target.tacticalShield && (spell.element === 'earth' || spell.ccConfig ||
+      reaction?.categories.some((category) => category === 'Break' || category === 'Control'))) {
+      target.tacticalShield = 0;
+      target.tacticalShieldTimer = 0;
+    }
     // Frost Aegis breaks immediately when struck by Fire!
     if (target.frostAegisActive && spell.element === 'fire') {
       target.frostAegisActive = false;
@@ -3244,6 +4093,8 @@ export class CombatSimulation {
     let critRateBonus = 0;
     const targetSlowOrStun = target.slowTimer > 0 || target.stunned > 0 || Boolean(target.posture?.staggered);
     const targetHasWater = target.auras.some((a) => a.element === 'water');
+    bonusMult *= this.getAspectDamageModifier(spell.element, targetSlowOrStun, target.hp / target.maxHp,
+      target.posture, target.def);
 
     if (targetHasWater && reaction && this.hasKeystone('water_abyss_suppress')) {
       bonusMult *= 1.22;
@@ -3285,7 +4136,7 @@ export class CombatSimulation {
             masteryLevel,
             masteryBonusPerLevel: spell.masteryBonusPerLevel,
             stats: { ...effStats, critRate: Math.min(0.96, effStats.critRate + critRateBonus) },
-            targetDef: effectiveTargetDef,
+            targetDef: effectiveTargetDef * this.getRuneDefenseMultiplier(spell),
             targetArmorShred: target.armorShred,
             targetResistances: target.bossDef?.resistances ?? {},
             targetElement: target.element,
@@ -3298,10 +4149,11 @@ export class CombatSimulation {
             wardResistant: wardActiveEl === spell.element,
             rng: this.rng,
           })
-        : { finalDamage: 0, isCrit: false };
+        : { finalDamage: 0, directDamage: 0, isCrit: false };
 
     if (dmgOut.finalDamage > 0) {
-      this.damageDungeonEnemy(target, dmgOut.finalDamage);
+      const reactionShare = reaction ? Math.max(0, dmgOut.finalDamage - (dmgOut.directDamage ?? dmgOut.finalDamage)) : 0;
+      this.applyProgressionDirectHit(spell, dmgOut.finalDamage, reactionShare, target);
       const ls = this.getActiveLifestealRatio();
       if (ls > 0) {
         this.playerHp = Math.min(this.playerMaxHp, this.playerHp + Math.round(dmgOut.finalDamage * ls));
@@ -3330,6 +4182,7 @@ export class CombatSimulation {
         toZ: target.z,
         damage: dmgOut.finalDamage,
         isCrit: dmgOut.isCrit,
+        additionalProjectile: (spell as ProgressionCastSpell).progressionCast?.rune === 'rune_multishot',
         tier: spell.tier,
         targeting: spell.targeting,
         colorHex: ELEMENTS[spell.element].colorHex,
@@ -3366,14 +4219,15 @@ export class CombatSimulation {
         baseBreakPower: Math.max(6, spell.breakPower),
         spellRole: spell.role,
         spellElement: spell.element,
-        isBreakReaction: Boolean(reaction?.categories.includes('Break')),
+        isBreakReaction: reaction?.categories.some((category) => category === 'Break' || category === 'Control'),
         isTriReaction: Boolean(reaction?.isTri),
         isPostPerfectDodgeCounter: usedCounterBuff,
         isChanneling: isChannelingTarget,
+        hitsWeakness: hitsElementalWeakness(spell.element, target.element, target.bossDef?.resistances),
       });
       const postureDmg = Math.round(rawPostureDmg * (1 + (effStats.breakPowerBonus ?? 0)));
       if (usedCounterBuff) this.perfectDodgeCounterTimer = 0;
-      this.applyDungeonPostureHit(target, postureDmg, isChannelingTarget);
+      this.applyDungeonPostureHit(target, postureDmg, isChannelingTarget, spell.element === 'ice' && this.hasAspect('ice_stagger_extend') ? 1.3 : 1);
     }
 
     // Apply CC config (stun, root, slow, blind, armorShred, pull, push, swirl spread)
@@ -3396,7 +4250,7 @@ export class CombatSimulation {
 
       applyCcToEnemy(target);
 
-      const ccRadius = cc.pullRadius ?? cc.pushRadius ?? (spell.targeting === 'nova' || spell.targeting === 'aoe' ? 5.2 : 0);
+      const ccRadius = cc.pullRadius ?? cc.pushRadius ?? (spell.targeting === 'nova' || spell.targeting === 'aoe' ? 5.2 * (spell.aoeRadiusMultiplier ?? 1) : 0);
       if (ccRadius > 0) {
         const originX = cc.pushRadius ? this.playerX : target.x;
         const originZ = cc.pushRadius ? this.playerZ : target.z;
@@ -3472,14 +4326,15 @@ export class CombatSimulation {
     }
 
     // AoE / Nova / Elemental Reaction Splash Cleave against surrounding dungeon mobs!
-    const splashRadius =
+    const splashRadius = (
       reaction?.isTri
         ? 5.8
         : spell.targeting === 'aoe' || spell.targeting === 'nova'
           ? 4.8
           : reaction
             ? 4.2
-            : 0;
+            : 0
+    ) * (spell.aoeRadiusMultiplier ?? 1);
     if (splashRadius > 0 && dmgOut.finalDamage > 0) {
       for (const other of this.dungeonEnemies) {
         if (!other.isAlive || other.id === target.id) continue;
@@ -3508,6 +4363,8 @@ export class CombatSimulation {
         }
       }
     }
+
+    this.applyAspectOnHit(spell, dmgOut.finalDamage, dmgOut.isCrit, previousAuras, target);
 
     // Offensive Keystones in Dungeon
     if (dmgOut.finalDamage > 0) {
@@ -3635,7 +4492,7 @@ export class CombatSimulation {
     }
 
     if (reaction) {
-      this.applyDungeonReactionEffects(target, reaction, Math.max(40, dmgOut.finalDamage));
+      this.applyDungeonReactionEffects(target, reaction, Math.max(40, dmgOut.finalDamage), this.getIceControlMultiplier(spell));
     } else if (dmgOut.isCrit || spell.tier === 'supreme') {
       this.triggerImpactSlowMo(0.045);
     }
@@ -3645,7 +4502,7 @@ export class CombatSimulation {
         id: `hz_p_${this.nextEventId++}`,
         x: target.x,
         z: target.z,
-        radius: 2.5,
+        radius: 2.5 * (spell.aoeRadiusMultiplier ?? 1),
         remaining: 3.5,
         maxDuration: 3.5,
         element: spell.element,
@@ -3684,8 +4541,11 @@ export class CombatSimulation {
     });
   }
 
-  private applyDungeonReactionEffects(enemy: DungeonEnemyRuntime, reaction: ReactionDef, hitDamage: number) {
+  private applyDungeonReactionEffects(enemy: DungeonEnemyRuntime, reaction: ReactionDef, hitDamage: number, controlDurationMult = 1) {
+    this.applyProgressionReaction(reaction, enemy.x, enemy.z);
     this.reactionsTriggered += 1;
+    for (const element of reaction.elements) this.recordElementUsage(element);
+    this.applyTowerReactionBoon();
     this.discoveredReactionIds.add(reaction.id);
     if (reaction.isTri) {
       this.triReactionsTriggered += 1;
@@ -3716,7 +4576,7 @@ export class CombatSimulation {
       for (const other of this.dungeonEnemies) {
         if (!other.isAlive) continue;
         if (Math.hypot(other.x - enemy.x, other.z - enemy.z) <= 5.0 + other.radius) {
-          this.damageDungeonEnemy(other, bloomDmg);
+          this.damageDungeonEnemy(other, bloomDmg, 'reaction');
         }
       }
       this.emitVfx({
@@ -3737,18 +4597,19 @@ export class CombatSimulation {
         remaining: reaction.dotDuration,
         tickAccum: 0,
       });
+      if (reaction.elements[0] === 'fire') this.applyAspectBurn(enemy);
     }
-    if (reaction.stunDuration) enemy.stunned = Math.max(enemy.stunned, reaction.stunDuration);
+    if (reaction.stunDuration) enemy.stunned = Math.max(enemy.stunned, reaction.stunDuration * controlDurationMult);
     if (reaction.slowRatio) {
       enemy.slowRatio = Math.max(enemy.slowRatio, reaction.slowRatio);
-      enemy.slowTimer = 5.0;
+      enemy.slowTimer = Math.max(enemy.slowTimer, 5 * controlDurationMult);
     }
     if (reaction.armorShredRatio && reaction.armorShredDuration) {
       enemy.armorShred = Math.max(enemy.armorShred, reaction.armorShredRatio);
       enemy.armorShredTimer = Math.max(enemy.armorShredTimer, reaction.armorShredDuration);
     }
     if (reaction.shieldRatio) {
-      const gain = Math.round(this.playerMaxHp * reaction.shieldRatio * this.stats.shieldPower);
+      const gain = Math.round(this.playerMaxHp * reaction.shieldRatio * this.getProgressionShieldPower());
       this.playerShield = Math.min(this.getShieldCap(), this.playerShield + gain);
     }
     const manaBack =
@@ -3777,10 +4638,31 @@ export class CombatSimulation {
     });
   }
 
-  private damageDungeonEnemy(enemy: DungeonEnemyRuntime, amount: number) {
+  private damageDungeonEnemy(
+    enemy: DungeonEnemyRuntime,
+    amount: number,
+    source: keyof DamageSourceBreakdown = 'direct',
+    reactionShare = 0,
+  ) {
     if (!enemy.isAlive) return;
-    if (amount > 0) enemy.hitSequence += 1;
+    if (amount <= 0) return;
+    if (this.activeRiftModifiers.includes('rift_overcharge')) {
+      amount *= 1.4;
+      reactionShare *= 1.4;
+    }
+    if (enemy.posture?.staggered) amount = Math.round(amount * this.getRiftStaggerDamageTakenMult());
+    enemy.hitSequence += 1;
+    if (enemy.tacticalShield) {
+      const blocked = Math.min(enemy.tacticalShield, amount);
+      enemy.tacticalShield -= blocked;
+      amount -= blocked;
+    }
     enemy.hp = Math.max(0, enemy.hp - amount);
+    if (this.trainingDummy) {
+      const reactionDamage = Math.min(amount, Math.max(0, reactionShare));
+      this.trainingDamage[source] += amount - reactionDamage;
+      this.trainingDamage.reaction += reactionDamage;
+    }
     this.totalDamageDealt += amount;
 
     if (enemy.tier === 'boss' && enemy.bossDef && enemy.hp > 0) {
@@ -3810,6 +4692,15 @@ export class CombatSimulation {
     enemy.isAlive = false;
     enemy.telegraph = null;
     this.sessionKills += 1;
+    const killBoon = this.getTowerBoonValue('kill_sustain');
+    if (killBoon > 0) {
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + this.playerMaxHp * killBoon);
+      this.playerMana = Math.min(this.playerMaxMana, this.playerMana + 15 * killBoon / 0.08);
+    }
+    if (enemy.archetype === 'bomber' && !enemy.bomberDetonated) {
+      const atDistance = Math.hypot(this.playerX - enemy.x, this.playerZ - enemy.z) > 3.5;
+      if (atDistance || enemy.rootTimer > 0 || enemy.stunned > 0) this.explodeBomber(enemy, false);
+    }
 
     // Molten Trail Elite Affix: delayed 1.8s death explosion hazard!
     if (enemy.affixes.includes('molten_trail')) {
@@ -3905,6 +4796,8 @@ export class CombatSimulation {
       mutators: this.mutatorProfile.activeMutators,
       restedInsightActive: this.restedInsightRemainingSec > 0,
       contract: enemy.tier === 'boss' ? this.activeContract : null,
+      branch: this.activeBranchKind,
+      modifiers: this.activeRiftModifiers,
     });
 
     // Immediate persistent Kill EXP + Pinnacle Key notification
@@ -4086,6 +4979,15 @@ export class CombatSimulation {
     for (const enemy of this.dungeonEnemies) {
       if (!enemy.isAlive) continue;
 
+      if (enemy.tacticalShieldTimer) {
+        enemy.tacticalShieldTimer = Math.max(0, enemy.tacticalShieldTimer - dt);
+        if (enemy.tacticalShieldTimer === 0) enemy.tacticalShield = 0;
+      }
+      if (enemy.archetype === 'bomber' && (enemy.rootTimer > 0 || enemy.stunned > 0)) {
+        enemy.hp = 0;
+        this.handleDungeonEnemyKilled(enemy);
+        continue;
+      }
       if (enemy.icd > 0) enemy.icd = Math.max(0, enemy.icd - dt);
       if (enemy.stunned > 0) enemy.stunned = Math.max(0, enemy.stunned - dt);
       if (enemy.rootTimer > 0) enemy.rootTimer = Math.max(0, enemy.rootTimer - dt);
@@ -4120,7 +5022,8 @@ export class CombatSimulation {
         if (dot.tickAccum >= 1.0) {
           dot.tickAccum -= 1.0;
           if (enemy.isAlive) {
-            this.damageDungeonEnemy(enemy, dot.dps);
+            this.damageDungeonEnemy(enemy, dot.dps, 'dot');
+            if (dot.element === 'nature') this.applyAspectNatureHeal();
             if (dot.lifestealRatio && dot.lifestealRatio > 0) {
               this.playerHp = Math.min(this.playerMaxHp, this.playerHp + Math.round(dot.dps * dot.lifestealRatio));
             }
@@ -4135,6 +5038,7 @@ export class CombatSimulation {
           }
         }
         if (dot.remaining > 0) nextDots.push(dot);
+        else this.expireAspectSpore(dot, enemy.x, enemy.z);
       }
       enemy.dots = nextDots;
       if (!enemy.isAlive) continue;
@@ -4175,7 +5079,7 @@ export class CombatSimulation {
             const bz = enemy.z + Math.sin(ang) * orbitR;
             if (Math.hypot(this.playerX - bx, this.playerZ - bz) <= 1.05) {
               enemy.orbitTickCd = 0.75;
-              this.applyDamageToPlayer(Math.max(8, Math.round(enemy.attack * 0.45)), 'dark');
+              this.applyDamageToPlayer(Math.max(8, Math.round(enemy.attack * 0.45)), 'dark', enemy);
               break;
             }
           }
@@ -4206,7 +5110,7 @@ export class CombatSimulation {
             const projZ = enemy.z + t * vz;
             if (Math.hypot(this.playerX - projX, this.playerZ - projZ) <= 0.9) {
               enemy.stormLinkCd = 0.7;
-              this.applyDamageToPlayer(Math.max(10, Math.round(enemy.attack * 0.5)), 'lightning');
+              this.applyDamageToPlayer(Math.max(10, Math.round(enemy.attack * 0.5)), 'lightning', enemy);
             }
           }
         }
@@ -4372,7 +5276,13 @@ export class CombatSimulation {
         if (enemy.telegraph.elapsed >= enemy.telegraph.duration) {
           const tg = enemy.telegraph;
           enemy.telegraph = null;
-          this.resolveBossTelegraph(tg, 1.0, enemy);
+          if (enemy.archetype === 'bomber') {
+            this.explodeBomber(enemy, true, tg.damage);
+            enemy.hp = 0;
+            this.handleDungeonEnemyKilled(enemy);
+          } else {
+            this.resolveBossTelegraph(tg, 1.0, enemy);
+          }
         }
         continue;
       }
@@ -4383,12 +5293,12 @@ export class CombatSimulation {
       let moveX = 0;
       let moveZ = 0;
 
-      if (enemy.archetype === 'swarmer') {
+      if (enemy.archetype === 'swarmer' || enemy.archetype === 'bomber') {
         if (dist > enemy.attackRange * 0.85) {
           moveX = nx;
           moveZ = nz;
         }
-      } else if (enemy.archetype === 'ranged') {
+      } else if (enemy.archetype === 'ranged' || enemy.archetype === 'trapper' || enemy.archetype === 'shielder') {
         if (dist > enemy.attackRange * 0.92) {
           moveX = nx;
           moveZ = nz;
@@ -4454,13 +5364,37 @@ export class CombatSimulation {
           (enemy.auras.some((a) => a.element === 'water') && this.hasKeystone('water_abyss_suppress') ? 0.82 : 1.0) *
           (enemy.blindTimer > 0 ? 0.7 : 1.0);
         const effAttack = Math.max(1, Math.round(enemy.attack * enemyAtkMult));
-        if (enemy.tier === 'normal' && enemy.archetype === 'swarmer') {
+        if (enemy.archetype === 'shielder') {
+          const allies = this.dungeonEnemies.filter((target) =>
+            target.isAlive && target !== enemy && Math.hypot(target.x - enemy.x, target.z - enemy.z) <= 6.5);
+          for (const ally of allies) {
+            ally.tacticalShield = Math.max(ally.tacticalShield ?? 0, ally.maxHp * 0.23);
+            ally.tacticalShieldTimer = 4;
+          }
+          if (allies.length > 0) this.emitVfx({ type: 'reaction', element: enemy.element, toX: enemy.x, toZ: enemy.z, label: 'KHIÊN NGUYÊN TỐ', colorHex: ELEMENTS[enemy.element].colorHex });
+        } else if (enemy.archetype === 'trapper' || enemy.archetype === 'bomber') {
+          const isTrap = enemy.archetype === 'trapper';
+          enemy.telegraph = {
+            id: `tg_pve_${this.nextEventId++}`,
+            type: 'circle',
+            x: isTrap ? this.playerX : enemy.x,
+            z: isTrap ? this.playerZ : enemy.z,
+            radius: isTrap ? 2.6 : 3.5,
+            elapsed: 0,
+            duration: isTrap ? 1.55 : 1,
+            damage: Math.round(effAttack * (isTrap ? 1.3 : 2.5)),
+            element: enemy.element,
+            label: isTrap ? 'TRẬN BẪY NGUYÊN TỐ' : 'CẢM TỬ SẮP NỔ',
+            interruptible: true,
+            isPveTrap: isTrap,
+          };
+        } else if (enemy.tier === 'normal' && enemy.archetype === 'swarmer') {
           // Crisp melee strike
           if (dist <= enemy.attackRange + 0.9) {
             if (this.playerInvuln > 0) {
               this.registerPerfectDodge(6);
             } else {
-              this.applyDamageToPlayer(effAttack, enemy.element);
+              this.applyDamageToPlayer(effAttack, enemy.element, enemy);
             }
           }
         } else if (enemy.tier === 'normal' && enemy.archetype === 'ranged') {
@@ -4514,6 +5448,28 @@ export class CombatSimulation {
     if (summonedToSpawn.length > 0) {
       this.dungeonEnemies.push(...summonedToSpawn);
     }
+  }
+
+  private explodeBomber(enemy: DungeonEnemyRuntime, hitsPlayer: boolean, attack = enemy.attack * 2.5): void {
+    enemy.bomberDetonated = true;
+    const radius = 3.5;
+    if (hitsPlayer && Math.hypot(this.playerX - enemy.x, this.playerZ - enemy.z) <= radius) {
+      if (this.playerInvuln > 0) this.registerPerfectDodge(8);
+      else this.applyDamageToPlayer(attack, enemy.element, enemy);
+    } else if (!hitsPlayer) {
+      for (const ally of this.dungeonEnemies) {
+        if (ally === enemy || !ally.isAlive || Math.hypot(ally.x - enemy.x, ally.z - enemy.z) > radius + ally.radius) continue;
+        this.damageDungeonEnemy(ally, attack, 'biome');
+      }
+    }
+    this.emitVfx({
+      type: 'reaction',
+      element: enemy.element,
+      toX: enemy.x,
+      toZ: enemy.z,
+      label: hitsPlayer ? 'CẢM TỬ PHÁT NỔ' : 'CẢM TỬ PHẢN PHÁO',
+      colorHex: ELEMENTS[enemy.element].colorHex,
+    });
   }
 
   private updateDungeonLoot(dt: number) {
@@ -4580,9 +5536,23 @@ export class CombatSimulation {
     this.lootDrops = [];
   }
 
-  private applyDamageToBoss(amount: number) {
+  private applyDamageToBoss(amount: number, source: keyof DamageSourceBreakdown = 'direct', reactionShare = 0) {
+    if (this.activeRiftModifiers.includes('rift_overcharge')) {
+      amount *= 1.4;
+      reactionShare *= 1.4;
+    }
+    if (this.bossPosture.staggered) {
+      const vulnerability = this.getRiftStaggerDamageTakenMult();
+      amount = Math.round(amount * vulnerability);
+      reactionShare = Math.round(reactionShare * vulnerability);
+    }
     if (amount > 0) this.bossHitSequence++;
     this.bossHp = Math.max(0, this.bossHp - amount);
+    if (this.trainingDummy) {
+      const reactionDamage = Math.min(amount, Math.max(0, reactionShare));
+      this.trainingDamage[source] += amount - reactionDamage;
+      this.trainingDamage.reaction += reactionDamage;
+    }
     this.totalDamageDealt += amount;
     this.checkBossPhaseTransition();
   }
@@ -4711,7 +5681,8 @@ export class CombatSimulation {
       if (dot.tickAccum >= 1.0) {
         dot.tickAccum -= 1.0;
         if (this.bossHp > 0) {
-          this.applyDamageToBoss(dot.dps);
+          this.applyDamageToBoss(dot.dps, 'dot');
+          if (dot.element === 'nature') this.applyAspectNatureHeal();
           if (dot.lifestealRatio && dot.lifestealRatio > 0) {
             this.playerHp = Math.min(this.playerMaxHp, this.playerHp + Math.round(dot.dps * dot.lifestealRatio));
           }
@@ -4726,6 +5697,7 @@ export class CombatSimulation {
         }
       }
       if (dot.remaining > 0) nextDots.push(dot);
+      else this.expireAspectSpore(dot, this.bossX, this.bossZ);
     }
     this.bossDots = nextDots;
   }
@@ -4765,6 +5737,10 @@ export class CombatSimulation {
         if (hz.mutation.remainingDuration <= 0) {
           hz.mutation = null;
           hz.empoweredFieldTag = undefined;
+          if (hz.fieldReactionBaseDps !== undefined) {
+            hz.dps = hz.fieldReactionBaseDps;
+            hz.fieldReactionBaseDps = undefined;
+          }
         }
       }
 
@@ -4821,13 +5797,13 @@ export class CombatSimulation {
         }
 
         // 2. Hostile Player Environmental Zone effects on Enemies / Boss
-        if (!hz.friendly) {
+        if (!hz.friendly || hz.mutation?.mutationId === 'electrified_pool') {
           // Lightning Totem periodic zap
           if (hz.totemZapInterval && hz.totemZapInterval > 0) {
             hz.totemZapTimer = (hz.totemZapTimer ?? hz.totemZapInterval) - dt;
             if (hz.totemZapTimer <= 0) {
               hz.totemZapTimer = hz.totemZapInterval;
-              const zapDmg = Math.max(15, Math.round(hz.dps * hz.totemZapInterval));
+              const zapDmg = Math.max(15, Math.round(hz.dps * hz.totemZapInterval * (1 + this.getTowerBoonValue('field_reaction_amp'))));
               if (this.isDungeonMode()) {
                 const target = this.dungeonEnemies.find(
                   (e) => e.isAlive && Math.hypot(e.x - hz.x, e.z - hz.z) <= hz.radius + e.radius + 1.2,
@@ -4848,7 +5824,7 @@ export class CombatSimulation {
                   });
                 }
               } else if (this.bossHp > 0 && Math.hypot(this.bossX - hz.x, this.bossZ - hz.z) <= hz.radius + 2.5) {
-                this.applyDamageToBoss(zapDmg);
+                this.applyDamageToBoss(zapDmg, 'field');
                 this.emitVfx({
                   type: 'spell_hit',
                   element: 'lightning',
@@ -4872,8 +5848,10 @@ export class CombatSimulation {
               const dist = Math.hypot(dx, dz);
               if (dist <= hz.radius + e.radius) {
                 if (hz.dps > 0 && !hz.totemZapInterval) {
-                  const tickDmg = Math.max(1, Math.round(hz.dps * dt));
-                  this.damageDungeonEnemy(e, tickDmg);
+                  const rawTickDamage = hz.dps * dt * (1 + this.getTowerBoonValue('field_reaction_amp'));
+                  const tickDmg = hz.hazardKind === 'molten_trail' ? rawTickDamage : Math.max(1, Math.round(rawTickDamage));
+                  this.damageDungeonEnemy(e, tickDmg, 'field');
+                  if (hz.element === 'nature') this.applyAspectNatureHeal();
                   hz.accumulatedDamage = (hz.accumulatedDamage ?? 0) + tickDmg;
                   if (hz.lifestealRatio && hz.lifestealRatio > 0) {
                     this.playerHp = Math.min(this.playerMaxHp, this.playerHp + tickDmg * hz.lifestealRatio);
@@ -4917,8 +5895,10 @@ export class CombatSimulation {
             const d = Math.hypot(this.bossX - hz.x, this.bossZ - hz.z);
             if (d <= hz.radius + 1.8 && this.bossHp > 0) {
               if (hz.dps > 0 && !hz.totemZapInterval) {
-                const tickDmg = Math.max(1, Math.round(hz.dps * dt));
-                this.applyDamageToBoss(tickDmg);
+                const rawTickDamage = hz.dps * dt * (1 + this.getTowerBoonValue('field_reaction_amp'));
+                const tickDmg = hz.hazardKind === 'molten_trail' ? rawTickDamage : Math.max(1, Math.round(rawTickDamage));
+                this.applyDamageToBoss(tickDmg, 'field');
+                if (hz.element === 'nature') this.applyAspectNatureHeal();
                 hz.accumulatedDamage = (hz.accumulatedDamage ?? 0) + tickDmg;
                 if (hz.lifestealRatio && hz.lifestealRatio > 0) {
                   this.playerHp = Math.min(this.playerMaxHp, this.playerHp + tickDmg * hz.lifestealRatio);
@@ -4935,6 +5915,11 @@ export class CombatSimulation {
               if (hz.enemyDamageReduction) {
                 this.bossDmgReduction = Math.max(this.bossDmgReduction, hz.enemyDamageReduction);
                 this.bossDmgReductionTimer = Math.max(this.bossDmgReductionTimer, 1.0);
+              }
+              if (hz.pullStrength && d > 0.45 && (hz.mutation?.mutationId === 'fire_whirl' || hz.mutation?.mutationId === 'thorn_vortex')) {
+                const step = Math.min(d - 0.35, hz.pullStrength * dt) / d;
+                this.bossX += (hz.x - this.bossX) * step;
+                this.bossZ += (hz.z - this.bossZ) * step;
               }
               if (hz.fieldKind === 'frost' && this.hasKeystone('ice_permafrost')) {
                 this.bossFrostTime += dt;
@@ -4960,18 +5945,18 @@ export class CombatSimulation {
         const d = Math.hypot(this.playerX - hz.x, this.playerZ - hz.z);
         this.emitVfx({
           type: 'boss_hit',
-          element: 'fire',
+          element: hz.element,
           toX: hz.x,
           toZ: hz.z,
           damage: d <= hz.radius ? hz.explodeDamage : 0,
-          label: 'NỔ HỎA TÍCH!',
-          colorHex: '#fb923c',
+          label: hz.id.startsWith('hz_arcane_storm_') ? 'BÃO NGUYÊN TỐ!' : 'NỔ HỎA TÍCH!',
+          colorHex: ELEMENTS[hz.element].colorHex,
         });
         if (d <= hz.radius) {
           if (this.playerInvuln > 0) {
             this.registerPerfectDodge(8);
           } else {
-            this.applyDamageToPlayer(hz.explodeDamage, 'fire');
+            this.applyDamageToPlayer(hz.explodeDamage, hz.element);
           }
         }
       } else if (
@@ -4988,7 +5973,7 @@ export class CombatSimulation {
             }
           }
         } else if (this.bossHp > 0) {
-          this.applyDamageToBoss(explodeDmg);
+          this.applyDamageToBoss(explodeDmg, 'field');
         }
         this.emitVfx({
           type: 'reaction',
@@ -5045,7 +6030,7 @@ export class CombatSimulation {
     }
 
     // Gentle boss arena presence (subtle drift around -4.2 Z)
-    this.bossX = Math.sin(this.elapsedTime * 0.45) * 1.4;
+    this.bossX = Math.sin(this.elapsedTime * 0.45 * this.riftSpeedMultiplier()) * 1.4;
 
     // Active telegraph countdown
     if (this.bossTelegraph) {
@@ -5122,7 +6107,7 @@ export class CombatSimulation {
   private startBossSkill(dmgMult: number) {
     this.bossAttackSequence++;
     const roll = this.rng.next();
-    const atk = this.baseBoss.attack * dmgMult;
+    const atk = this.baseBoss.attack * dmgMult * this.riftAttackMultiplier();
     const el = this.bossChaosPhaseElement ?? this.baseBoss.element;
 
     if (roll < 0.45) {
@@ -5205,7 +6190,7 @@ export class CombatSimulation {
       if (this.playerInvuln > 0) {
         this.registerPerfectDodge(10);
       } else {
-        this.applyDamageToPlayer(tg.damage * enrageMult, tg.element);
+        this.applyDamageToPlayer(tg.damage * enrageMult, tg.element, sourceEnemy ?? undefined);
         // Vampiric Pulse Elite Affix: heals 8% max HP when telegraph hits Mage
         if (sourceEnemy && sourceEnemy.isAlive && sourceEnemy.affixes.includes('vampiric_pulse')) {
           const heal = Math.round(sourceEnemy.maxHp * 0.08);
@@ -5241,6 +6226,14 @@ export class CombatSimulation {
     this.perfectDodgeAwardedThisDash = true;
     this.perfectDodgeCount += 1;
     this.perfectDodgeCounterTimer = 3.5; // Next spell deals +50% Posture damage!
+    this.progression?.slotRunes.forEach((rune, slot) => {
+      if (rune === 'rune_counter') this.progressionCounterSlots.add(slot);
+    });
+    if (this.hasAspect('wind_dodge_cdr')) this.adjustCooldowns(1.5, 'wind');
+    if (this.activeAscension === 'battlemage') {
+      this.addOrRefreshBuff({ id: 'ascension_battlemage_crit', name: 'Chiến Pháp Phản Công',
+        element: 'earth', remaining: 4, maxDuration: 4, critRateBonus: 0.25 });
+    }
     this.addUltimateCharge(ultBonus);
 
     if (this.hasKeystone('lightning_overcharge')) {
@@ -5327,9 +6320,11 @@ export class CombatSimulation {
     });
   }
 
-  private applyDamageToPlayer(amount: number, element: ElementId) {
+  private applyDamageToPlayer(amount: number, element: ElementId, sourceEnemy?: DungeonEnemyRuntime) {
     // Apply friendly field damage reduction + boss weakening debuffs (water_abyss_suppress, blind, bossDmgReduction)
     let mult = 1 - this.fieldDmgReduction;
+    const sourceAuras = sourceEnemy?.auras ?? (this.isDungeonMode() ? [] : this.bossAuras);
+    if (this.hasAspect('dark_curse_weaken') && sourceAuras.some((aura) => aura.element === 'dark')) mult *= 0.85;
     if (!this.isDungeonMode()) {
       mult *= 1 - this.bossDmgReduction;
       if (this.bossBlindTimer > 0) mult *= 0.6;
@@ -5338,7 +6333,24 @@ export class CombatSimulation {
       }
     }
 
-    const dmg = Math.max(1, Math.round(amount * Math.max(0.25, mult)));
+    if (this.activeRiftModifiers.includes('rift_eternal_rain') && this.playerRiftAuras.length > 0) {
+      const aura = applyElementalAura(this.playerRiftAuras, element, 1, this.playerRiftAuraIcd);
+      this.playerRiftAuras = aura.updatedAuras;
+      this.playerRiftAuraIcd = aura.internalCooldown;
+      if (aura.reaction) {
+        mult *= aura.reaction.multiplier;
+        this.emitVfx({
+          type: 'reaction',
+          element,
+          toX: this.playerX,
+          toZ: this.playerZ,
+          label: aura.reaction.name,
+          colorHex: aura.reaction.colorHex,
+        });
+      }
+    }
+    const riftMult = this.activeRiftModifiers.includes('rift_overcharge') ? 1.4 : 1;
+    const dmg = Math.max(1, Math.round(amount * Math.max(0.25, mult) * riftMult));
     this.damageTaken += dmg;
     const hadShield = this.playerShield > 0;
     let remaining = dmg;
@@ -5346,6 +6358,17 @@ export class CombatSimulation {
       const absorbed = Math.min(this.playerShield, remaining);
       this.playerShield -= absorbed;
       remaining -= absorbed;
+    }
+
+    if (hadShield && this.hasAspect('earth_shield_thorns')) {
+      const reflected = Math.round(dmg * 0.3);
+      if (reflected > 0 && (sourceEnemy?.isAlive || (!this.isDungeonMode() && this.bossHp > 0))) {
+        if (sourceEnemy) this.damageDungeonEnemy(sourceEnemy, reflected);
+        else this.applyDamageToBoss(reflected);
+        this.emitVfx({ type: 'spell_hit', element: 'earth', fromX: this.playerX, fromZ: this.playerZ,
+          toX: sourceEnemy?.x ?? this.bossX, toZ: sourceEnemy?.z ?? this.bossZ, damage: reflected,
+          label: 'THẠCH GIÁP PHẢN CHẤN' });
+      }
     }
 
     // Unique Power: Phoenix Ember (Tro Tàn Phượng Hoàng — when Shield breaks to 0 -> knockback shockwave + +20% Cast Speed 4s, ICD 12s)
@@ -5420,6 +6443,7 @@ export class CombatSimulation {
     }
 
     if (remaining > 0) {
+      if (element === 'ice' && this.progression) this.playerSlowTimer = Math.max(this.playerSlowTimer, 1.25);
       this.playerHp = Math.max(0, this.playerHp - remaining);
       this.emitVfx({
         type: 'player_hurt',
@@ -5438,7 +6462,7 @@ export class CombatSimulation {
         this.hasKeystone('light_immortal_aegis')
       ) {
         this.lightImmortalCd = 25;
-        const emergencyShield = Math.round(this.playerMaxHp * 0.35 * this.stats.shieldPower);
+        const emergencyShield = Math.round(this.playerMaxHp * 0.35 * this.getProgressionShieldPower());
         this.playerShield = Math.min(this.getShieldCap(), this.playerShield + emergencyShield);
         if (this.isDungeonMode()) {
           for (const e of this.dungeonEnemies) {
@@ -5502,9 +6526,10 @@ export class CombatSimulation {
     const hostileConstruct = this.thermalCores.find((c) => c.kind !== 'safe_zone');
 
     for (let i = 0; i < activeSlotCount; i++) {
-      const spell = this.equippedSpells[i];
+      const baseSpell = this.equippedSpells[i];
+      const spell = this.prepareProgressionSpell(baseSpell, i);
       if ((this.spellCooldowns[spell.id] ?? 0) > 0) continue;
-      const cost = Math.max(1, Math.round(spell.manaCost * (1 - this.stats.manaCostReduction)));
+      const cost = this.getTapManaCost(baseSpell, i);
       if (this.playerMana < cost) continue;
 
       let score = spell.aiPriority;
@@ -5586,6 +6611,7 @@ export class CombatSimulation {
   }
 
   public getSnapshot(): CombatSnapshot {
+    const ultimate = this.getElementalUltimate();
     const phase = this.baseBoss.phases[this.bossPhaseIndex] ?? this.baseBoss.phases[0];
     const activeTarget = this.isDungeonMode() ? this.getActiveDungeonTarget() : null;
 
@@ -5618,6 +6644,7 @@ export class CombatSimulation {
           hitSequence: e.hitSequence,
           radius: e.radius,
           hp: Math.round(e.hp),
+          tacticalShield: Math.round(e.tacticalShield ?? 0),
           maxHp: e.maxHp,
           stagger: e.posture?.posture,
           maxStagger: e.posture?.maxPosture,
@@ -5651,6 +6678,11 @@ export class CombatSimulation {
         sessionLootCount: this.sessionLootCount,
         sessionExpGained: this.sessionExpGained,
         sessionEssenceGained: this.sessionEssenceGained,
+        biomeObjects: this.biomeObjects.map((object) => ({ ...object })),
+        pendingBranchChoices: this.pendingBranchChoices?.map((choice) => ({ ...choice })) ?? null,
+        pendingTowerBoons: this.pendingTowerBoons?.map((boon) => ({ ...boon })) ?? null,
+        activeTowerBoons: this.activeTowerBoons.map((boon) => ({ ...boon })),
+        activeBranchKind: this.activeBranchKind,
         events: this.dungeonEvents.map((ev) => ({ ...ev })),
         nearbyEventId: this.nearbyEventId,
         pendingEventChoice: this.pendingEventChoice ? { ...this.pendingEventChoice } : null,
@@ -5705,6 +6737,8 @@ export class CombatSimulation {
       perfectDodgeCounterReady: this.perfectDodgeCounterTimer > 0,
       staggerBreaksTriggered: this.staggerBreaksTriggered,
       fieldReactionsTriggered: this.fieldReactionsTriggered,
+      dynamicUltimateLabel: ultimate.name,
+      dynamicUltimateElements: ultimate.elements,
       punishBurstsTriggered: this.punishBurstsTriggered,
       bossDef: activeTarget
         ? Math.round(activeTarget.def * (1 - activeTarget.armorShred))
@@ -5724,8 +6758,12 @@ export class CombatSimulation {
       bossX: activeTarget ? activeTarget.x : this.bossX,
       bossZ: activeTarget ? activeTarget.z : this.bossZ,
       thermalCores: this.thermalCores.map((c) => ({ ...c })),
+      biomeObjects: this.biomeObjects.map((object) => ({ ...object })),
+      activeRiftModifiers: [...this.activeRiftModifiers],
+      damageBreakdown: this.trainingDummy ? { ...this.trainingDamage } : undefined,
       hazards: this.hazards.map((h) => ({ ...h, mutation: h.mutation ? { ...h.mutation } : null })),
       playerHp: Math.round(this.playerHp),
+      playerAuras: this.playerRiftAuras.map((aura) => ({ ...aura })),
       playerMaxHp: this.playerMaxHp,
       playerShield: Math.round(this.playerShield),
       playerMana: Math.round(this.playerMana),
@@ -5740,6 +6778,7 @@ export class CombatSimulation {
             element: this.playerCasting.spell.element,
             progress: this.playerCasting.elapsed / this.playerCasting.duration,
             duration: this.playerCasting.duration,
+            isOmega: this.playerCasting.isOmega,
           }
         : null,
       playerChanneling: this.playerChanneling,
@@ -5749,6 +6788,8 @@ export class CombatSimulation {
       playerBuffs: this.playerBuffs.map((b) => ({ ...b })),
       activeFieldLabels: [...this.activeFieldLabels],
       spellCooldowns: { ...this.spellCooldowns },
+      spellSlotManaCosts: this.equippedSpells.map((spell, slot) => this.getTapManaCost(spell, slot)),
+      familiarPos: this.getFamiliarPosition(),
       unlockedSpellSlots: this.unlockedSpellSlots,
       elapsedTime: this.elapsedTime,
       enrageRemaining: Math.max(0, this.baseBoss.enrageTime - this.elapsedTime),

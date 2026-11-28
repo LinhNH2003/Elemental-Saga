@@ -9,6 +9,7 @@ import { SPELL_MAP } from './content/spells';
 import { ACHIEVEMENTS, QUESTS } from './content/talents';
 import { SeededRandom } from './core/random';
 import { RARITY_META } from './content/equipment';
+import { sanitizeRiftModifiers } from './content/pveUpgrades';
 import {
   DEFAULT_RESTED_INSIGHT,
   MAX_ACTIVE_MUTATORS,
@@ -40,6 +41,7 @@ import {
   PinnacleBossId,
   ReactionDef,
   RiftRecord,
+  RiftModifierId,
   RiftSeedMode,
   SaveGame,
   SpellDef,
@@ -116,6 +118,8 @@ import {
 } from './sim/crafting';
 import { getTowerFloorTheme } from './sim/dungeonMap';
 import { calculateOfflineRewards } from './sim/offlineCalculator';
+import { isOmegaHold } from './sim/systemicMagic';
+import { getUiQuestProgress } from './sim/uiViewModels';
 import {
   BREAKTHROUGH_CORE_META,
   SPELL_TOME_META,
@@ -129,6 +133,7 @@ import {
   upgradeTalentNode,
 } from './sim/talentTree';
 import { TitleScreen } from './ui/TitleScreen';
+import { getCombatProgression, ProgressionAction, updateProgression } from './sim/progression';
 import { CombatHud, LootFeedEntry } from './ui/combat/CombatHud';
 import { SanctumDock } from './ui/hub/SanctumDock';
 import {
@@ -139,7 +144,9 @@ import {
   PauseModal,
 } from './ui/modals/GameModals';
 import {
+  ArcaneChestReveal,
   ForgePanel,
+  type ForgeTab,
   InventoryRelicPanel,
   SettingsSavePanel,
 } from './ui/panels/ForgeAndInventoryPanels';
@@ -313,6 +320,8 @@ export function App() {
   const [shellState, setShellState] = useState<GameShellState>('title');
   const [sceneMode, setSceneMode] = useState<ActiveSceneMode>('sanctum');
   const [activePanel, setActivePanel] = useState<HubPanelId>('none');
+  const [forgeTarget, setForgeTarget] = useState<{ tab: ForgeTab; itemUid?: string } | null>(null);
+  const [revealedChestUid, setRevealedChestUid] = useState<string | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [hoverLabel, setHoverLabel] = useState<string | null>(null);
   const [labSlowMo, setLabSlowMo] = useState(false);
@@ -345,8 +354,9 @@ export function App() {
 
   // Player live combat input refs
   const heldKeysRef = useRef<Set<string>>(new Set());
+  const spellKeyStartsRef = useRef(new Map<string, number>());
   const touchMoveRef = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
-  const queuedCastSlotRef = useRef<number | null>(null);
+  const queuedCastSlotRef = useRef<{ slotIndex: number; isOmega: boolean } | null>(null);
   const queuedDodgeRef = useRef(false);
   const queuedUltimateRef = useRef(false);
   const manualChannelBtnRef = useRef(false);
@@ -386,6 +396,18 @@ export function App() {
       return next;
     });
   }, []);
+  const openEquipmentForge = (itemUid: string) => {
+    setForgeTarget({ tab: 'enhance', itemUid });
+    setActivePanel('forge');
+  };
+  const openForgeSynthesis = () => {
+    setForgeTarget({ tab: 'craft' });
+    setActivePanel('forge');
+  };
+  useEffect(() => {
+    if (activePanel !== 'forge') setForgeTarget(null);
+  }, [activePanel]);
+  const revealedChestItem = save.inventory.items.find((item) => item.uid === revealedChestUid);
 
   /**
    * Commits live Dungeon/Tower kills, EXP, Level-Ups, Essence, Materials & Equipment drops
@@ -869,9 +891,11 @@ export function App() {
               : 1.0;
 
         const restedExpMult = sim.getRestedInsightRemaining() > 0 ? 1.25 : 1.0;
-        rewardEssence = pinnacleDef ? pinnacleDef.rewardEssence : Math.round(boss.rewardEssence * diffMult);
+        const riftRewards = sim.getRiftRewardProfile();
+        const arcaneResources = sim.activeRiftModifiers.includes('rift_arcane_storm') ? 1.35 : 1;
+        rewardEssence = pinnacleDef ? pinnacleDef.rewardEssence : Math.round(boss.rewardEssence * diffMult * arcaneResources);
         rewardExp = Math.round(
-          (pinnacleDef ? pinnacleDef.rewardExp : Math.round(boss.rewardExp * diffMult)) * restedExpMult,
+          (pinnacleDef ? pinnacleDef.rewardExp : Math.round(boss.rewardExp * diffMult)) * restedExpMult * riftRewards.expMult,
         );
         if (pinnacleDef && victory) {
           rewardAstralShards = pinnacleDef.rewardAstralShards;
@@ -885,10 +909,14 @@ export function App() {
         }
         rewardMaterial = {
           element: pinnacleDef ? pinnacleDef.dropMaterial : boss.dropMaterial,
-          amount: pinnacleDef ? 6 : Math.max(2, Math.round(3 * diffMult)),
+          amount: pinnacleDef ? 6 : Math.max(2, Math.round(3 * diffMult * arcaneResources)),
         };
 
         const dropRng = new SeededRandom((Date.now() ^ Math.round(sim.totalDamageDealt)) >>> 0);
+        const extraCore = riftRewards.coreBonusChance > 0 && dropRng.chance(riftRewards.coreBonusChance) ? 1 : 0;
+        if (!pinnacleDef && victory && sim.activeRiftModifiers.includes('rift_blood_moon') && dropRng.chance(0.4)) {
+          rewardAstralShards = 1;
+        }
         let nextPityState = curSave.progression.pityCounters ?? DEFAULT_LOOT_PITY_STATE;
         if (victory || sim.wave >= 2) {
           if (pinnacleDef && victory) {
@@ -902,7 +930,7 @@ export function App() {
               preferredUniquePowerId: pinnacleDef.guaranteedUniquePowerId,
             });
           } else {
-            const baseRoll = dropRng.next();
+            const baseRoll = dropRng.next() / riftRewards.lootMult;
             const rawRarity =
               baseRoll < 0.05
                 ? 'mythic'
@@ -983,8 +1011,8 @@ export function App() {
           const nextTomes = { ...getPlayerSpellTomes(prev) };
           if (victory) {
             nextCores[pinnacleDef ? pinnacleDef.element : boss.element] =
-              (nextCores[pinnacleDef ? pinnacleDef.element : boss.element] ?? 0) + (pinnacleDef ? 2 : 1);
-            if (dropRng.next() < (pinnacleDef ? 0.9 : 0.55)) {
+              (nextCores[pinnacleDef ? pinnacleDef.element : boss.element] ?? 0) + (pinnacleDef ? 2 : 1 + extraCore);
+            if (dropRng.next() < (pinnacleDef ? 0.9 : sim.activeRiftModifiers.includes('rift_twin_elites') ? 0.80 : 0.55)) {
               const tomeDrop = SPELL_TOME_TYPES[Math.floor(dropRng.next() * SPELL_TOME_TYPES.length)];
               nextTomes[tomeDrop] = (nextTomes[tomeDrop] ?? 0) + 1;
             }
@@ -1202,7 +1230,8 @@ export function App() {
         sim.step(dt, {
           moveX,
           moveZ,
-          castSlotIndex: castSlot,
+          castSlotIndex: castSlot?.slotIndex,
+          castIsOmega: castSlot?.isOmega,
           dodgeJustPressed: dodgePressed,
           ultimateJustPressed: ultPressed,
           channelHeld,
@@ -1219,7 +1248,7 @@ export function App() {
           if (ev.type === 'spell_cast') soundEngine.playCast(ev.element);
           else if (ev.type === 'spell_hit') soundEngine.playImpact(ev.element, Boolean(ev.isCrit));
           else if (ev.type === 'reaction') soundEngine.playReaction(false);
-          else if (ev.type === 'tri_reaction' || ev.type === 'ultimate') soundEngine.playReaction(true);
+          else if (ev.type === 'tri_reaction' || ev.type === 'ultimate' || ev.type === 'omega_cast') soundEngine.playReaction(true);
           else if (ev.type === 'player_dodge' || ev.type === 'perfect_dodge') soundEngine.playDodge();
           else if (ev.type === 'phase_shift') soundEngine.playTelegraph();
           else if (ev.type === 'loot_pickup') soundEngine.playForge();
@@ -1323,6 +1352,7 @@ export function App() {
       lastPerfectDodgeRef.current = 0;
       hadPendingUpgradesRef.current = false;
       heldKeysRef.current.clear();
+      spellKeyStartsRef.current.clear();
       touchMoveRef.current = { x: 0, z: 0 };
       queuedCastSlotRef.current = null;
       queuedDodgeRef.current = false;
@@ -1342,6 +1372,7 @@ export function App() {
         playerStats: computedStats,
         equippedSpellIds: curSave.magic.equippedSpells,
         spellMastery: curSave.magic.spellMastery,
+        progression: getCombatProgression(curSave),
         autoEnabled: curSave.settings.autoBattleEnabled,
         strategy: curSave.settings.autoStrategy,
         reducedEffects: curSave.settings.animationQuality === 'performance',
@@ -1351,6 +1382,7 @@ export function App() {
         riftSeedCode: req.riftSeedCode,
         riftSeedMode: req.riftSeedMode,
         restedInsightSeconds: curSave.progression.restedInsight?.remainingSeconds ?? 0,
+        activeRiftModifiers: curSave.progression.activeRiftModifiers,
       });
 
       combatSimRef.current = sim;
@@ -1514,14 +1546,13 @@ export function App() {
     });
   }, [hasExistingSave, startCombat]);
 
-  const handleAdvanceTowerFloor = useCallback(() => {
-    const sim = combatSimRef.current;
-    if (!sim || !sim.isDungeonMode()) return;
-    if (!sim.advanceToNextFloor()) return;
+  const syncTowerRoute = useCallback((sim: CombatSimulation, previousFloor: number) => {
     const events = sim.drainRewardEvents();
     if (events.length > 0) applyDungeonRewardsRef.current(events, sim);
     const snap = sim.getSnapshot();
-    const nextFloor = snap.dungeon?.floor ?? 1;
+    setCombatSnapshot(snap);
+    const nextFloor = snap.dungeon?.floor ?? previousFloor;
+    if (nextFloor === previousFloor) return;
     commitSave((prev) => ({
       ...prev,
       progression: {
@@ -1530,9 +1561,29 @@ export function App() {
       },
     }));
     soundEngine.playVictory();
-    setCombatSnapshot(snap);
     showToast(`Tiến vào ${snap.dungeon?.floorName ?? `Tầng ${nextFloor}`} — chỉ số & đồ giữ nguyên!`);
   }, [commitSave, showToast]);
+
+  const handleAdvanceTowerFloor = useCallback(() => {
+    const sim = combatSimRef.current;
+    if (!sim || !sim.isDungeonMode()) return;
+    const floor = sim.towerFloor;
+    if (sim.requestTowerRoute()) syncTowerRoute(sim, floor);
+  }, [syncTowerRoute]);
+
+  const handleChooseTowerBranch = useCallback((id: string) => {
+    const sim = combatSimRef.current;
+    if (!sim) return;
+    const floor = sim.towerFloor;
+    if (sim.chooseTowerRoute(id)) syncTowerRoute(sim, floor);
+  }, [syncTowerRoute]);
+
+  const handleChooseTowerBoon = useCallback((id: string) => {
+    const sim = combatSimRef.current;
+    if (!sim) return;
+    const floor = sim.towerFloor;
+    if (sim.chooseTowerBoon(id)) syncTowerRoute(sim, floor);
+  }, [syncTowerRoute]);
 
   const handleReviveInDungeon = useCallback(() => {
     const sim = combatSimRef.current;
@@ -1586,6 +1637,17 @@ export function App() {
     },
     [commitSave],
   );
+
+  const handleToggleRiftModifier = useCallback((id: RiftModifierId) => {
+    commitSave((prev) => {
+      const current = sanitizeRiftModifiers(prev.progression.activeRiftModifiers);
+      const next = current.includes(id) ? current.filter((active) => active !== id) : sanitizeRiftModifiers([...current, id]);
+      return {
+        ...prev,
+        progression: { ...prev.progression, activeRiftModifiers: next },
+      };
+    });
+  }, [commitSave]);
 
   const handleInteractDungeonEvent = useCallback((eventId?: string, choiceId?: string) => {
     const sim = combatSimRef.current;
@@ -1697,6 +1759,7 @@ export function App() {
 
       if (e.code === 'Escape') {
         e.preventDefault();
+        spellKeyStartsRef.current.clear();
         if (curMode === 'combat' && inDungeonBagRef.current) {
           setInDungeonBagOpen(false);
         } else if (curMode !== 'combat' && activePanelRef.current !== 'none') {
@@ -1712,6 +1775,7 @@ export function App() {
       if (e.code === 'KeyP') {
         e.preventDefault();
         heldKeysRef.current.clear();
+        spellKeyStartsRef.current.clear();
         document.body.dataset.state = 'paused';
         setShellState('paused');
         return;
@@ -1728,21 +1792,24 @@ export function App() {
       if (e.code === 'KeyC') {
         e.preventDefault();
         heldKeysRef.current.clear();
+        spellKeyStartsRef.current.clear();
         setInDungeonBagOpen((v) => !v);
         return;
       }
 
+      if (inDungeonBagRef.current || target?.closest('[role="dialog"], [data-game-input-scope="ui"]')) return;
+
       if (e.code === 'Tab') {
-        e.preventDefault();
         const sim = combatSimRef.current;
-        if (sim && sim.isDungeonMode()) {
+        if (!e.shiftKey && !target?.matches('button, a[href], [tabindex]') && sim?.isDungeonMode()) {
+          e.preventDefault();
           sim.cycleTarget();
           setCombatSnapshot(sim.getSnapshot());
         }
         return;
       }
 
-      if (inDungeonBagRef.current) return;
+      if (target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return;
 
       // Live Combat controls
       if (
@@ -1780,6 +1847,8 @@ export function App() {
         e.preventDefault();
         queuedUltimateRef.current = true;
       } else if (e.code >= 'Digit1' && e.code <= 'Digit5') {
+        e.preventDefault();
+        if (e.repeat) return;
         const slotIdx = Number(e.code.charAt(5)) - 1;
         const unlocked = getUnlockedSpellSlots(saveRef.current.player.level);
         if (slotIdx >= unlocked) {
@@ -1787,17 +1856,25 @@ export function App() {
             `Ô phép ${slotIdx + 1} đang khóa — đạt Pháp Sư Cấp ${getSpellSlotUnlockLevel(slotIdx)} để mở!`,
           );
         } else {
-          queuedCastSlotRef.current = slotIdx;
+          spellKeyStartsRef.current.set(e.code, e.timeStamp);
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       heldKeysRef.current.delete(e.code);
+      const started = spellKeyStartsRef.current.get(e.code);
+      if (started === undefined) return;
+      spellKeyStartsRef.current.delete(e.code);
+      if (shellStateRef.current !== 'playing' || sceneModeRef.current !== 'combat' || inDungeonBagRef.current) return;
+      const slotIndex = Number(e.code.charAt(5)) - 1;
+      queuedCastSlotRef.current = { slotIndex, isOmega: isOmegaHold((e.timeStamp - started) / 1000) };
     };
 
     const clearHeld = () => {
       heldKeysRef.current.clear();
+      spellKeyStartsRef.current.clear();
+      queuedCastSlotRef.current = null;
       touchMoveRef.current = { x: 0, z: 0 };
       manualChannelBtnRef.current = false;
     };
@@ -1818,27 +1895,7 @@ export function App() {
   const getQuestProgress = useCallback(
     (questId: string): number => {
       const q = QUESTS.find((item) => item.id === questId);
-      if (!q) return 0;
-      switch (q.targetType) {
-        case 'defeat_boss':
-          return q.targetId ? save.progression.defeatedBosses[q.targetId] ?? 0 : 0;
-        case 'discover_reactions':
-          return save.magic.discoveredReactions.length;
-        case 'enhance_item':
-          return save.progression.totalEnhances;
-        case 'trigger_reaction':
-          return save.progression.totalReactionsTriggered;
-        case 'survival_wave':
-          return save.progression.bestSurvivalWave;
-        case 'dismantle_item':
-          return save.progression.totalDismantles ?? 0;
-        case 'equip_aspects':
-          return Object.values(save.magic.equippedAspects ?? {}).filter(Boolean).length;
-        case 'reach_level':
-          return save.player.level;
-        default:
-          return 0;
-      }
+      return q ? getUiQuestProgress(save, q) : 0;
     },
     [save],
   );
@@ -2062,6 +2119,15 @@ export function App() {
     },
     [commitSave, showToast],
   );
+
+  const handleUpdateProgression = useCallback((action: ProgressionAction) => {
+    if (sceneModeRef.current !== 'sanctum') return;
+    commitSave((prev) => updateProgression(prev, action));
+  }, [commitSave]);
+
+  useEffect(() => {
+    viewportRef.current?.setSanctumFamiliar(save.player.familiar ?? null);
+  }, [save.player.familiar]);
 
   const handleFreeCast = useCallback((spell: SpellDef) => {
     viewportRef.current?.triggerFreeCastVfx(spell.element, spell.tier, spell.projectileCount);
@@ -2479,6 +2545,7 @@ export function App() {
         },
       };
     });
+    setRevealedChestUid(rolled.uid);
     if (pityTriggered === 'mythic') {
       showToast(`★ BẢO HIỂM THẦN THOẠI KÍCH HOẠT! Nhận ${rolled.name}!`);
     } else if (pityTriggered === 'legendary') {
@@ -3190,6 +3257,7 @@ export function App() {
               save={save}
               showDevTools={IS_DEV}
               onToggleTowerMutator={handleToggleTowerMutator}
+              onToggleRiftModifier={handleToggleRiftModifier}
               onSelectDungeonContract={handleSelectDungeonContract}
               onClose={() => setActivePanel('none')}
               onStartCombat={startCombat}
@@ -3205,6 +3273,9 @@ export function App() {
               onUpgradeTalent={handleUpgradeTalent}
               onResetTalents={handleResetTalents}
               onSwitchBuild={handleSwitchBuild}
+              onUpdateProgression={handleUpdateProgression}
+              onEquipAspect={handleEquipAspect}
+              onOpenSynthesis={openForgeSynthesis}
               onClose={() => setActivePanel('none')}
             />
           )}
@@ -3216,7 +3287,6 @@ export function App() {
               onToggleSlowMo={() => setLabSlowMo((v) => !v)}
               onRunCollision={handleRunLabCollision}
               onFreeCast={handleFreeCast}
-              onEquipAspect={handleEquipAspect}
               onSaveExperiment={handleSaveExperiment}
               onClose={() => setActivePanel('none')}
             />
@@ -3225,6 +3295,9 @@ export function App() {
           {activePanel === 'forge' && (
             <ForgePanel
               save={save}
+              initialItemUid={forgeTarget?.itemUid}
+              initialTab={forgeTarget?.tab}
+              showDevTools={IS_DEV}
               onEnhance={handleEnhanceItem}
               onToggleLockAffix={handleToggleLockAffix}
               onReforge={handleReforgeItem}
@@ -3259,6 +3332,8 @@ export function App() {
               onResetAttributes={handleResetAttributes}
               onToggleLockItem={handleToggleLockItem}
               onUpdateAutoSalvage={handleUpdateAutoSalvage}
+              onOpenForge={openEquipmentForge}
+              showDevTools={IS_DEV}
               onClose={() => setActivePanel('none')}
             />
           )}
@@ -3291,6 +3366,7 @@ export function App() {
               onChangeQuality={handleChangeQuality}
               onChangeSfxVolume={handleChangeSfxVolume}
               onToggleScreenShake={handleToggleScreenShake}
+              onChangeInterfaceSettings={(settings) => commitSave((prev) => ({ ...prev, settings: { ...prev.settings, ...settings } }))}
               onExportJson={handleExportJson}
               onImportJson={handleImportJson}
               onResetSave={handleResetSave}
@@ -3315,18 +3391,21 @@ export function App() {
             unspentAttrPoints={unspentAttrPoints}
             lootFeed={lootFeed}
             screenShakeEnabled={save.settings.screenShake ?? true}
+            hudScale={save.settings.hudScale}
+            showReactionHints={save.settings.showReactionHints}
+            autoHideJoystickOnKeyboard={save.settings.autoHideJoystickOnKeyboard}
             onMoveVector={(x, z) => {
               touchMoveRef.current.x = x;
               touchMoveRef.current.z = z;
             }}
-            onCastSlot={(idx) => {
+            onCastSlot={(idx, heldSeconds = 0) => {
               const unlocked = getUnlockedSpellSlots(saveRef.current.player.level);
               if (idx >= unlocked) {
                 showToast(
                   `Ô phép ${idx + 1} đang khóa — đạt Pháp Sư Cấp ${getSpellSlotUnlockLevel(idx)} để mở!`,
                 );
               } else {
-                queuedCastSlotRef.current = idx;
+                queuedCastSlotRef.current = { slotIndex: idx, isOmega: isOmegaHold(heldSeconds) };
               }
             }}
             onLockedSlotTap={(idx, reqLv) => {
@@ -3350,6 +3429,8 @@ export function App() {
             }}
             onCycleTarget={handleCycleTarget}
             onAdvanceFloor={handleAdvanceTowerFloor}
+            onChooseTowerBranch={handleChooseTowerBranch}
+            onChooseTowerBoon={handleChooseTowerBoon}
             onInteractDungeonEvent={handleInteractDungeonEvent}
             onDismissEventChoice={handleDismissEventChoice}
             onOpenCharacterBag={() => {
@@ -3372,6 +3453,7 @@ export function App() {
           save={save}
           stats={stats}
           inDungeon
+          showDevTools={IS_DEV}
           onEquipItem={handleEquipItem}
           onDismantleItem={handleDismantleItem}
           onOpenArcaneChest={handleOpenArcaneChest}
@@ -3382,6 +3464,13 @@ export function App() {
           onUpdateAutoSalvage={handleUpdateAutoSalvage}
           onClose={() => setInDungeonBagOpen(false)}
         />
+      )}
+
+      {revealedChestItem && (
+        <ArcaneChestReveal item={revealedChestItem}
+          equipped={save.inventory.items.find((item) => item.uid === save.inventory.equipped[revealedChestItem.slot])}
+          onClose={() => setRevealedChestUid(null)}
+          onEquip={() => { handleEquipItem(revealedChestItem.uid); setRevealedChestUid(null); }} />
       )}
 
       {/* PAUSE MODAL */}

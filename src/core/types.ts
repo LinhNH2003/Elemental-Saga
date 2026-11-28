@@ -473,6 +473,7 @@ export interface BossPostureState {
   baseMaxPosture: number;
   staggered: boolean;
   staggerTimer: number;
+  staggerDuration?: number;
   breakCount: number;
   interruptBonusActive: boolean;
 }
@@ -486,7 +487,10 @@ export type FieldMutationId =
   | 'blooming_sanctuary'
   | 'crystalline_fracture'
   | 'resonant_tempest'
-  | 'void_eclipse';
+  | 'void_eclipse'
+  | 'steam_burst'
+  | 'thorn_vortex'
+  | 'tectonic_barrier';
 
 export interface FieldMutationState {
   mutationId: FieldMutationId;
@@ -499,6 +503,7 @@ export interface FieldMutationState {
 export interface InputBufferCommand {
   kind: 'dodge' | 'cast' | 'ultimate';
   slotIndex?: number;
+  isOmega?: boolean;
   expiresIn: number;
 }
 
@@ -594,6 +599,7 @@ export interface SpellDef {
   projectileCount: number;
   elementalApplication: number; // stacks applied
   targeting: TargetingType;
+  aoeRadiusMultiplier?: number;
   aiPriority: number;
   shieldAmount?: number;
   healAmount?: number;
@@ -1159,6 +1165,10 @@ export interface SaveGame {
   };
   settings: {
     animationQuality: AnimationQuality;
+    hudScale?: 'compact' | 'normal' | 'large';
+    showReactionHints?: boolean;
+    autoHideJoystickOnKeyboard?: boolean;
+    showAllSystems?: boolean;
     muted: boolean;
     sfxVolume: number; // 0..1
     screenShake: boolean;
@@ -1278,6 +1288,7 @@ export interface HazardZone {
   totemZapTimer?: number;
   accumulatedDamage?: number;
   fieldReactionCooldown?: number;
+  fieldReactionBaseDps?: number;
   empoweredFieldTag?: string;
   mutation?: FieldMutationState | null;
   hazardKind?: 'normal' | 'molten_trail' | 'death_bomb' | 'safe_zone' | 'teleporter_warn';
@@ -1286,6 +1297,7 @@ export interface HazardZone {
 }
 
 export interface BossTelegraph {
+  isPveTrap?: boolean;
   id: string;
   type: 'circle' | 'ring' | 'line' | 'arena_pulse';
   x: number;
@@ -1329,6 +1341,7 @@ export interface CombatVfxEvent {
   toX?: number;
   toZ?: number;
   damage?: number;
+  additionalProjectile?: boolean;
   isCrit?: boolean;
   label?: string;
   colorHex?: string;
@@ -1387,6 +1400,7 @@ export interface DungeonEnemySnapshot {
   hitSequence?: number;
   radius: number;
   hp: number;
+  tacticalShield?: number;
   maxHp: number;
   shield?: number;
   stagger?: number;
@@ -1557,6 +1571,7 @@ export interface CombatSnapshot {
   staggerBreaksTriggered?: number;
   fieldReactionsTriggered?: number;
   playerHp: number;
+  playerAuras?: ActiveAura[];
   playerMaxHp: number;
   playerShield: number;
   playerMana: number;
@@ -1574,6 +1589,7 @@ export interface CombatSnapshot {
   activeFieldLabels?: string[];
   unlockedSpellSlots: number;
   spellCooldowns: Record<string, number>;
+  spellSlotManaCosts?: number[];
   elapsedTime: number;
   enrageRemaining: number;
   totalDamageDealt: number;

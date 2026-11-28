@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
@@ -15,22 +15,35 @@ export default defineConfig(() => {
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+        writeBundle({dir}): void {
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
+          if (dir && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, path.resolve(dir, 'src/assets'), {recursive: true, force: true});
           }
         },
       },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': import.meta.dirname,
+      },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [
+              {name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/},
+              {name: 'three-core', test: /node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/},
+              {name: 'three-renderer', test: /node_modules[\\/]three[\\/]build[\\/]three\.module\.js$/},
+              {name: 'scene', test: /[\\/]src[\\/]scene[\\/]|node_modules[\\/]three[\\/]examples[\\/]/},
+              {name: 'combat', test: /[\\/]src[\\/]sim[\\/]/},
+              {name: 'content', test: /[\\/]src[\\/](assets|content|core)[\\/]/},
+              {name: 'ui', test: /[\\/]src[\\/]ui[\\/]/},
+            ],
+          },
+        },
       },
     },
     server: {

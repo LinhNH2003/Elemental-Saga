@@ -3,6 +3,8 @@
 **Trạng thái:** ĐÃ TRIỂN KHAI & ĐỒNG BỘ MÃ NGUỒN  
 **Phạm vi:** Nâng cấp chiều sâu xây dựng lối chơi (Buildcraft) theo chiều ngang — chuyển trọng tâm từ "cộng % chỉ số thuần túy" sang "biến đổi cơ chế chiến đấu thực chiến".
 
+[Kết quả triển khai và kiểm chứng ngày 27/11/2026](../../docs/v1.5-upgrade-implementation.md#27--phát-triển-nhân-vật).
+
 ---
 
 ## 1. Nâng Cấp 27 Khía Cạnh Nguyên Tố Thành Cơ Chế Thực Chiến (Behavioral Aspects)

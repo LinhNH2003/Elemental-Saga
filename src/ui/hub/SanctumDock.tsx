@@ -7,6 +7,7 @@ import {
   getUnlockedSpellSlots,
 } from '../../sim/characterStats';
 import { CurrencyIcon } from '../shared/SpellAndResourceArt';
+import { computeNextStepGoal } from '../../sim/uiViewModels';
 
 interface SanctumDockProps {
   save: SaveGame;
@@ -107,6 +108,7 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
   const highestFloor = Math.max(1, save.progression.highestTowerFloor ?? 1);
   const unlockedSlots = getUnlockedSpellSlots(save.player.level);
   const nextSlotUnlock = getNextSpellSlotUnlock(save.player.level);
+  const nextStep = activePanel === 'none' ? computeNextStepGoal(save) : null;
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none">
@@ -318,9 +320,16 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
         </div>
       )}
 
+      {activePanel === 'none' && nextStep && (
+        <button type="button" onClick={() => onSelectPanel(nextStep.panel)}
+          className="pointer-events-auto fixed bottom-3 left-20 z-30 max-w-[45vw] truncate rounded-lg border border-[#c8a258]/60 bg-[#10192e]/95 px-3 py-2 text-left text-[11px] font-bold text-[#fde68a] hover:bg-[#1c2b45] sm:bottom-5 sm:left-24"
+          title={nextStep.label}>
+          → {nextStep.label}
+        </button>
+      )}
       {/* Subtle 3D Orbit Hint (bottom-center, zero occlusion) */}
       {activePanel === 'none' && !hoverLabel && (
-        <div className="fixed bottom-2.5 left-1/2 -translate-x-1/2 pb-safe text-[10px] sm:text-[11px] font-medium text-[#d2dff5]/80 text-stroke-dark whitespace-nowrap pointer-events-none">
+        <div className="fixed bottom-2.5 left-1/2 hidden -translate-x-1/2 pb-safe text-[10px] sm:text-[11px] font-medium text-[#d2dff5]/80 text-stroke-dark whitespace-nowrap pointer-events-none xl:block">
           <span className="hidden lg:inline">
             Kéo xoay 3D · Chụm hoặc cuộn phóng to · Chạm công trình để mở
           </span>

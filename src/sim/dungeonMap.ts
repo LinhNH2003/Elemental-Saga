@@ -9,10 +9,12 @@ import {
 } from '../content/endgame';
 import { ELEMENTAL_RUNE_BY_ELEMENT } from '../content/itemization';
 import { RARITY_META } from '../content/equipment';
+import { BIOME_OBJECT_META, BIOME_OBJECTS_BY_AREA, computeRiftRewardMultipliers } from '../content/pveUpgrades';
 import { SeededRandom } from '../core/random';
 import {
   AreaDef,
   BossDef,
+  BiomeInteractiveObject,
   DungeonContract,
   DungeonFloorLayout,
   DungeonProp,
@@ -27,7 +29,9 @@ import {
   ItemRarity,
   LootPityState,
   RuneId,
+  RiftModifierId,
   SpellTomeType,
+  TowerBranchKind,
   TowerMutatorId,
 } from '../core/types';
 import { generateEquipmentItem, rollRarityWithPity } from './crafting';
@@ -129,6 +133,7 @@ export interface GeneratedDungeonFloor {
   area: AreaDef;
   boss: BossDef;
   spawns: DungeonEnemySpawn[];
+  biomeObjects: BiomeInteractiveObject[];
 }
 
 const FLOOR_TITLES = [
@@ -196,6 +201,32 @@ export interface GenerateDungeonOptions {
   mutators?: TowerMutatorId[];
   contract?: DungeonContract | null;
   customSeed?: number;
+  modifiers?: RiftModifierId[];
+  branch?: TowerBranchKind | null;
+}
+
+export function generateBiomeObjects(
+  areaId: string,
+  positions: readonly { x: number; z: number }[],
+  extra = false,
+): BiomeInteractiveObject[] {
+  const kinds = BIOME_OBJECTS_BY_AREA[areaId] ?? BIOME_OBJECTS_BY_AREA.origin_plains;
+  return positions.slice(0, Math.min(positions.length, kinds.length + (extra ? 2 : 1))).map(({ x, z }, index) => {
+    const kind = kinds[index % kinds.length];
+    const meta = BIOME_OBJECT_META[kind];
+    return {
+      id: `biome_${areaId}_${index}`,
+      kind,
+      name: meta.name,
+      element: meta.element,
+      x,
+      z,
+      radius: kind === 'water_pool' ? 3.4 : kind === 'healing_lotus' ? 1.8 : 1.1,
+      active: true,
+      cooldown: 0,
+      maxCooldown: meta.cooldown,
+    };
+  });
 }
 
 /**
@@ -366,11 +397,14 @@ export function generateDungeonFloor(
   const spawns: DungeonEnemySpawn[] = [];
   let seq = 1;
 
-  const addSmallMob = (x: number, z: number, archetype: 'swarmer' | 'ranged', el: ElementId) => {
-    const isRanged = archetype === 'ranged';
+  const addSmallMob = (x: number, z: number, archetype: 'swarmer' | 'ranged' | 'shielder' | 'trapper' | 'bomber', el: ElementId) => {
+    const isRanged = archetype === 'ranged' || archetype === 'trapper';
+    const roleNames = { shielder: 'Hộ Pháp Gắn Khiên', trapper: 'Pháp Sư Trận Bẫy', bomber: 'Cảm Tử Nguyên Tố' };
     spawns.push({
       id: `mob_f${safeFloor}_${seq++}`,
-      name: isRanged ? SMALL_RANGED_NAMES[el] : SMALL_SWARMER_NAMES[el],
+      name: archetype === 'swarmer' || archetype === 'ranged'
+        ? (isRanged ? SMALL_RANGED_NAMES[el] : SMALL_SWARMER_NAMES[el])
+        : `${roleNames[archetype]} · ${ELEMENTS[el].name}`,
       tier: 'normal',
       archetype,
       element: el,
@@ -380,10 +414,10 @@ export function generateDungeonFloor(
       hp: Math.round((isRanged ? 190 : 240) * floorScale),
       attack: Math.round((isRanged ? 15 : 18) * atkScale),
       def: Math.round(10 + safeFloor * 2.5),
-      moveSpeed: isRanged ? 3.2 : 4.35,
+      moveSpeed: archetype === 'bomber' ? 5.5 : isRanged || archetype === 'shielder' ? 3.2 : 4.35,
       aggroRadius: 13.5,
-      attackRange: isRanged ? 8.5 : 2.3,
-      attackInterval: isRanged ? 2.5 : 1.75,
+      attackRange: archetype === 'shielder' ? 7 : isRanged ? 8.5 : 2.3,
+      attackInterval: archetype === 'shielder' ? 5.5 : archetype === 'trapper' ? 4 : isRanged ? 2.5 : 1.75,
     });
   };
 
@@ -422,9 +456,9 @@ export function generateDungeonFloor(
   addSmallMob(1.8, 11.4, 'ranged', altEl);
 
   // 2. Central Atrium Pack (3 small mobs + 1 Big Elite Warden)
-  addSmallMob(-4.8, 4.6, 'swarmer', primaryEl);
-  addSmallMob(4.8, 4.2, 'swarmer', primaryEl);
-  addSmallMob(0, -1.8, 'ranged', altEl);
+  addSmallMob(-4.8, 4.6, 'bomber', primaryEl);
+  addSmallMob(4.8, 4.2, 'shielder', altEl);
+  addSmallMob(0, -1.8, 'trapper', altEl);
   addElite(0, 2.2, 'brute', primaryEl);
 
   // 3. West Wing Farming Chamber (2 small mobs + 1 Big Elite)
@@ -441,6 +475,14 @@ export function generateDungeonFloor(
   if (mutatorProfile.extraElitePacks > 0) {
     addElite(-4.6, -2.2, 'warden', altEl);
     addElite(4.6, -2.2, 'brute', primaryEl);
+  }
+  if (options?.branch === 'elite_vault') {
+    addElite(-3.25, -8.7, 'warden', altEl);
+    addElite(3.25, -8.7, 'brute', primaryEl);
+  }
+  if (options?.modifiers?.includes('rift_twin_elites')) {
+    addElite(-5.1, -20.7, 'warden', altEl);
+    addElite(5.1, -20.7, 'brute', primaryEl);
   }
 
   // 5. North Boss Sanctum (2 small escorts + Floor Guardian Boss)
@@ -467,7 +509,14 @@ export function generateDungeonFloor(
     bossDef: boss,
   });
 
-  return { layout, area, boss, spawns };
+  const biomeObjects = generateBiomeObjects(area.id, [
+    { x: -2.8, z: 10.8 },
+    { x: 2.8, z: -4.3 },
+    { x: -18.6, z: wingZ + 4.5 },
+    { x: 18.6, z: wingZ + 4.5 },
+    { x: 5.8, z: -23.8 },
+  ], options?.modifiers?.includes('rift_arcane_storm'));
+  return { layout, area, boss, spawns, biomeObjects };
 }
 
 /** Checks whether a circle centered at (x, z) lies inside the union of dungeon rooms. */
@@ -608,6 +657,8 @@ export function rollEnemyLootDrop(params: {
   mutators?: TowerMutatorId[];
   restedInsightActive?: boolean;
   contract?: DungeonContract | null;
+  branch?: TowerBranchKind | null;
+  modifiers?: RiftModifierId[];
 }): RolledEnemyDrop {
   const {
     tier,
@@ -620,9 +671,16 @@ export function rollEnemyLootDrop(params: {
     mutators,
     restedInsightActive,
     contract,
+    branch,
+    modifiers,
   } = params;
   const profile = ENEMY_DROP_RATES[tier];
   const mutatorProfile = computeTowerMutatorProfile(mutators);
+  const riftRewards = computeRiftRewardMultipliers(modifiers);
+  const branchExpMult = branch === 'elite_vault' ? 1.35 : branch === 'boss_gauntlet' ? 1.5 : 1;
+  const arcaneResources = modifiers?.includes('rift_arcane_storm') ? 1.35 : 1;
+  const bloodMoon = modifiers?.includes('rift_blood_moon') ? 1.4 : 1;
+  const gauntlet = branch === 'boss_gauntlet' ? 1.7 : 1;
   const floorMult = 1 + (floor - 1) * 0.22;
 
   const restedExpMult = restedInsightActive ? 1 + RESTED_INSIGHT_EXP_BONUS : 1;
@@ -633,9 +691,9 @@ export function rollEnemyLootDrop(params: {
       (tier === 'boss' ? 1 + mutatorProfile.bossChestBonus : 1),
   );
 
-  const exp = Math.round(58 * profile.expMult * floorMult * expMultTotal);
+  const exp = Math.round(58 * profile.expMult * floorMult * expMultTotal * branchExpMult * riftRewards.expMult);
   const essence = Math.round(
-    32 * profile.essenceMult * floorMult * rng.range(0.9, 1.15) * essenceMultTotal,
+    32 * profile.essenceMult * floorMult * rng.range(0.9, 1.15) * essenceMultTotal * arcaneResources,
   );
   const holyDust =
     profile.holyDustRange[1] > 0
@@ -643,7 +701,7 @@ export function rollEnemyLootDrop(params: {
       : 0;
   const shardChance = Math.min(
     1,
-    profile.astralShardChance * (1 + mutatorProfile.shardCoreBonus),
+    profile.astralShardChance * (1 + mutatorProfile.shardCoreBonus) * bloodMoon * gauntlet,
   );
   const astralShards = rng.next() < shardChance ? (tier === 'boss' && mutatorProfile.hazardRank >= 2 ? 2 : 1) : 0;
 
@@ -653,15 +711,16 @@ export function rollEnemyLootDrop(params: {
   if (rng.next() < matChance) {
     materialElement = element;
     const baseAmt = tier === 'boss' ? rng.int(3, 5) : tier === 'elite' ? rng.int(1, 3) : 1;
-    materialAmount = Math.max(1, Math.round(baseAmt * (1 + mutatorProfile.crystalRuneBonus * 0.6)));
+    materialAmount = Math.max(1, Math.round(baseAmt * (1 + mutatorProfile.crystalRuneBonus * 0.6) * arcaneResources));
   }
 
   let coreElement: ElementId | undefined;
   let coreAmount: number | undefined;
   if (tier === 'boss') {
     coreElement = element;
-    coreAmount = mutatorProfile.shardCoreBonus > 0 && rng.next() < 0.4 ? 2 : 1;
-  } else if (tier === 'elite' && rng.next() < Math.min(0.85, 0.35 * (1 + mutatorProfile.shardCoreBonus))) {
+    const extraCoreChance = (mutatorProfile.shardCoreBonus > 0 ? 0.4 : 0) + riftRewards.coreBonusChance;
+    coreAmount = extraCoreChance > 0 && rng.next() < extraCoreChance ? 2 : 1;
+  } else if (tier === 'elite' && rng.next() < Math.min(0.95, 0.35 * (1 + mutatorProfile.shardCoreBonus) + riftRewards.coreBonusChance)) {
     coreElement = element;
     coreAmount = 1;
   }
@@ -669,10 +728,17 @@ export function rollEnemyLootDrop(params: {
   let tomeType: SpellTomeType | undefined;
   let tomeAmount: number | undefined;
   const baseTomeChance = tier === 'boss' ? 0.65 : tier === 'elite' ? 0.3 : 0.06;
-  const tomeChance = Math.min(0.95, baseTomeChance * (1 + mutatorProfile.tomeBonus));
+  const tomeChance = Math.min(0.95, baseTomeChance * (1 + mutatorProfile.tomeBonus + (modifiers?.includes('rift_twin_elites') ? 0.45 : 0)));
   if (rng.next() < tomeChance) {
     tomeType = rng.pick(TOME_POOL);
     tomeAmount = 1;
+  }
+  if (tier === 'boss' && branch === 'elite_vault') {
+    if (tomeType) {
+      tomeAmount = (tomeAmount ?? 0) + 1;
+    } else {
+      coreAmount = (coreAmount ?? 0) + 1;
+    }
   }
 
   // Doc 02 §2.2A + Doc 03 §2.1 & §2.4: Rune drops boosted by elemental_storm & Rested Insight (+15%)
@@ -715,15 +781,15 @@ export function rollEnemyLootDrop(params: {
 
   const gearChance = Math.min(
     1,
-    profile.gearChance * (1 + mutatorProfile.gearDropBonus) * (tier === 'boss' ? 1 : mutatorProfile.lootMultiplier >= 2 ? 1.15 : 1),
+    profile.gearChance * (1 + mutatorProfile.gearDropBonus) * riftRewards.lootMult * (tier === 'boss' ? 1 : mutatorProfile.lootMultiplier >= 2 ? 1.15 : 1),
   );
   if (rng.next() < gearChance) {
     const boostedWeights: Record<ItemRarity, number> = {
       common: profile.rarityWeights.common,
-      rare: profile.rarityWeights.rare,
-      epic: profile.rarityWeights.epic * (1 + mutatorProfile.highRarityBonus),
-      legendary: profile.rarityWeights.legendary * (1 + mutatorProfile.highRarityBonus),
-      mythic: profile.rarityWeights.mythic * (1 + mutatorProfile.highRarityBonus),
+      rare: profile.rarityWeights.rare * bloodMoon,
+      epic: profile.rarityWeights.epic * (1 + mutatorProfile.highRarityBonus) * (branch === 'forge_cache' ? 1.4 : 1),
+      legendary: profile.rarityWeights.legendary * (1 + mutatorProfile.highRarityBonus) * (branch === 'forge_cache' ? 1.4 : 1),
+      mythic: profile.rarityWeights.mythic * (1 + mutatorProfile.highRarityBonus) * gauntlet,
     };
     const rawRarity = rollWeightedRarity(rng, boostedWeights, floor);
     let finalRarity = rawRarity;

@@ -7,6 +7,8 @@ import {
   TowerBranchChoice,
   TowerBranchKind,
 } from '../core/types';
+import { SeededRandom } from '../core/random';
+import { ELEMENT_IDS } from './elements';
 
 export const MAX_ACTIVE_RIFT_MODIFIERS = 3;
 
@@ -19,7 +21,7 @@ export const RIFT_MODIFIERS: RiftModifierDef[] = [
     rewardText: '+30% Loot & EXP',
     lootBonus: 0.3,
     expBonus: 0.3,
-    coreBonusChance: 0.1,
+    coreBonusChance: 0,
   },
   {
     id: 'rift_overcharge',
@@ -29,7 +31,7 @@ export const RIFT_MODIFIERS: RiftModifierDef[] = [
     rewardText: '+35% Loot & EXP',
     lootBonus: 0.35,
     expBonus: 0.35,
-    coreBonusChance: 0.12,
+    coreBonusChance: 0,
   },
   {
     id: 'rift_twin_elites',
@@ -38,8 +40,8 @@ export const RIFT_MODIFIERS: RiftModifierDef[] = [
     effectText: 'Bổ sung thêm Quái Tinh Anh tuần tra trong các sảnh hầm ngục.',
     rewardText: '+45% Loot & Cổ Thư',
     lootBonus: 0.45,
-    expBonus: 0.35,
-    coreBonusChance: 0.2,
+    expBonus: 0,
+    coreBonusChance: 0,
   },
   {
     id: 'rift_blood_moon',
@@ -47,9 +49,9 @@ export const RIFT_MODIFIERS: RiftModifierDef[] = [
     colorHex: '#f43f5e',
     effectText: 'Kẻ địch +25% tấn công & +15% tốc độ di chuyển.',
     rewardText: '+40% Mảnh Tinh Tú & Đồ Hiếm',
-    lootBonus: 0.4,
-    expBonus: 0.4,
-    coreBonusChance: 0.18,
+    lootBonus: 0,
+    expBonus: 0,
+    coreBonusChance: 0,
   },
   {
     id: 'rift_iron_guard',
@@ -57,9 +59,9 @@ export const RIFT_MODIFIERS: RiftModifierDef[] = [
     colorHex: '#d99b43',
     effectText: 'Thanh Định Lực Boss/Tinh Anh +40%, nhưng Vỡ Giáp nhận +55% ST.',
     rewardText: '+45% Lõi Đột Phá',
-    lootBonus: 0.3,
-    expBonus: 0.3,
-    coreBonusChance: 0.28,
+    lootBonus: 0,
+    expBonus: 0,
+    coreBonusChance: 0.45,
   },
   {
     id: 'rift_arcane_storm',
@@ -67,15 +69,23 @@ export const RIFT_MODIFIERS: RiftModifierDef[] = [
     colorHex: '#2dd4bf',
     effectText: 'Tăng mật độ Vật Thể Tương Tác & bão nguyên tố trên sân.',
     rewardText: '+35% Tinh Hoa & Nguyên Liệu',
-    lootBonus: 0.35,
-    expBonus: 0.25,
-    coreBonusChance: 0.14,
+    lootBonus: 0,
+    expBonus: 0,
+    coreBonusChance: 0,
   },
 ];
 
 export const RIFT_MODIFIER_MAP: Record<RiftModifierId, RiftModifierDef> = Object.fromEntries(
   RIFT_MODIFIERS.map((m) => [m.id, m]),
 ) as Record<RiftModifierId, RiftModifierDef>;
+
+export function sanitizeRiftModifiers(activeIds: unknown): RiftModifierId[] {
+  if (!Array.isArray(activeIds)) return [];
+  const validIds = activeIds.filter((id): id is RiftModifierId =>
+    typeof id === 'string' && Object.hasOwn(RIFT_MODIFIER_MAP, id),
+  );
+  return [...new Set(validIds)].slice(0, MAX_ACTIVE_RIFT_MODIFIERS);
+}
 
 export function computeRiftRewardMultipliers(activeIds?: RiftModifierId[]): {
   lootMult: number;
@@ -88,9 +98,8 @@ export function computeRiftRewardMultipliers(activeIds?: RiftModifierId[]): {
   let lootBonus = 0;
   let expBonus = 0;
   let coreBonusChance = 0;
-  for (const id of activeIds.slice(0, MAX_ACTIVE_RIFT_MODIFIERS)) {
+  for (const id of sanitizeRiftModifiers(activeIds)) {
     const def = RIFT_MODIFIER_MAP[id];
-    if (!def) continue;
     lootBonus += def.lootBonus;
     expBonus += def.expBonus;
     coreBonusChance += def.coreBonusChance;
@@ -116,15 +125,15 @@ export const BIOME_OBJECT_META: Record<
   sulfur_crystal: {
     name: 'Tinh Thể Lưu Huỳnh',
     element: 'fire',
-    triggerElements: ['fire', 'lightning'],
+    triggerElements: ['fire'],
     colorHex: '#ff6b35',
-    hint: 'Bắn Hỏa/Lôi để kích nổ AoE 220% Pháp Lực + Thiêu Đốt!',
+    hint: 'Bắn Hỏa hoặc đánh vỡ để kích nổ 220% Pháp Lực và Thiêu Đốt.',
     cooldown: 16,
   },
   lightning_rod: {
     name: 'Cột Thu Lôi',
     element: 'lightning',
-    triggerElements: ['lightning', 'water'],
+    triggerElements: ['lightning'],
     colorHex: '#b366ff',
     hint: 'Bắn Lôi để phóng chuỗi sét nảy 3 mục tiêu & phá Định Lực!',
     cooldown: 14,
@@ -140,7 +149,7 @@ export const BIOME_OBJECT_META: Record<
   spore_flower: {
     name: 'Hoa Bào Tử Độc',
     element: 'nature',
-    triggerElements: ['fire', 'wind', 'nature'],
+    triggerElements: ELEMENT_IDS,
     colorHex: '#4ade80',
     hint: 'Đốt bằng Hỏa để nổ dây chuyền Cháy Rừng 240% Pháp Lực!',
     cooldown: 16,
@@ -148,7 +157,7 @@ export const BIOME_OBJECT_META: Record<
   ice_pillar: {
     name: 'Cột Tinh Băng',
     element: 'ice',
-    triggerElements: ['fire', 'earth', 'ice'],
+    triggerElements: ELEMENT_IDS,
     colorHex: '#67e8f9',
     hint: 'Phá vỡ phóng mảnh băng AoE gây Làm Chậm 40%!',
     cooldown: 15,
@@ -156,7 +165,7 @@ export const BIOME_OBJECT_META: Record<
   healing_lotus: {
     name: 'Đài Sen Quang Minh',
     element: 'light',
-    triggerElements: ['light', 'water', 'nature'],
+    triggerElements: ELEMENT_IDS,
     colorHex: '#fde047',
     hint: 'Bước gần hoặc chạm phép để hồi 22% HP & +30 Mana!',
     cooldown: 18,
@@ -164,7 +173,7 @@ export const BIOME_OBJECT_META: Record<
   void_obelisk: {
     name: 'Cột Ấn Hư Không',
     element: 'dark',
-    triggerElements: ['light', 'dark', 'earth'],
+    triggerElements: ELEMENT_IDS,
     colorHex: '#c084fc',
     hint: 'Phá vỡ nhận +20 Nộ, Khiên hấp thụ & giảm 20% Giáp địch!',
     cooldown: 18,
@@ -230,7 +239,7 @@ export const TOWER_BRANCH_TEMPLATES: Record<
     kind: 'elite_vault',
     title: 'Sảnh Tinh Anh',
     subtitle: '+2 Quái Tinh Anh bảo vệ kho báu',
-    rewardHint: 'Tỉ lệ rất cao rơi Lõi Đột Phá & Cổ Thư Phép (+35% EXP)',
+    rewardHint: 'Trùm Tầng bảo đảm rơi thêm Lõi Đột Phá hoặc Cổ Thư Phép. +35% EXP.',
     colorHex: '#c084fc',
   },
   arcane_altar: {
@@ -254,4 +263,33 @@ export const TOWER_BRANCH_TEMPLATES: Record<
     rewardHint: '1.5× EXP · Tăng mạnh tỉ lệ Mảnh Tinh Tú & Đồ Thần Thoại',
     colorHex: '#f43f5e',
   },
+};
+
+export function getTowerBranchChoices(seed: number, floor: number): TowerBranchChoice[] {
+  const rng = new SeededRandom(seed + floor * 233 + 5167);
+  const pool = Object.values(TOWER_BRANCH_TEMPLATES);
+  return Array.from({ length: 3 }, () => {
+    const [choice] = pool.splice(rng.int(0, pool.length - 1), 1);
+    return { ...choice, id: `${floor}:${choice.kind}` };
+  });
+}
+
+export function getTowerBoonChoices(seed: number, floor: number): TowerBoonDef[] {
+  const rng = new SeededRandom(seed + floor * 349 + 6977);
+  const pool = [...TOWER_BOONS];
+  return Array.from({ length: 3 }, () => pool.splice(rng.int(0, pool.length - 1), 1)[0]);
+}
+
+export const BIOME_OBJECTS_BY_AREA: Record<string, readonly BiomeObjectKind[]> = {
+  origin_plains: ['water_pool', 'healing_lotus'],
+  life_forest: ['spore_flower', 'healing_lotus'],
+  inferno_abyss: ['sulfur_crystal'],
+  water_palace: ['water_pool'],
+  frost_rift: ['ice_pillar'],
+  thunder_peak: ['lightning_rod'],
+  sky_gale: ['spore_flower', 'lightning_rod'],
+  earth_domain: ['void_obelisk'],
+  light_sanctuary: ['healing_lotus'],
+  dark_realm: ['void_obelisk'],
+  chaos_abyss: ['sulfur_crystal', 'lightning_rod', 'void_obelisk'],
 };

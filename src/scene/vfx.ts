@@ -500,6 +500,13 @@ export class SpellVfxSystem {
       if (ev.targeting === 'shield') {
         this.spawnTargetingShape('shield', ev.element, elColor, fx, fz, tx, tz, ev.tier === 'supreme');
       }
+    } else if (ev.type === 'omega_cast') {
+      this.spawnMagicRing(fx, fz, 0xfde047, 1.1, 4.4, 0.64, 0.13, 2.8, 'tri');
+      this.spawnShockwave(fx, 0.9, fz, 0xfde047, 0.8, 4.8, 0.5);
+      this.spawnParticles(fx, 1.3, fz, 0xfde047, 24, 5.6, true);
+    } else if (ev.type === 'familiar_bolt') {
+      this.spawnProjectile(fx, fz, tx, tz, elColor, 0.28, 0.55, ev.element);
+      this.spawnParticles(tx, 1.1, tz, elColor, 6, 3.5, false);
     } else if (ev.type === 'spell_hit') {
       if (ev.targeting === 'self') {
         this.spawnMagicRing(fx, fz, elColor, 0.9, 3.6, 0.65, 0.1, 2.8, ev.element);
@@ -515,6 +522,9 @@ export class SpellVfxSystem {
       }
       const scale = ev.tier === 'supreme' ? 1.75 : ev.tier === 'intermediate' ? 1.25 : 0.92;
       this.spawnProjectile(fx, fz, tx, tz, elColor, 0.24, scale, ev.element);
+      if (ev.additionalProjectile) {
+        this.spawnProjectile(fx + 0.55, fz, tx - 0.14, tz, elColor, 0.31, scale * 0.9, ev.element);
+      }
       this.spawnMagicRing(tx, tz, elColor, 0.85, ev.tier === 'supreme' ? 5.4 : 3.1, 0.55, 0.09, -2.0, ev.element);
       this.spawnTargetingShape(ev.targeting, ev.element, elColor, fx, fz, tx, tz, ev.tier === 'supreme');
       if (ev.tier === 'supreme' || ev.isCrit) {
@@ -668,7 +678,7 @@ export class SpellVfxSystem {
       this.telegraphOuter.scale.setScalar(telegraph.radius);
       this.telegraphFill.scale.setScalar(Math.max(0.1, telegraph.radius * pct));
       const outerMat = this.telegraphOuter.material as THREE.MeshBasicMaterial;
-      outerMat.color.setHex(telegraph.interruptible ? 0xfde047 : 0xff4455);
+      outerMat.color.setHex(telegraph.interruptible && !telegraph.isPveTrap ? 0xfde047 : 0xff4455);
     } else {
       this.telegraphGroup.visible = false;
     }

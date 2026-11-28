@@ -391,49 +391,49 @@ void main() {
  * Shared loader and material factory for procedural-noise GLSL elemental VFX shaders.
  */
 export class VfxShaderBank {
-  public readonly fbmTex: THREE.Texture;
-  public readonly voronoiTex: THREE.Texture;
-  public readonly streakTex: THREE.Texture;
-  public readonly glowTex: THREE.Texture;
-
-  private loadedTextures: THREE.Texture[] = [];
+  private readonly fbm: THREE.IUniform<THREE.Texture> = { value: makeFallbackTexture(160) };
+  private readonly voronoi: THREE.IUniform<THREE.Texture> = { value: makeFallbackTexture(180) };
+  private readonly streak: THREE.IUniform<THREE.Texture> = { value: makeFallbackTexture(210) };
+  private readonly glow: THREE.IUniform<THREE.Texture> = { value: makeSoftGlowFallback() };
+  private disposed = false;
 
   constructor(maxAnisotropy: number) {
-    this.fbmTex = makeFallbackTexture(160);
-    this.voronoiTex = makeFallbackTexture(180);
-    this.streakTex = makeFallbackTexture(210);
-    this.glowTex = makeSoftGlowFallback();
-
     if (typeof window !== 'undefined') {
       const loader = new THREE.TextureLoader();
-      this.loadNoiseTexture(loader, '/assets/vfx/vfx_noise_fbm.png', this.fbmTex, maxAnisotropy, true);
-      this.loadNoiseTexture(loader, '/assets/vfx/vfx_noise_voronoi.png', this.voronoiTex, maxAnisotropy, true);
-      this.loadNoiseTexture(loader, '/assets/vfx/vfx_streak.png', this.streakTex, maxAnisotropy, true);
-      this.loadNoiseTexture(loader, '/assets/vfx/vfx_soft_glow.png', this.glowTex, maxAnisotropy, false);
+      this.loadNoiseTexture(loader, '/assets/vfx/vfx_noise_fbm.png', this.fbm, maxAnisotropy, true);
+      this.loadNoiseTexture(loader, '/assets/vfx/vfx_noise_voronoi.png', this.voronoi, maxAnisotropy, true);
+      this.loadNoiseTexture(loader, '/assets/vfx/vfx_streak.png', this.streak, maxAnisotropy, true);
+      this.loadNoiseTexture(loader, '/assets/vfx/vfx_soft_glow.png', this.glow, maxAnisotropy, false);
     }
   }
 
   private loadNoiseTexture(
     loader: THREE.TextureLoader,
     url: string,
-    target: THREE.Texture,
+    target: THREE.IUniform<THREE.Texture>,
     maxAnisotropy: number,
     repeat: boolean,
   ) {
     loader.load(
       url,
       (tex) => {
+        if (this.disposed) {
+          tex.dispose();
+          return;
+        }
         tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
         tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
         tex.anisotropy = Math.min(4, maxAnisotropy);
         tex.colorSpace = THREE.NoColorSpace;
-        // Swap underlying image onto the already-bound Texture instance so all ShaderMaterials see it immediately
-        target.image = tex.image;
-        target.wrapS = tex.wrapS;
-        target.wrapT = tex.wrapT;
-        target.anisotropy = tex.anisotropy;
-        target.needsUpdate = true;
-        this.loadedTextures.push(tex);
+        tex.flipY = false;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.NearestFilter;
+        tex.magFilter = THREE.NearestFilter;
+
+        // Existing materials share the uniform, so each texture keeps the correct WebGL upload path.
+        const fallback = target.value;
+        target.value = tex;
+        fallback.dispose();
       },
       undefined,
       () => {
@@ -474,8 +474,8 @@ export class VfxShaderBank {
 
     return new THREE.ShaderMaterial({
       uniforms: {
-        uFbmTex: { value: this.fbmTex },
-        uVoronoiTex: { value: this.voronoiTex },
+        uFbmTex: this.fbm,
+        uVoronoiTex: this.voronoi,
         uTime: { value: 0 },
         uAlpha: { value: 1 },
         uNoiseScale: { value: cfg.noiseScale },
@@ -511,9 +511,9 @@ export class VfxShaderBank {
 
     return new THREE.ShaderMaterial({
       uniforms: {
-        uFbmTex: { value: this.fbmTex },
-        uVoronoiTex: { value: this.voronoiTex },
-        uStreakTex: { value: this.streakTex },
+        uFbmTex: this.fbm,
+        uVoronoiTex: this.voronoi,
+        uStreakTex: this.streak,
         uTime: { value: 0 },
         uAlpha: { value: 1 },
         uNoiseScale: { value: cfg.noiseScale },
@@ -541,7 +541,7 @@ export class VfxShaderBank {
 
     return new THREE.ShaderMaterial({
       uniforms: {
-        uFbmTex: { value: this.fbmTex },
+        uFbmTex: this.fbm,
         uTime: { value: 0 },
         uAlpha: { value: 0.88 },
         uColorMid: { value: mid },
@@ -559,7 +559,7 @@ export class VfxShaderBank {
   public createParticleMaterial(pixelRatio = 1): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       uniforms: {
-        uGlowTex: { value: this.glowTex },
+        uGlowTex: this.glow,
         uPixelRatio: { value: Math.min(2, pixelRatio) },
       },
       vertexShader: PARTICLE_VERTEX_SHADER,
@@ -615,11 +615,11 @@ export class VfxShaderBank {
   }
 
   public dispose() {
-    this.fbmTex.dispose();
-    this.voronoiTex.dispose();
-    this.streakTex.dispose();
-    this.glowTex.dispose();
-    for (const tex of this.loadedTextures) tex.dispose();
-    this.loadedTextures = [];
+    if (this.disposed) return;
+    this.disposed = true;
+    this.fbm.value.dispose();
+    this.voronoi.value.dispose();
+    this.streak.value.dispose();
+    this.glow.value.dispose();
   }
 }

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AREA_MAP, BOSSES } from '../content/areas';
+import { ELEMENTS } from '../content/elements';
 import {
   ActiveSceneMode,
   AnimationQuality,
   CombatSnapshot,
   CombatVfxEvent,
   ElementId,
+  FamiliarState,
   GameShellState,
+  HazardZone,
   HubPanelId,
 } from '../core/types';
 import { createSkyDomeTexture } from './materials';
@@ -42,6 +45,7 @@ import {
 import { SpellVfxSystem } from './vfx';
 import { animateLootPickup, disposeLootRig, updateLootRig, upgradeLootArt } from './lootVisuals';
 import { DungeonScenery } from './dungeonScenery';
+import { BiomeObjectVisuals } from './biomeObjectVisuals';
 import { arenaBossVisualState } from './bossAnimation';
 
 export interface FloatingCallout {
@@ -110,9 +114,15 @@ export class GameViewportEngine {
   private dungeonEnemyRigs: Map<string, DungeonEnemyRig> = new Map();
   private lootDropRigs: Map<string, LootDropRig> = new Map();
   private dungeonEventMeshes: Map<string, THREE.Group> = new Map();
+  private readonly biomeVisuals = new BiomeObjectVisuals();
   private targetReticle: THREE.Group;
   private followCamLookAt = new THREE.Vector3(0, 1.4, 20);
   private mageRig: MageRig;
+  private readonly familiarMesh = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.26, 0),
+    new THREE.MeshStandardMaterial({ roughness: 0.23, metalness: 0.3, emissiveIntensity: 0.48 }),
+  );
+  private sanctumFamiliar: FamiliarState | null = null;
   private bossRig: BossRig | null = null;
   private currentBossKey: string | null = null;
   private coreMeshes: Map<string, THREE.Group> = new Map();
@@ -264,6 +274,8 @@ export class GameViewportEngine {
     this.mageRig.root.position.set(0, 0, 3.6);
     this.mageRig.root.rotation.y = Math.PI;
     this.scene.add(this.mageRig.root);
+    this.familiarMesh.visible = false;
+    this.scene.add(this.familiarMesh);
     void upgradeMageFromGlb(this.mageRig);
 
     this.vfx = new SpellVfxSystem(this.maxAnisotropy);
@@ -488,6 +500,7 @@ export class GameViewportEngine {
   }
 
   private clearDungeonRuntimeMeshes() {
+    this.biomeVisuals.clear();
     for (const rig of this.dungeonEnemyRigs.values()) {
       disposeDungeonEnemyRig(rig);
     }
@@ -692,6 +705,25 @@ export class GameViewportEngine {
     }
   };
 
+  public setSanctumFamiliar(familiar: FamiliarState | null): void {
+    this.sanctumFamiliar = familiar?.enabled ? { ...familiar } : null;
+  }
+
+  private updateFamiliarVisual(dt: number, snapshot: CombatSnapshot | null): void {
+    const familiar = this.sceneMode === 'combat' ? snapshot?.familiarPos :
+      this.sceneMode === 'sanctum' ? this.sanctumFamiliar : null;
+    this.familiarMesh.visible = Boolean(familiar && this.mageRig.root.visible && this.shellState !== 'title');
+    if (!familiar || !this.familiarMesh.visible) return;
+    const angle = this.elapsed * 2;
+    const x = 'x' in familiar ? familiar.x : this.mageRig.root.position.x + Math.cos(angle) * 1.25;
+    const z = 'z' in familiar ? familiar.z : this.mageRig.root.position.z + Math.sin(angle) * 1.25;
+    this.familiarMesh.position.set(x, 1.55 + Math.sin(this.elapsed * 3.2) * 0.18, z);
+    this.familiarMesh.rotation.set(0.4, this.familiarMesh.rotation.y + dt * 3, 0.2);
+    this.familiarMesh.scale.setScalar(1 + (familiar.level - 1) * 0.034);
+    this.familiarMesh.material.color.set(ELEMENTS[familiar.element].colorHex);
+    this.familiarMesh.material.emissive.copy(this.familiarMesh.material.color);
+  }
+
   private updateFrame(dt: number) {
     const simTimeDt = this.sceneMode === 'lab' ? dt * this.labTimeScale : dt;
     this.elapsed += dt;
@@ -749,6 +781,7 @@ export class GameViewportEngine {
 
     // 2. Step Combat Simulation when active
     const { snapshot, vfxEvents } = this.stepCallback(dt);
+    this.updateFamiliarVisual(dt, snapshot);
 
     for (const ev of vfxEvents) {
       this.vfx.handleCombatEvent(ev);
@@ -756,6 +789,9 @@ export class GameViewportEngine {
         this.mageRig.setStaffElement(ev.element);
         this.mageSquashY = 1.16;
         this.mageRig.animator?.playOnce(ev.tier === 'supreme' ? 'CastLong' : 'Cast', 'Idle', 0.1);
+      } else if (ev.type === 'omega_cast') {
+        this.trauma = Math.min(1, this.trauma + 0.32);
+        this.emitProjectedCallout(ev.fromX ?? 0, 2.9, ev.fromZ ?? 0, ev.label ?? '✦ OMEGA!', '#fde047', true);
       } else if (ev.type === 'spell_hit' && ev.damage) {
         this.bossHitFlash = 0.065;
         if (ev.isCrit) this.trauma = Math.min(1, this.trauma + 0.28);
@@ -985,7 +1021,10 @@ export class GameViewportEngine {
           // Overhead 3D HP bar facing camera
           const hpRatio = Math.max(0.001, Math.min(1, e.hp / Math.max(1, e.maxHp)));
           rig.hpBarFill.scale.x = hpRatio;
-          rig.hpBarGroup.visible = e.isAlive && (e.hp < e.maxHp || e.id === dSnap.targetEnemyId || e.tier !== 'normal');
+          const shielded = (e.tacticalShield ?? 0) > 0;
+          const hpMaterial = rig.hpBarFill.material as THREE.MeshBasicMaterial;
+          hpMaterial.color.setHex(shielded ? 0x67e8f9 : e.tier === 'boss' ? 0xf43f5e : e.tier === 'elite' ? 0xc084fc : 0xfb923c);
+          rig.hpBarGroup.visible = e.isAlive && (shielded || e.hp < e.maxHp || e.id === dSnap.targetEnemyId || e.tier !== 'normal');
           if (rig.auraRing) rig.auraRing.visible = e.isAlive;
           rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
         }
@@ -1144,6 +1183,7 @@ export class GameViewportEngine {
         }
       }
 
+      this.biomeVisuals.sync(this.scene, snapshot.biomeObjects ?? [], this.elapsed, this.vfx.quality === 'performance');
       const moveDist = Math.hypot(snapshot.playerX - this.prevMageX, snapshot.playerZ - this.prevMageZ);
       this.mageWalkDist += moveDist;
       this.prevMageX = snapshot.playerX;
@@ -1266,7 +1306,17 @@ export class GameViewportEngine {
         mesh.rotation.y += dt * (c.kind === 'ice_wall' ? 0 : c.kind === 'safe_zone' ? 0.6 : 1.8);
       }
 
-      this.vfx.syncTelegraphAndHazards(snapshot.bossTelegraph, snapshot.hazards);
+      const tacticalWarnings: HazardZone[] = [];
+      for (const enemy of snapshot.dungeon?.enemies ?? []) {
+        const warning = enemy.telegraph;
+        if (!warning || warning.id === snapshot.bossTelegraph?.id || (!warning.isPveTrap && enemy.archetype !== 'bomber')) continue;
+        tacticalWarnings.push({
+          id: warning.id, x: warning.x, z: warning.z, radius: warning.radius,
+          remaining: warning.duration - warning.elapsed, maxDuration: warning.duration,
+          element: warning.element, dps: 0, isPlayerOwned: false, hazardKind: 'death_bomb',
+        });
+      }
+      this.vfx.syncTelegraphAndHazards(snapshot.bossTelegraph, [...snapshot.hazards, ...tacticalWarnings]);
     } else {
       this.mageRig.animator?.playLoop('Idle', 0.25);
       this.mageRig.animator?.update(dt);
@@ -1362,6 +1412,8 @@ export class GameViewportEngine {
 
   public dispose() {
     this.destroyed = true;
+    this.familiarMesh.geometry.dispose();
+    this.familiarMesh.material.dispose();
     if (this.bossRig) disposeBossRig(this.bossRig);
     this.dungeonScenery?.dispose();
     this.clearDungeonRuntimeMeshes();

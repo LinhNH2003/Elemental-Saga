@@ -84,7 +84,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'cdr',
     secondaryValue: 0.08,
     behaviorId: 'water_shield_cleanse',
-    behaviorText: 'Khi niệm phép Thủy tạo thêm Khiên hấp thụ +12% HP tối đa.',
+    behaviorText: 'Khiên từ phép Thủy tăng 25% hiệu lực và thanh tẩy Làm Chậm.',
   },
 
   // ICE (3)
@@ -112,7 +112,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'shieldPower',
     secondaryValue: 0.15,
     behaviorId: 'ice_stagger_extend',
-    behaviorText: 'Phép Băng kéo dài Khống Chế và gây thêm +30% lực Phá Định Lực.',
+    behaviorText: 'Phép Băng tăng 30% thời lượng Khống Chế và Vỡ Giáp mà phép kích hoạt.',
   },
   {
     id: 'asp_ice_prism',
@@ -207,7 +207,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'manaRegen',
     secondaryValue: 3.0,
     behaviorId: 'wind_momentum_dmg',
-    behaviorText: 'Lướt Né ban +14% sát thương phép kế tiếp & +6 Mana.',
+    behaviorText: 'Di chuyển liên tục tăng tốc chạy và tích thêm 12% sát thương cho lần niệm kế tiếp.',
   },
 
   // EARTH (3)
@@ -248,7 +248,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.14,
     behaviorId: 'earth_gravity_slow',
-    behaviorText: 'Phép Thổ làm chậm địch 25% và giảm giáp 10% trong 3s.',
+    behaviorText: 'Phép Thổ làm chậm địch 25% trong 3s và kéo kẻ địch gần tâm va chạm.',
   },
 
   // NATURE (3)
@@ -263,7 +263,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.16,
     behaviorId: 'nature_poison_burst',
-    behaviorText: 'Đòn Thảo lên địch đang dính ấn Thảo kích nổ Bào Tử (+40% Pháp Lực).',
+    behaviorText: 'Độc Thảo cộng dồn tối đa 3 tầng và kích nổ khi hết thời lượng.',
   },
   {
     id: 'asp_nature_sustain',
@@ -276,7 +276,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'shieldPower',
     secondaryValue: 0.16,
     behaviorId: 'nature_regen_tick',
-    behaviorText: 'Mỗi đòn phép Thảo hồi ngay 3% HP tối đa.',
+    behaviorText: 'Gây sát thương Thảo hồi 2.5% HP tối đa, tối đa một lần mỗi giây.',
   },
   {
     id: 'asp_nature_spores',
@@ -289,7 +289,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'cdr',
     secondaryValue: 0.08,
     behaviorId: 'nature_first_root',
-    behaviorText: 'Phép Thảo gây Trói Chân 1.5s và lan ấn Thảo sang mục tiêu gần.',
+    behaviorText: 'Phép Thảo đầu tiên lên mỗi mục tiêu gây Trói Chân 1.5s.',
   },
 
   // LIGHT (3)
@@ -304,7 +304,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'elementDamage',
     secondaryValue: 0.15,
     behaviorId: 'light_heal_power',
-    behaviorText: 'Khi tung phép Quang kích Buff +15% Pháp Lực trong 4s.',
+    behaviorText: 'Hồi máu hoặc tạo Khiên bằng phép Quang tăng 15% Pháp Lực trong 4s.',
   },
   {
     id: 'asp_light_judgment',
@@ -317,7 +317,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'critRate',
     secondaryValue: 0.08,
     behaviorId: 'light_stagger_smite',
-    behaviorText: 'Phép Quang gây +25% sát thương lên Boss/Tinh Anh có Định Lực > 50%.',
+    behaviorText: 'Phép Quang gây thêm 25% sát thương lên mục tiêu có Giáp cao hoặc hơn 50% Định Lực.',
   },
   {
     id: 'asp_light_purify',
@@ -371,7 +371,7 @@ export const ASPECTS: ElementalAspectDef[] = [
     secondaryStatType: 'reactionDamage',
     secondaryValue: 0.16,
     behaviorId: 'dark_curse_weaken',
-    behaviorText: 'Địch dính ấn Ám bị giảm 15% sát thương gây ra trong 4s.',
+    behaviorText: 'Kẻ địch đang mang ấn Ám gây ít hơn 15% sát thương.',
   },
 ];
 

@@ -26,6 +26,7 @@ export interface DamageResolveInput {
 
 export interface DamageResolveOutput {
   finalDamage: number;
+  directDamage: number;
   rawDamage: number;
   isCrit: boolean;
   elementalFactor: number;
@@ -76,7 +77,7 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
   else if (elDef.weakAgainst.includes(targetElement)) affinityBonus = 0.9;
   const M_e = (1 + (stats.elementDamage[spellElement] ?? 0)) * affinityBonus;
 
-  // M_r: Elemental Reaction multiplier (Dual vs Tri-Elemental + Execute + IGNIS Phase 3 + Stagger +35%)
+  // M_r: Elemental Reaction multiplier (Dual vs Tri-Elemental, Execute and IGNIS Phase 3).
   let M_r = 1.0;
   if (reaction) {
     const reactStatBonus =
@@ -87,9 +88,6 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
     }
     if (reaction.isTri && isOverloadTriVulnerable) {
       M_r *= 1.45;
-    }
-    if (isTargetStaggered) {
-      M_r *= 1.35;
     }
   }
 
@@ -109,6 +107,7 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
   if (isTrueDamage) {
     return {
       finalDamage: Math.max(1, Math.round(rawDamage)),
+      directDamage: Math.max(1, Math.round(baseDamage * masteryScale * M_s * M_e * M_c)),
       rawDamage,
       isCrit,
       elementalFactor: M_e,
@@ -118,9 +117,7 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
     };
   }
 
-  // Staggered targets suffer -30% DEF on top of armor shred
-  const staggerShred = isTargetStaggered ? 0.3 : 0;
-  const totalShred = Math.min(0.85, Math.max(0, targetArmorShred) + staggerShred);
+  const totalShred = Math.min(0.85, Math.max(0, targetArmorShred));
   const effectiveDef = Math.max(0, targetDef * (1 - totalShred));
   const defMitigation = 100 / (100 + effectiveDef);
   const baseRes = targetResistances[spellElement] ?? 0;
@@ -133,6 +130,7 @@ export function resolveDamage(input: DamageResolveInput): DamageResolveOutput {
 
   return {
     finalDamage,
+    directDamage: Math.max(1, Math.round(baseDamage * masteryScale * M_s * M_e * M_c * defMitigation * resMitigation)),
     rawDamage,
     isCrit,
     elementalFactor: M_e,

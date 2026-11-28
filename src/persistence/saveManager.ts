@@ -16,10 +16,12 @@ import {
   MAX_TEMPER_CHARGES,
 } from '../content/itemization';
 import { SPELL_MAP } from '../content/spells';
+import { sanitizeRiftModifiers } from '../content/pveUpgrades';
 import { TALENT_NODE_MAP } from '../content/talents';
 import { ElementId, SaveGame } from '../core/types';
 import { ensureUnlockedSlotsEquipped, getStarterPath } from '../sim/characterStats';
 import { MAX_ENHANCE_LEVEL } from '../sim/crafting';
+import { sanitizeAscension, sanitizeFamiliar, sanitizeSlotRunes, sanitizeSpellEvolutions } from '../sim/progression';
 import { createDefaultBreakthroughCores, createDefaultSpellTomes } from '../sim/talentTree';
 
 export const CURRENT_SAVE_VERSION = 4;
@@ -49,6 +51,8 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       holyDust: 5,
       astralShards: 0,
       starterElement: starter.element,
+      ascension: null,
+      familiar: sanitizeFamiliar(undefined, starter.element),
       attributes: {
         int: 0,
         vit: 0,
@@ -107,6 +111,7 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       totalDismantles: 0,
       pityCounters: { ...DEFAULT_LOOT_PITY_STATE },
       activeTowerMutators: [],
+      activeRiftModifiers: [],
       selectedContractId: null,
       pinnacleTrophies: {},
       riftRecords: {},
@@ -116,6 +121,8 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
     magic: {
       learnedSpells: [...starter.learnedSpells],
       equippedSpells: [...starter.equippedSpells],
+      slotRunes: sanitizeSlotRunes(undefined),
+      spellEvolutions: {},
       spellMastery: Object.fromEntries(
         starter.learnedSpells.map((id) => [id, { level: 1, exp: 0 }]),
       ),
@@ -177,6 +184,10 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
       lastLogoutAt: nowMs,
     },
     settings: {
+      hudScale: 'normal',
+      showReactionHints: true,
+      autoHideJoystickOnKeyboard: true,
+      showAllSystems: false,
       animationQuality: 'balanced',
       muted: false,
       sfxVolume: 0.85,
@@ -320,6 +331,8 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       ...raw.player,
       level: playerLevel,
       starterElement: raw.player?.starterElement ?? base.player.starterElement,
+      ascension: sanitizeAscension(raw.player?.ascension, playerLevel),
+      familiar: sanitizeFamiliar(raw.player?.familiar, base.player.starterElement),
       attributes: {
         int: raw.player?.attributes?.int ?? base.player.attributes.int,
         vit: raw.player?.attributes?.vit ?? base.player.attributes.vit,
@@ -343,6 +356,7 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
         mythicMisses: Math.max(0, raw.progression?.pityCounters?.mythicMisses ?? 0),
       },
       activeTowerMutators: sanitizeActiveMutators(raw.progression?.activeTowerMutators),
+      activeRiftModifiers: sanitizeRiftModifiers(raw.progression?.activeRiftModifiers),
       selectedContractId: raw.progression?.selectedContractId ?? null,
       pinnacleTrophies: { ...(raw.progression?.pinnacleTrophies ?? {}) },
       riftRecords: { ...(raw.progression?.riftRecords ?? {}) },
@@ -366,6 +380,8 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       learnedSpells,
       equippedSpells,
       equippedAspects: raw.magic?.equippedAspects ?? base.magic.equippedAspects,
+      slotRunes: sanitizeSlotRunes(raw.magic?.slotRunes),
+      spellEvolutions: sanitizeSpellEvolutions({ ...base.magic, ...raw.magic, learnedSpells }),
       savedExperiments: raw.magic?.savedExperiments ?? [],
     },
     inventory: {
@@ -413,6 +429,11 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       ...raw.settings,
       sfxVolume: raw.settings?.sfxVolume ?? 0.85,
       screenShake: raw.settings?.screenShake ?? true,
+      hudScale: raw.settings?.hudScale === 'compact' || raw.settings?.hudScale === 'large'
+        ? raw.settings.hudScale : 'normal',
+      showReactionHints: raw.settings?.showReactionHints !== false,
+      autoHideJoystickOnKeyboard: raw.settings?.autoHideJoystickOnKeyboard !== false,
+      showAllSystems: raw.settings?.showAllSystems === true,
       autoSalvage: {
         ...DEFAULT_AUTO_SALVAGE_CONFIG,
         ...(raw.settings?.autoSalvage ?? {}),

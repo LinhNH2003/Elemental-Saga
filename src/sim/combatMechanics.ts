@@ -161,13 +161,11 @@ export function stepSlowMo(
 // 4. POSTURE BREAK 2.0 (Stagger Gauge, Channel Interrupt, Punish Burst)
 // ============================================================================
 
-export const STAGGER_DURATION_SEC = 4.5;
+export const STAGGER_DURATION_SEC = 4;
 export const STAGGER_CHANNEL_BONUS = 1.6; // +60% posture damage during channeling telegraph
-export const STAGGER_RECOVERY_MULT = 1.25;
-export const STAGGER_MAX_CAP_MULT = 2.0;
-export const STAGGER_DEF_SHRED = 0.3; // -30% DEF
-export const STAGGER_REACTION_DAMAGE_BONUS = 0.35; // +35% reaction damage
-export const CHANNEL_INTERRUPT_RAGE_BONUS = 15;
+export const STAGGER_RECOVERY_MULT = 1.15;
+export const STAGGER_RAGE_BONUS = 12;
+export const STAGGER_MANA_BONUS = 25;
 
 export function createPostureState(baseMaxPosture: number): BossPostureState {
   const base = Math.max(40, Math.round(baseMaxPosture));
@@ -191,6 +189,7 @@ export interface PostureDamageInput {
   isUltimate?: boolean;
   isPostPerfectDodgeCounter?: boolean;
   isChanneling?: boolean;
+  hitsWeakness?: boolean;
 }
 
 export function computePostureDamage(input: PostureDamageInput): number {
@@ -204,6 +203,7 @@ export function computePostureDamage(input: PostureDamageInput): number {
   if (input.isUltimate) dmg *= 1.35;
   if (input.isPostPerfectDodgeCounter) dmg *= 1.5;
   if (input.isChanneling) dmg *= STAGGER_CHANNEL_BONUS;
+  if (input.hitsWeakness) dmg *= 1.6;
   return Math.round(dmg);
 }
 
@@ -219,6 +219,7 @@ export function applyPostureDamage(
   state: BossPostureState,
   rawPostureDamage: number,
   isChanneling: boolean,
+  staggerDurationMultiplier = 1,
 ): PostureApplyResult {
   if (state.staggered || rawPostureDamage <= 0) {
     return {
@@ -237,13 +238,14 @@ export function applyPostureDamage(
         ...state,
         posture: 0,
         staggered: true,
-        staggerTimer: STAGGER_DURATION_SEC,
+        staggerTimer: STAGGER_DURATION_SEC * staggerDurationMultiplier,
+        staggerDuration: STAGGER_DURATION_SEC * staggerDurationMultiplier,
         breakCount: state.breakCount + 1,
         interruptBonusActive: isChanneling,
       },
       brokeNow: true,
       interruptedChannel: isChanneling,
-      rageBonus: isChanneling ? CHANNEL_INTERRUPT_RAGE_BONUS : 8,
+      rageBonus: STAGGER_RAGE_BONUS,
       appliedDamage: applied,
     };
   }
@@ -268,8 +270,7 @@ export function tickPostureState(state: BossPostureState, dt: number): {
   }
   const nextTimer = state.staggerTimer - dt;
   if (nextTimer <= 0) {
-    const capMax = Math.round(state.baseMaxPosture * STAGGER_MAX_CAP_MULT);
-    const scaledMax = Math.min(capMax, Math.round(state.maxPosture * STAGGER_RECOVERY_MULT));
+    const scaledMax = Math.round(state.maxPosture * STAGGER_RECOVERY_MULT);
     return {
       state: {
         ...state,
@@ -277,6 +278,7 @@ export function tickPostureState(state: BossPostureState, dt: number): {
         posture: scaledMax,
         staggered: false,
         staggerTimer: 0,
+        staggerDuration: undefined,
         interruptBonusActive: false,
       },
       recoveredNow: true,
@@ -307,7 +309,7 @@ export const FIELD_REACTION_ICD_SEC = 2.0;
 
 export interface FieldCrossReactionSpec {
   id: FieldMutationId;
-  fieldKind: EnvironmentalFieldKind;
+  fieldKind?: EnvironmentalFieldKind;
   triggerElement: ElementId;
   nameVi: string;
   color: string;
@@ -318,11 +320,17 @@ export interface FieldCrossReactionSpec {
   freezeSec?: number;
   pullStrength?: number;
   blindSec?: number;
-  detonateDot?: boolean;
   healRegenMult?: number;
   armorShredSec?: number;
   totemRateMult?: number;
-  earlyCollapsePercentHp?: number;
+  exactSpellPower?: boolean;
+  stunSec?: number;
+  armorShred?: number;
+  dpsMultiplier?: number;
+  extendSec?: number;
+  shieldRatio?: number;
+  ultimateGain?: number;
+  burnSec?: number;
 }
 
 export const FIELD_CROSS_REACTIONS: FieldCrossReactionSpec[] = [
@@ -330,37 +338,71 @@ export const FIELD_CROSS_REACTIONS: FieldCrossReactionSpec[] = [
     id: 'electrified_pool',
     fieldKind: 'spring',
     triggerElement: 'lightning',
-    nameVi: 'Hồ Điện Dẫn',
+    nameVi: 'Vùng Nhiễm Điện',
     color: '#fde047',
     durationSec: 3.5,
     radiusMult: 1.08,
     damageMult: 1.35,
     postureDamage: 24,
     armorShredSec: 3.5,
+    exactSpellPower: true,
+    stunSec: 0.9,
+    dpsMultiplier: 1.7,
   },
   {
     id: 'shattered_rink',
     fieldKind: 'spring',
     triggerElement: 'ice',
-    nameVi: 'Sân Băng Vỡ',
+    nameVi: 'Đóng Băng Tức Thì',
     color: '#67e8f9',
     durationSec: 2.5,
     radiusMult: 1.05,
-    damageMult: 1.25,
+    damageMult: 0,
     postureDamage: 32,
-    freezeSec: 1.5,
+    freezeSec: 2.2,
+    armorShred: 0.18,
+    armorShredSec: 2.2,
   },
   {
     id: 'fire_whirl',
     fieldKind: 'lava',
     triggerElement: 'wind',
-    nameVi: 'Lốc Lửa Lan Rộng',
+    nameVi: 'Lốc Nguyên Tố',
     color: '#fb923c',
     durationSec: 4.0,
     radiusMult: 1.35,
-    damageMult: 1.4,
+    damageMult: 0,
     postureDamage: 18,
     pullStrength: 3.4,
+    dpsMultiplier: 1.6,
+    extendSec: 2,
+  },
+  {
+    id: 'thorn_vortex',
+    fieldKind: 'briar',
+    triggerElement: 'wind',
+    nameVi: 'Lốc Nguyên Tố',
+    color: '#4ade80',
+    durationSec: 4,
+    radiusMult: 1.35,
+    damageMult: 0,
+    postureDamage: 18,
+    pullStrength: 3.4,
+    dpsMultiplier: 1.6,
+    extendSec: 2,
+  },
+  {
+    id: 'steam_burst',
+    fieldKind: 'frost',
+    triggerElement: 'fire',
+    nameVi: 'Sương Hơi Bùng Nổ',
+    color: '#bae6fd',
+    durationSec: 2.8,
+    radiusMult: 1.2,
+    damageMult: 1.6,
+    postureDamage: 20,
+    blindSec: 2.8,
+    exactSpellPower: true,
   },
   {
     id: 'scalding_mist',
@@ -378,13 +420,14 @@ export const FIELD_CROSS_REACTIONS: FieldCrossReactionSpec[] = [
     id: 'blazing_brambles',
     fieldKind: 'briar',
     triggerElement: 'fire',
-    nameVi: 'Biển Gai Lửa',
+    nameVi: 'Bùng Cháy Rừng Gai',
     color: '#f97316',
     durationSec: 3.0,
     radiusMult: 1.15,
-    damageMult: 1.45,
+    damageMult: 1.75,
     postureDamage: 22,
-    detonateDot: true,
+    exactSpellPower: true,
+    burnSec: 4,
   },
   {
     id: 'blooming_sanctuary',
@@ -402,13 +445,25 @@ export const FIELD_CROSS_REACTIONS: FieldCrossReactionSpec[] = [
     id: 'crystalline_fracture',
     fieldKind: 'frost',
     triggerElement: 'earth',
-    nameVi: 'Nứt Vỡ Băng Tinh',
+    nameVi: 'Địa Chấn Kết Tinh',
     color: '#d97706',
     durationSec: 3.0,
     radiusMult: 1.1,
     damageMult: 1.6,
     postureDamage: 48,
     armorShredSec: 4.5,
+    shieldRatio: 0.16,
+  },
+  {
+    id: 'tectonic_barrier',
+    triggerElement: 'earth',
+    nameVi: 'Địa Chấn Kết Tinh',
+    color: '#d97706',
+    durationSec: 2,
+    radiusMult: 1,
+    damageMult: 0,
+    postureDamage: 48,
+    shieldRatio: 0.16,
   },
   {
     id: 'resonant_tempest',
@@ -426,13 +481,14 @@ export const FIELD_CROSS_REACTIONS: FieldCrossReactionSpec[] = [
     id: 'void_eclipse',
     fieldKind: 'gravity',
     triggerElement: 'light',
-    nameVi: 'Nhật Thực Hư Không',
+    nameVi: 'Nhật Thực Sụp Đổ',
     color: '#fef08a',
     durationSec: 1.8,
     radiusMult: 1.25,
     damageMult: 1.85,
     postureDamage: 40,
-    earlyCollapsePercentHp: 0.08,
+    exactSpellPower: true,
+    ultimateGain: 14,
   },
 ];
 
@@ -440,11 +496,9 @@ export function findFieldCrossReaction(
   fieldKind: EnvironmentalFieldKind | undefined,
   spellElement: ElementId,
 ): FieldCrossReactionSpec | null {
-  if (!fieldKind) return null;
   return (
-    FIELD_CROSS_REACTIONS.find(
-      (spec) => spec.fieldKind === fieldKind && spec.triggerElement === spellElement,
-    ) ?? null
+    FIELD_CROSS_REACTIONS.find((spec) => spec.fieldKind === fieldKind && spec.triggerElement === spellElement) ??
+    FIELD_CROSS_REACTIONS.find((spec) => spec.fieldKind === undefined && spec.triggerElement === spellElement) ?? null
   );
 }
 
@@ -456,7 +510,7 @@ export function resolveFieldSpellCrossReaction(
   spec: FieldCrossReactionSpec | null;
   mutation: FieldMutationState | null;
 } {
-  if (!zone.isPlayerOwned || !zone.fieldKind) {
+  if (!zone.isPlayerOwned && (spellElement !== 'earth' || zone.hazardKind === 'safe_zone')) {
     return { triggered: false, spec: null, mutation: null };
   }
   if ((zone.fieldReactionCooldown ?? 0) > 0) {
@@ -511,11 +565,7 @@ export function spellTriggersActiveFieldReaction(
   hazards: HazardZone[],
 ): boolean {
   for (const h of hazards) {
-    if (!h.isPlayerOwned || !h.fieldKind) continue;
-    if ((h.fieldReactionCooldown ?? 0) > 0) continue;
-    if (findFieldCrossReaction(h.fieldKind, spellElement)) {
-      return true;
-    }
+    if (h.remaining > 0 && h.element !== spellElement && resolveFieldSpellCrossReaction(h, spellElement).triggered) return true;
   }
   return false;
 }

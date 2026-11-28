@@ -1,8 +1,6 @@
 import {
   AscensionDef,
   AscensionId,
-  SpellEvolutionBranch,
-  SpellRole,
   SupportRuneDef,
   SupportRuneId,
 } from '../core/types';
@@ -18,7 +16,7 @@ export const ASCENSIONS: AscensionDef[] = [
     colorHex: '#c084fc',
     description: 'Chuyên hóa khuếch đại chuỗi Phản Ứng Nguyên Tố và xoay vòng kỹ năng siêu tốc.',
     mechanics: [
-      '+20% Sát thương Phản Ứng & +12% Tam Nguyên',
+      '+20% Sát thương Phản Ứng',
       'Mỗi Phản Ứng giảm ngay 0.45s hồi chiêu toàn bộ ô phép',
       'Giữ lại 1 tầng ấn nguyên tố nền sau phản ứng đôi để nối Tam Nguyên dễ hơn',
     ],
@@ -45,7 +43,7 @@ export const ASCENSIONS: AscensionDef[] = [
     description: 'Chiến đấu linh hoạt tầm gần, biến kỹ năng Né thành đòn xung kích nguyên tố.',
     mechanics: [
       'Lướt Né phóng xung kích 130% Pháp Lực lên địch gần đường lướt',
-      '+25% Sức mạnh Hộ Thuẫn & +10% Tốc độ Di chuyển',
+      '+25% Sức mạnh Hộ Thuẫn',
       'Né Hoàn Hảo ban +25% Tỷ lệ Chí Mạng trong 4s',
     ],
   },
@@ -110,98 +108,9 @@ export const SUPPORT_RUNE_MAP: Record<SupportRuneId, SupportRuneDef> = Object.fr
 
 export const SPELL_EVOLUTION_UNLOCK_MASTERY = 3;
 
-export interface SpellEvolutionOption {
-  branch: SpellEvolutionBranch;
-  name: string;
-  shortTag: string;
-  description: string;
-  colorHex: string;
-}
-
-export const SPELL_EVOLUTION_BY_ROLE: Record<
-  SpellRole,
-  { a: SpellEvolutionOption; b: SpellEvolutionOption }
-> = {
-  damage: {
-    a: {
-      branch: 'a',
-      name: 'Bạo Phát Tập Trung',
-      shortTag: 'Bạo Phát',
-      description: '+24% sát thương đơn & +25% lực Phá Định Lực Boss.',
-      colorHex: '#f59e0b',
-    },
-    b: {
-      branch: 'b',
-      name: 'Lan Truyền Cộng Hưởng',
-      shortTag: 'Lan Truyền',
-      description: '-15% hồi chiêu, +1 tầng ấn nguyên tố & nổ lan 35% sát thương.',
-      colorHex: '#38bdf8',
-    },
-  },
-  aoe: {
-    a: {
-      branch: 'a',
-      name: 'Trọng Tâm Hủy Diệt',
-      shortTag: 'Hủy Diệt',
-      description: '+26% sát thương bạo phát & +20% lực Phá Định Lực.',
-      colorHex: '#fb7185',
-    },
-    b: {
-      branch: 'b',
-      name: 'Mở Rộng Chiến Địa',
-      shortTag: 'Rộng Vùng',
-      description: '+28% bán kính diện rộng, -15% hồi chiêu & +1 tầng ấn.',
-      colorHex: '#38bdf8',
-    },
-  },
-  control: {
-    a: {
-      branch: 'a',
-      name: 'Khóa Cứng Định Lực',
-      shortTag: 'Phá Giáp',
-      description: '+35% lực Phá Định Lực & +25% thời lượng Khống Chế.',
-      colorHex: '#c084fc',
-    },
-    b: {
-      branch: 'b',
-      name: 'Sóng Khống Chế Nhanh',
-      shortTag: 'Nhanh Hồi',
-      description: '-20% hồi chiêu, giảm 15% Mana & gắn thêm +1 tầng ấn.',
-      colorHex: '#67e8f9',
-    },
-  },
-  support: {
-    a: {
-      branch: 'a',
-      name: 'Pháo Đài Bất Hoại',
-      shortTag: 'Thuẫn Dày',
-      description: '+30% Hộ Thuẫn/Hồi HP & tăng +20% thời lượng Buff.',
-      colorHex: '#4ade80',
-    },
-    b: {
-      branch: 'b',
-      name: 'Cường Hóa Xung Kích',
-      shortTag: 'Xung Kích',
-      description: '-18% hồi chiêu & cộng thêm +12 Nộ mỗi lần kích hoạt.',
-      colorHex: '#fde047',
-    },
-  },
-  environment: {
-    a: {
-      branch: 'a',
-      name: 'Trận Địa Cuồng Bạo',
-      shortTag: 'Cường Trận',
-      description: '+30% sát thương & hiệu ứng Tương Tác Trận Địa trong vùng.',
-      colorHex: '#fb923c',
-    },
-    b: {
-      branch: 'b',
-      name: 'Vĩnh Hằng Mở Rộng',
-      shortTag: 'Vĩnh Hằng',
-      description: '+28% bán kính vùng, +30% thời lượng tồn tại & -15% hồi chiêu.',
-      colorHex: '#2dd4bf',
-    },
-  },
+export const SPELL_EVOLUTIONS = {
+  a: { name: 'Bạo Phát Tập Trung', description: '+24% sát thương phép và +25% lực Phá Định Lực.' },
+  b: { name: 'Lan Truyền Cộng Hưởng', description: '−15% hồi chiêu, +25% phạm vi và thời lượng Vùng hoặc Buff, +1 tầng ấn.' },
 };
 
 export const MAX_FAMILIAR_LEVEL = 10;
@@ -215,8 +124,8 @@ export function getFamiliarStats(level: number): {
 } {
   const lv = Math.max(1, Math.min(MAX_FAMILIAR_LEVEL, Math.floor(level)));
   return {
-    attackInterval: Number(Math.max(1.9, 3.4 - (lv - 1) * 0.16).toFixed(2)),
-    powerRatio: Number((0.35 + (lv - 1) * 0.06).toFixed(2)),
+    attackInterval: Number((3.4 - ((lv - 1) * 1.5) / (MAX_FAMILIAR_LEVEL - 1)).toFixed(2)),
+    powerRatio: Number((0.35 + ((lv - 1) * 0.55) / (MAX_FAMILIAR_LEVEL - 1)).toFixed(2)),
     manaOnReaction: 3 + Math.floor(lv / 2),
     upgradeEssenceCost: 180 + lv * 140,
     upgradeMaterialCost: 2 + lv,

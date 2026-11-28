@@ -27,6 +27,7 @@ import {
   SLOW_MO_TIME_SCALE,
   spellTriggersActiveFieldReaction,
   STAGGER_DURATION_SEC,
+  STAGGER_RAGE_BONUS,
   stepSlowMo,
   tickInputBuffer,
   tickPostureState,
@@ -171,10 +172,10 @@ test('CombatSimulation executes Slide-Casting, Dodge Cancel, and buffered comman
 });
 
 // ============================================================================
-// 2. POSTURE BREAK 2.0 (Channel Interrupt, STAGGERED, PUNISH BURST, 1.25x Cap)
+// 2. POSTURE BREAK (Channel Interrupt, STAGGERED, PUNISH BURST)
 // ============================================================================
 
-test('Posture Break 2.0 applies +60% channel bonus, +15 Rage interrupt, STAGGERED debuffs, PUNISH BURST, and 1.25x->2.0x scaling', () => {
+test('Posture Break applies +60% channel bonus, +12 Rage, PUNISH BURST, and 1.15x recovery scaling', () => {
   const baseDmg = computePostureDamage({
     baseBreakPower: 100,
     spellElement: 'fire',
@@ -203,7 +204,7 @@ test('Posture Break 2.0 applies +60% channel bonus, +15 Rage interrupt, STAGGERE
   posture = res.state;
   assert.equal(res.brokeNow, true);
   assert.equal(res.interruptedChannel, true);
-  assert.equal(res.rageBonus, 15);
+  assert.equal(res.rageBonus, STAGGER_RAGE_BONUS);
   assert.equal(posture.staggered, true);
   assert.equal(posture.staggerTimer, STAGGER_DURATION_SEC);
 
@@ -212,7 +213,7 @@ test('Posture Break 2.0 applies +60% channel bonus, +15 Rage interrupt, STAGGERE
   assert.equal(isPunishBurstEligible(posture, false, true), true);
   assert.equal(isPunishBurstEligible(posture, false, false), false);
 
-  // Damage Resolver applies -30% DEF, +35% reaction bonus, and +45% PUNISH BURST
+  // Damage Resolver retains +45% PUNISH BURST; the simulation applies shared vulnerability at its damage sinks.
   const { stats } = makeTestStats(30);
   const reaction = REACTIONS.find((r) => r.id === 'r_fire_water')!;
   const normalHit = resolveDamage({
@@ -263,47 +264,47 @@ test('Posture Break 2.0 applies +60% channel bonus, +15 Rage interrupt, STAGGERE
     isTargetStaggered: true,
     isPunishBurst: true,
   });
-  assert.ok(
-    staggeredHit.finalDamage > normalHit.finalDamage * 1.45,
-    'STAGGERED must significantly boost damage (-30% DEF & +35% reaction)',
-  );
+  assert.equal(staggeredHit.finalDamage, normalHit.finalDamage);
   assert.ok(
     Math.abs(punishHit.finalDamage / staggeredHit.finalDamage - 1.45) < 0.03,
     'PUNISH BURST must deal +45% extra damage over staggered hit',
   );
 
-  // Recovery scales 1.25x each cycle, strictly capped at 2.0x baseMaxPosture (400)
+  // Recovery scales by 15% each break in the same fight.
   const rec1 = tickPostureState(posture, 4.6);
   posture = rec1.state;
   assert.equal(rec1.recoveredNow, true);
   assert.equal(posture.staggered, false);
-  assert.equal(posture.maxPosture, 250);
+  assert.equal(posture.maxPosture, 230);
 
   for (let cycle = 0; cycle < 6; cycle++) {
+    const previousMax: number = posture.maxPosture;
     posture = applyPostureDamage(posture, 999, false).state;
     posture = tickPostureState(posture, 4.6).state;
+    assert.equal(posture.maxPosture, Math.round(previousMax * 1.15));
   }
-  assert.equal(posture.maxPosture, 400, 'Posture max must cap at 2.0x baseMaxPosture');
 });
 
 // ============================================================================
-// 3. ALL 9 FIELD × SPELL CROSS-REACTIONS + 2.0s ICD
+// 3. FIELD × SPELL CROSS-REACTIONS + 2.0s ICD
 // ============================================================================
 
-test('All 9 Field x Spell Cross-Reactions resolve exact mutations and enforce 2.0s ICD per field', () => {
-  assert.equal(FIELD_CROSS_REACTIONS.length, 9);
-
-  const expectedPairs: Array<[EnvironmentalFieldKind, ElementId, FieldMutationId]> = [
+test('Field x Spell Cross-Reactions resolve exact mutations and enforce 2.0s ICD per field', () => {
+  const expectedPairs: Array<[EnvironmentalFieldKind | undefined, ElementId, FieldMutationId]> = [
     ['spring', 'lightning', 'electrified_pool'],
     ['spring', 'ice', 'shattered_rink'],
     ['lava', 'wind', 'fire_whirl'],
+    ['briar', 'wind', 'thorn_vortex'],
     ['lava', 'water', 'scalding_mist'],
+    ['frost', 'fire', 'steam_burst'],
     ['briar', 'fire', 'blazing_brambles'],
     ['briar', 'water', 'blooming_sanctuary'],
     ['frost', 'earth', 'crystalline_fracture'],
     ['totem', 'wind', 'resonant_tempest'],
     ['gravity', 'light', 'void_eclipse'],
+    [undefined, 'earth', 'tectonic_barrier'],
   ];
+  assert.equal(FIELD_CROSS_REACTIONS.length, expectedPairs.length);
 
   for (const [fieldKind, spellElement, expectedMutation] of expectedPairs) {
     const def = findFieldCrossReaction(fieldKind, spellElement);
@@ -367,7 +368,7 @@ test('CombatSimulation triggers Field x Spell Cross-Reaction live (Spring + Ligh
 
   // Verify Auto-AI helper detects lightning triggers active spring reaction
   assert.equal(spellTriggersActiveFieldReaction('lightning', afterSpring.hazards), true);
-  assert.equal(spellTriggersActiveFieldReaction('earth', afterSpring.hazards), false);
+  assert.equal(spellTriggersActiveFieldReaction('earth', afterSpring.hazards), true);
 
   // Cast Lightning Basic (slot 1) -> mutates Spring into electrified_pool
   sim.step(0.05, { castSlotIndex: 1, moveX: 0, moveZ: 0 });

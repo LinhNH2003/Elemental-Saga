@@ -24,6 +24,7 @@ interface TalentTreeViewProps {
   save: SaveGame;
   onUpgradeTalent: (nodeId: string) => void;
   onResetTalents: () => void;
+  onOpenSynthesis: () => void;
 }
 
 const BRANCH_LIST: { id: TalentBranchId; label: string; colorHex: string; isElement: boolean }[] = [
@@ -107,6 +108,7 @@ export const TalentTreeView: React.FC<TalentTreeViewProps> = ({
   save,
   onUpgradeTalent,
   onResetTalents,
+  onOpenSynthesis,
 }) => {
   const defaultBranch: TalentBranchId = save.player.starterElement ?? 'fire';
   const [branch, setBranch] = useState<TalentBranchId>(defaultBranch);
@@ -790,6 +792,13 @@ export const TalentTreeView: React.FC<TalentTreeViewProps> = ({
                 )
               )}
 
+              {!selectedItems.permanentlyUnlocked && selectedItems.rows.some((item) =>
+                !item.satisfied && (item.kind === 'core' || item.kind === 'crystal')) && (
+                <button type="button" onClick={onOpenSynthesis}
+                  className="min-h-10 rounded border border-[#48678d] bg-[#142541] px-2 text-xs font-bold text-[#bae6fd]">
+                  Điều Chế Tại Lò Rèn →
+                </button>
+              )}
               {/* Clickable Prerequisite Nodes */}
               {selectedNode.requires && selectedNode.requires.length > 0 && (
                 <div className="pt-2 border-t border-[#1e2a45] space-y-1.5">

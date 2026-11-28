@@ -26,4 +26,7 @@ export const PANEL_HEADER_PHONE = 'compact-h:py-1.5 compact-h:px-3 phone:py-1.5 
 
 /** Close button: always at least a 44×44 touch target. */
 export const PANEL_CLOSE_BUTTON_CLASS =
-  'min-h-[38px] sm:min-h-[42px] min-w-[44px] px-3 py-1.5 rounded-lg bg-[#1b243d] hover:bg-[#263354] border border-[#c8a258]/40 text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0';
+  'min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg bg-[#1b243d] hover:bg-[#263354] border border-[#c8a258]/40 text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0';
+
+export const PANEL_COMBAT_OVERLAY_CLASS =
+  'fixed inset-0 z-40 flex items-center justify-center px-3 sm:px-6 py-2.5 sm:py-5 pointer-events-auto bg-[#050914]/60';

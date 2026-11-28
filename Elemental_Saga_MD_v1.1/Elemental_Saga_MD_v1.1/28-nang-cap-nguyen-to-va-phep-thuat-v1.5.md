@@ -3,6 +3,8 @@
 **Trạng thái:** ĐÃ TRIỂN KHAI & ĐỒNG BỘ MÃ NGUỒN  
 **Phạm vi:** Nâng cấp chiều sâu tương tác phép thuật (Systemic Magic) dựa trên nền tảng 9 nguyên tố, 45 phép và 53 phản ứng sẵn có.
 
+[Kết quả triển khai và kiểm chứng ngày 27/11/2026](../../docs/v1.5-upgrade-implementation.md#28--nguyên-tố-và-phép-thuật).
+
 ---
 
 ## 1. Tương Tác Phép × Vùng Trận Địa 3D (Systemic Field Reactions)

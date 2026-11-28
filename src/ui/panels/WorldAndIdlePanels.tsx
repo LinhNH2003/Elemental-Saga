@@ -25,17 +25,23 @@ import {
   IdleActivityType,
   PinnacleBossId,
   RiftSeedMode,
+  RiftModifierId,
   SaveGame,
   TowerMutatorId,
 } from '../../core/types';
 import { ENEMY_DROP_RATES, getTowerFloorTheme } from '../../sim/dungeonMap';
 import { ElementSvgIcon } from '../shared/ElementIcons';
+import { ChoicePopover } from '../shared/CustomSelectors';
+import { KeywordTooltip } from '../shared/KeywordTooltip';
+import { RiftModifierPicker } from '../pve/PveUpgradeControls';
+import { computeUiUnlockStage } from '../../sim/uiViewModels';
 import { PANEL_CLOSE_BUTTON_CLASS, PANEL_HEADER_PHONE, PANEL_OVERLAY_CLASS, panelBoxClass } from '../shared/panelLayout';
 
 interface WorldPanelProps {
   save: SaveGame;
   showDevTools?: boolean;
   onToggleTowerMutator: (mutatorId: TowerMutatorId) => void;
+  onToggleRiftModifier: (modifierId: RiftModifierId) => void;
   onSelectDungeonContract: (contractId: string | null) => void;
   onClose: () => void;
   onStartCombat: (params: {
@@ -56,12 +62,13 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
   save,
   showDevTools = false,
   onToggleTowerMutator,
+  onToggleRiftModifier,
   onSelectDungeonContract,
   onClose,
   onStartCombat,
 }) => {
   const highestFloor = Math.max(1, save.progression.highestTowerFloor ?? 1);
-  const [worldTab, setWorldTab] = useState<'tower' | 'pinnacle' | 'rift'>('tower');
+  const [worldTab, setWorldTab] = useState<'tower' | 'regions' | 'pinnacle' | 'rift'>('tower');
   const [selectedFloor, setSelectedFloor] = useState(highestFloor);
   const [selectedAreaId, setSelectedAreaId] = useState(save.progression.unlockedAreas[0] ?? 'origin_plains');
   const [dungeonDiff, setDungeonDiff] = useState<DungeonDifficulty>('normal');
@@ -87,6 +94,8 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
   const activeContract = ownedContracts.find((c) => c.id === selectedContractId) ?? null;
 
   const pinnacleUnlocked = isPinnacleUnlocked(save.player.level, highestFloor) || showDevTools;
+  const uiUnlocks = computeUiUnlockStage(save);
+  const riftVisible = uiUnlocks.rift || showDevTools || save.settings.showAllSystems || Boolean(Object.keys(save.progression.riftRecords ?? {}).length);
   const pinnacleKeys = save.inventory.pinnacleKeys ?? 0;
   const pinnacleTrophies = save.progression.pinnacleTrophies ?? {};
 
@@ -134,7 +143,11 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                 worldTab === 'tower' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
               }`}
             >
-              Tháp & 11 Khu Vực
+              Tháp Hầm Ngục
+            </button>
+            <button type="button" onClick={() => setWorldTab('regions')} aria-pressed={worldTab === 'regions'}
+              className="min-h-10 shrink-0 whitespace-nowrap rounded bg-[#1a243e] px-3 text-xs font-bold text-[#cbd8ed] aria-pressed:bg-[#e6b85c] aria-pressed:text-[#101522]">
+              11 Vùng & Boss
             </button>
             <button
               type="button"
@@ -143,7 +156,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                 worldTab === 'pinnacle' ? 'bg-[#f43f5e] text-white' : 'bg-[#1a243e] text-[#fda4af]'
               }`}
             >
-              Thủ Hộ Giác Tỉnh ({pinnacleKeys} Chìa)
+              Thủ Hộ Giác Tỉnh {pinnacleUnlocked ? `(${pinnacleKeys} Chìa)` : '🔒'}
             </button>
             <button
               type="button"
@@ -152,7 +165,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                 worldTab === 'rift' ? 'bg-[#a855f7] text-white' : 'bg-[#1a243e] text-[#e9d5ff]'
               }`}
             >
-              Khe Nứt Định Mệnh
+              Khe Nứt Định Mệnh {riftVisible ? '' : '🔒'}
             </button>
             <button
               type="button"
@@ -263,22 +276,11 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                 </button>
 
                 <div className="flex items-center gap-1.5">
-                  <label htmlFor="tower-contract-select" className="text-[11px] font-bold text-[#67e8f9] whitespace-nowrap">
-                    Khế Ước ({ownedContracts.length}):
-                  </label>
-                  <select
-                    id="tower-contract-select"
-                    value={activeContract?.id ?? ''}
-                    onChange={(e) => onSelectDungeonContract(e.target.value || null)}
-                    className="bg-[#0c1120] border border-[#34466e] rounded px-2 py-1 text-[11px] text-[#f4efe4] max-w-[210px]"
-                  >
-                    <option value="">Không gắn Khế Ước</option>
-                    {ownedContracts.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.titleVi}
-                      </option>
-                    ))}
-                  </select>
+                  <ChoicePopover label="Khế Ước Hầm Ngục" value={activeContract?.id ?? ''}
+                    onChange={(value) => onSelectDungeonContract(value || null)}
+                    options={[{ value: '', label: `Không gắn Khế Ước (${ownedContracts.length})` },
+                      ...ownedContracts.map((contract) => ({ value: contract.id, label: contract.titleVi,
+                        description: contract.descriptionVi, icon: <span style={{ color: contract.colorHex }}>▤</span> }))]} />
                 </div>
               </div>
 
@@ -291,6 +293,7 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
 
               {showMutatorPicker && (
                 <div className="space-y-1.5">
+                  <div className="text-xs text-[#cbd8ed]"><KeywordTooltip keyword="Ấn Ký Hầm Ngục" /></div>
                   {!mutatorsUnlocked && (
                     <div className="text-[11px] text-[#fbbf24] bg-[#2a1f0e] border border-[#f59e0b]/40 rounded-lg px-2.5 py-1.5">
                       Ấn Ký Hầm Ngục mở khóa từ <strong>Tháp Tầng {TOWER_MUTATOR_UNLOCK_FLOOR}+</strong> (hiện tại: Tầng {highestFloor}).
@@ -334,6 +337,9 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
             </div>
           </div>
 
+          </>
+          )}
+          {worldTab === 'regions' && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4">
           {/* Left 11 Realms List */}
           <div className="sm:col-span-5 max-h-[360px] overflow-y-auto space-y-1.5 pr-1">
@@ -510,7 +516,6 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
             </div>
           </div>
           </div>
-          </>
           )}
 
           {/* PINNACLE GUARDIAN REMATCH TAB */}
@@ -610,7 +615,12 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
           )}
 
           {/* SEEDED ENDLESS RIFT TAB (100% OFFLINE) */}
-          {worldTab === 'rift' && (
+          {worldTab === 'rift' && !riftVisible && (
+            <p className="rounded-xl border border-[#655191] bg-[#18142e] p-3 text-sm text-[#ddd6fe]">
+              Khe Nứt Định Mệnh hiện ở Cấp 10 hoặc Tháp Tầng 5. Xem trước bằng tùy chọn Hiện tất cả trong Cài Đặt.
+            </p>
+          )}
+          {worldTab === 'rift' && riftVisible && (
             <div className="space-y-3">
               <div className="bg-[#18142e] border-2 border-[#a855f7]/70 rounded-xl p-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -733,6 +743,9 @@ export const WorldMapPanel: React.FC<WorldPanelProps> = ({
                 )}
               </div>
             </div>
+          )}
+          {(worldTab === 'tower' || worldTab === 'regions' || (worldTab === 'rift' && riftVisible)) && (
+            <RiftModifierPicker active={save.progression.activeRiftModifiers ?? []} onToggle={onToggleRiftModifier} />
           )}
         </div>
       </div>
@@ -1304,7 +1317,7 @@ export const IdlePanel: React.FC<{
                     </div>
                   </div>
                   <div className="bg-[#0d1424] border border-[#243252] rounded-lg p-2.5">
-                    <div className="text-[10px] text-[#9cb0cf] font-bold uppercase">Tĩnh Tâm (Rested Insight)</div>
+                    <div className="text-[10px] text-[#9cb0cf] font-bold uppercase"><KeywordTooltip keyword="Tĩnh Tâm" /></div>
                     <div className="text-sm font-extrabold text-[#67e8f9] mt-0.5">
                       {restedMins}/{maxRestedMins} phút
                     </div>

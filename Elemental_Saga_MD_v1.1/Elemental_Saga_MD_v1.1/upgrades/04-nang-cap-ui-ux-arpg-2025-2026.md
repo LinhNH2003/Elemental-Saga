@@ -1,6 +1,6 @@
 # Mục 4 — Nâng Cấp UI / UX theo Chuẩn ARPG 2025–2026 (v1.5)
 
-- **Trạng thái:** ĐỀ XUẤT (Ưu tiên P0–P1 — Chờ triển khai)
+- **Trạng thái:** ĐÃ TRIỂN KHAI · [Kết quả kiểm chứng ngày 27/11/2026](../../../docs/v1.5-upgrade-implementation.md#04--uiux)
 - **Liên kết tài liệu gốc:** [13-ui-ux-va-hinh-anh.md](../13-ui-ux-va-hinh-anh.md), [00-tong-quan-nang-cap-arpg-2025-2026.md](00-tong-quan-nang-cap-arpg-2025-2026.md)
 - **Module dự kiến tác động:** `src/core/types.ts`, `src/sim/uiViewModels.ts` *(mới — pure logic cho Reactive Skill Glow, Item Delta Compare, Forge Rune Word Hint, Progressive Disclosure & Next-Step Tracker)*, `src/ui/combat/CombatHud.tsx`, `src/ui/hub/SanctumDock.tsx`, `src/ui/panels/ForgeAndInventoryPanels.tsx`, `src/ui/panels/MagicAndLabPanels.tsx`, `src/ui/panels/WorldAndIdlePanels.tsx`, `src/ui/shared/panelLayout.ts`, `src/ui/shared/CustomSelectors.tsx` *(mới)*, `src/ui/shared/KeywordTooltip.tsx` *(mới)*, `src/App.tsx`, `src/tests/uiUpgrade04.test.ts` *(mới)*
 
@@ -105,8 +105,8 @@ Chia `ForgePanel` từ 1 trang cuộn dài 10 khối thành **3 Sub-tab mạch l
 - **Đưa `27 Khía Cạnh (Aspects)` vào `MagicLibraryPanel`:**
   - `MagicLibraryPanel` trở thành trung tâm tùy biến kỹ năng hoàn chỉnh với **3 tab**: `45 Phép Thuật` · `Cây Thiên Phú` · `27 Khía Cạnh (Aspects)`.
   - Trong thẻ phép hoặc bộ lọc nguyên tố, người chơi biết ngay Khía Cạnh nào đang kích hoạt cho nguyên tố đó (ví dụ badge nhỏ bên cạnh tên hệ: *Hỏa · Đang dùng: Hỏa Ngục Lan Truyền*).
-- **`ElementalResearchPanel` thuần vai trò Phòng Thí Nghiệm 3D:**
-  - Gồm **3 tab**: `Va Chạm 3D` (Song/Tam Pháp) · `Tự Do Thi Triển` · `Sổ 53 Phản Ứng` (kèm các thí nghiệm đã lưu).
+- **`ElementalResearchPanel` tập trung vào thử nghiệm phép và build:**
+  - Gồm **4 tab** sau khi tích hợp mục 29: `Va Chạm 3D` (Song/Tam Pháp) · `Tự Do Thi Triển` · `Bù Nhìn DPS` · `Sổ 53 Phản Ứng` (kèm các thí nghiệm đã lưu).
   - Thêm nút tiện ích **"Thử ngay bộ phép đang mặc"** trong Tự Do Thi Triển để kiểm tra combo hiện hành trong 1 chạm.
 - **Liên kết chéo 1 chạm (Cross-Panel Deep Link):**
   - `InventoryRelicPanel` → bấm **`Tới Lò Rèn`** mở `ForgePanel` chọn đúng món đồ đó (`initialForgeItemUid`).
