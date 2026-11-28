@@ -56,6 +56,8 @@ const ELEMENT_OPTIONS = ELEMENT_LIST.map((element) => ({
   description: element.identity,
   icon: <ElementSvgIcon element={element.id} className="h-5 w-5 shrink-0" />,
 }));
+const spellColumns = 'grid grid-cols-[minmax(0,1fr)_2.75rem_4.25rem] items-center gap-2 px-2 sm:px-3';
+const formatSpellSeconds = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
 export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
   save,
@@ -74,6 +76,8 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
   const [filterEl, setFilterEl] = useState<ElementId | 'all'>('all');
   const [filterRole, setFilterRole] = useState<SpellRole | 'all'>('all');
   const [activeSlot, setActiveSlot] = useState(0);
+  const [selectedSpellId, setSelectedSpellId] = useState<string | null>(null);
+  const spellDetailsRef = useRef<HTMLDivElement>(null);
 
   const unlockedSlots = getUnlockedSpellSlots(save.player.level);
   const nextSlotUnlock = getNextSpellSlotUnlock(save.player.level);
@@ -89,6 +93,15 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
     if (filterRole !== 'all' && s.role !== filterRole && s.secondaryRole !== filterRole) return false;
     return true;
   });
+  const selectedSpell = filteredSpells.find(({ id }) => id === (selectedSpellId ?? save.magic.equippedSpells[safeActiveSlot])) ?? filteredSpells[0];
+  useEffect(() => {
+    spellDetailsRef.current?.scrollTo({ top: 0 });
+  }, [selectedSpell?.id]);
+
+  const selectSlot = (index: number) => {
+    setActiveSlot(index);
+    if (selectedSpell) setSelectedSpellId(selectedSpell.id);
+  };
 
   return (
     <div className={PANEL_OVERLAY_CLASS}>
@@ -97,247 +110,87 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
         aria-label="Thư Viện Pháp Thuật"
         className={panelBoxClass(tab === 'talents' ? 'xl' : 'lg')}
       >
-        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
-          <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
-            <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-[0.16em] text-[#e6b85c] font-bold truncate">
-                Thư Viện Pháp Thuật · {SPELLS.length} Phép · 10 Cây Thiên Phú
-              </div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#f8f2e2] truncate">
-                {tab === 'spells' ? 'Bộ Phép & Chuyên Môn' : tab === 'aspects' ? '27 Khía Cạnh Nguyên Tố' : `Cây Thiên Phú Phân Nhánh (Còn ${availPoints} điểm)`}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="sm:hidden min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
-            >
-              Đóng
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-            <button
-              type="button"
-              onClick={() => setTab('spells')}
-              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                tab === 'spells'
-                  ? 'bg-[#e6b85c] text-[#101522]'
-                  : 'bg-[#1a243e] text-[#cbd8ed]'
-              }`}
-            >
-              {SPELLS.length} Phép Thuật
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('talents')}
-              className={`min-h-[36px] phone:min-h-[44px] px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                tab === 'talents'
-                  ? 'bg-[#e6b85c] text-[#101522]'
-                  : 'bg-[#1a243e] text-[#cbd8ed]'
-              }`}
-            >
-              Thiên Phú ({availPoints})
-            </button>
-            <button type="button" onClick={() => setTab('aspects')} aria-pressed={tab === 'aspects'}
-              className="min-h-10 shrink-0 whitespace-nowrap rounded bg-[#1a243e] px-3 text-xs font-bold text-[#cbd8ed] aria-pressed:bg-[#e6b85c] aria-pressed:text-[#101522]">
-              27 Khía Cạnh
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="hidden sm:inline-flex min-h-[36px] phone:min-h-[44px] items-center px-3 py-1.5 rounded bg-[#1b243d] hover:bg-[#263354] text-xs font-bold text-[#e6b85c] cursor-pointer shrink-0"
-            >
-              Đóng
-            </button>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#39475f] bg-[#171f30] px-2 py-1 sm:px-3">
+          <h2 className="text-sm font-semibold text-[#f1f3f8]">Thư viện pháp thuật</h2>
+          <div className="flex items-center gap-0.5">
+            {([
+              { id: 'spells', label: `Phép (${SPELLS.length})` },
+              { id: 'talents', label: `Thiên phú (${availPoints})` },
+              { id: 'aspects', label: 'Khía cạnh' },
+            ] as const).map(({ id, label }) => (
+              <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
+                className="min-h-8 shrink-0 rounded-md border border-transparent px-2 text-xs font-semibold text-[#d4ddef] hover:bg-[#25334d] aria-pressed:border-[#bca16b] aria-pressed:bg-[#3a3123] aria-pressed:text-[#f5e2b5]">
+                {label}
+              </button>
+            ))}
+            <button type="button" onClick={onClose} className="min-h-8 rounded-md border border-[#485773] bg-[#1b243d] px-2.5 text-xs font-semibold text-[#e6d6ad] hover:bg-[#263354]">Đóng</button>
           </div>
         </div>
 
         {tab === 'aspects' ? <AspectLibrary save={save} onEquipAspect={onEquipAspect} /> : tab === 'spells' ? (
-          <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-            {/* 5 Saved Builds + 5 Equipped Slots (Progressive Level Unlocks) */}
-            <div className="bg-[#121a2e] border border-[#293654] rounded-xl p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold text-[#e6b85c] tabular-nums">
-                  Ô Phép Đã Mở: <span className="text-[#fde047]">{unlockedSlots}/{MAX_SPELL_SLOTS}</span>
-                  <span className="text-[#9cb0cf] font-normal ml-2">
-                    {nextSlotUnlock
-                      ? `· Đạt Cấp ${nextSlotUnlock.requiredLevel} mở Ô ${nextSlotUnlock.slotIndex + 1}`
-                      : '· Đã khai mở tối đa toàn bộ 5 ô phép'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {save.player.savedBuilds.map((b, idx) => (
-                    <button
-                      key={`${idx}-${b.name}`}
-                      type="button"
-                      onClick={() => onSwitchBuild(idx)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-                        save.player.activeBuildIndex === idx
-                          ? 'bg-[#38bdf8] text-[#090d18]'
-                          : 'bg-[#1a233b] text-[#9cb0cf] hover:text-[#f4efe4]'
-                      }`}
-                    >
-                      Build {idx + 1}: {b.name}
+          <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2 sm:overflow-hidden sm:px-3 compact-h:overflow-hidden">
+            <div className="relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)] items-center gap-1">
+              <ChoicePopover compact label="Lọc theo nguyên tố" value={filterEl} onChange={setFilterEl}
+                options={[{ value: 'all', label: 'Mọi nguyên tố' }, ...ELEMENT_OPTIONS]} />
+              <ChoicePopover compact label="Lọc theo vai trò" value={filterRole} onChange={setFilterRole}
+                options={ROLE_FILTER_LIST.map(({ id, label }) => ({ value: id, label }))} />
+              <ChoicePopover compact label="Bộ phép đã lưu" value={String(save.player.activeBuildIndex)}
+                onChange={(value) => { setSelectedSpellId(null); onSwitchBuild(Number(value)); }}
+                options={save.player.savedBuilds.map((build, index) => ({ value: String(index), label: build.name }))} />
+            </div>
+
+            <div className="grid shrink-0 grid-cols-5 gap-1" aria-label="Ô phép đang trang bị"
+              title={nextSlotUnlock ? `Cấp ${nextSlotUnlock.requiredLevel} mở ô ${nextSlotUnlock.slotIndex + 1}` : undefined}>
+              {Array.from({ length: MAX_SPELL_SLOTS }, (_, index) => {
+                const id = save.magic.equippedSpells[index];
+                const spell = id ? SPELL_MAP[id] : undefined;
+                const unlocked = isSpellSlotUnlocked(index, save.player.level);
+                const level = getSpellSlotUnlockLevel(index);
+                return (
+                  <button key={index} type="button" disabled={!unlocked} aria-pressed={unlocked && safeActiveSlot === index}
+                    aria-label={unlocked ? `Ô ${index + 1} · ${spell?.name ?? 'Trống'}` : `Ô phép ${index + 1} bị khóa — Mở khóa ở Cấp ${level}`}
+                    title={unlocked ? spell?.name : `Mở ở cấp ${level}`}
+                    onClick={() => selectSlot(index)}
+                    className="flex min-h-8 min-w-0 items-center gap-1 rounded-md border border-[#35445e] bg-[#151f32] px-1.5 text-left text-xs text-[#d9e1ef] aria-pressed:border-[#bca16b] aria-pressed:bg-[#28364e] disabled:text-[#9aaac6]">
+                    <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[#dec38a]">{index + 1}</span>
+                    {unlocked && spell && <ElementSvgIcon element={spell.element} className="hidden size-3.5 shrink-0 sm:block" />}
+                    <span className="truncate">{unlocked ? spell?.name ?? 'Trống' : `Cấp ${level}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid min-h-0 min-w-0 shrink-0 rounded-md border border-[#39475f] bg-[#111827] sm:flex-1 sm:shrink sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:overflow-hidden compact-h:flex-1 compact-h:shrink compact-h:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] compact-h:overflow-hidden">
+              <section className="flex min-h-0 min-w-0 flex-col" aria-label="Danh sách phép">
+                <div className="min-h-0 sm:overflow-y-auto compact-h:overflow-y-auto">
+                  <div aria-hidden="true" data-spell-columns className={spellColumns + ' sticky top-0 z-[1] border-b border-[#39475f] bg-[#111827] py-1 text-[11px] font-medium text-[#aebdd5]'}>
+                    <span>Chiêu thức</span>
+                    <span className="text-right" title="Mana cơ bản">Mana</span>
+                    <span className="text-right" title="Hồi chiêu cơ bản">Hồi chiêu</span>
+                  </div>
+                  {filteredSpells.map((spell) => (
+                    <button type="button" key={spell.id} data-spell-row={spell.id} aria-pressed={selectedSpell?.id === spell.id}
+                      onClick={() => setSelectedSpellId(spell.id)} title={spell.name}
+                      className={spellColumns + ' min-h-7 w-full cursor-pointer border-b border-[#29364b] py-0.5 text-left text-xs text-[#e9edf7] hover:bg-[#1f2b43] focus-visible:outline-offset-[-2px] aria-pressed:bg-[#28364f] aria-pressed:shadow-[inset_2px_0_#dec38a]'}>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <ElementSvgIcon element={spell.element} className="size-4 shrink-0" />
+                        <span className="min-w-0 truncate font-semibold">{spell.name}</span>
+                      </span>
+                      <span className="text-right tabular-nums"><span className="sr-only">Mana </span>{spell.manaCost}</span>
+                      <span className="whitespace-nowrap text-right tabular-nums"><span className="sr-only">Hồi chiêu </span>{formatSpellSeconds.format(spell.cooldown)} giây</span>
                     </button>
                   ))}
+                  {!selectedSpell && <p className="p-2 text-xs text-[#b6c2d8]">Không tìm thấy phép phù hợp.</p>}
                 </div>
-              </div>
-
-              {onUpdateProgression && (
-                <BuildProgressionControls save={save} activeSlot={safeActiveSlot} onUpdate={onUpdateProgression} />
-              )}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {Array.from({ length: MAX_SPELL_SLOTS }, (_, idx) => {
-                  const id = save.magic.equippedSpells[idx];
-                  const sp = id ? SPELL_MAP[id] : undefined;
-                  const unlocked = isSpellSlotUnlocked(idx, save.player.level);
-                  const reqLv = getSpellSlotUnlockLevel(idx);
-                  const selected = unlocked && safeActiveSlot === idx;
-
-                  if (!unlocked) {
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        disabled
-                        aria-label={`Ô phép ${idx + 1} bị khóa — Mở khóa ở Cấp ${reqLv}`}
-                        title={`Đạt Pháp Sư Cấp ${reqLv} để mở khóa Ô Phép ${idx + 1}`}
-                        className="p-2 rounded-lg border-2 border-dashed border-[#2c3a5c] bg-[#0c1222] text-left opacity-75 cursor-not-allowed"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-[#7c90b5]">Ô {idx + 1}</span>
-                          <svg
-                            viewBox="0 0 24 24"
-                            className="w-4 h-4 text-[#7c90b5]"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            aria-hidden="true"
-                          >
-                            <rect x="5" y="11" width="14" height="10" rx="2" />
-                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                          </svg>
-                        </div>
-                        <div className="text-xs font-bold text-[#94a7c9] truncate mt-1 tabular-nums">
-                          Mở Cấp {reqLv}
-                        </div>
-                      </button>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setActiveSlot(idx)}
-                      className={`p-2 rounded-lg border-2 text-left cursor-pointer ${
-                        selected
-                          ? 'bg-[#202d4d] border-[#fde047]'
-                          : 'bg-[#151e34] border-[#2c3a5c] hover:border-[#4b6091]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        {sp ? (
-                          <SpellIconFrame
-                            element={sp.element}
-                            tier={sp.tier}
-                            name={sp.name}
-                            shape="square"
-                            size="sm"
-                            showTierBadge
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-lg border border-dashed border-[#34466e] bg-[#0e1528] flex items-center justify-center text-[10px] text-[#6e81a6] shrink-0">
-                            —
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <span className="text-[10px] font-bold text-[#e6b85c] block leading-none">
-                            Ô {idx + 1}
-                          </span>
-                          <div className="text-xs font-bold text-[#f4efe4] truncate mt-1">
-                            {sp?.name ?? 'Trống'}
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Spell Tome Inventory Strip + Role Filter */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#101729] border border-[#243252] rounded-xl px-3 py-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {ROLE_FILTER_LIST.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setFilterRole(r.id)}
-                    className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer border transition-colors ${
-                      filterRole === r.id
-                        ? 'bg-[#1f2d4d] text-[#f8f2e2]'
-                        : 'bg-[#141c32] text-[#9cb0cf] border-[#263250] hover:text-[#f4efe4]'
-                    }`}
-                    style={{ borderColor: filterRole === r.id ? (r.colorHex ?? '#e6b85c') : undefined }}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 text-[11px] tabular-nums">
-                <span style={{ color: SPELL_TOME_META.support.colorHex }} className="font-bold">
-                  Thư Phụ Trợ: {playerTomes.support}
-                </span>
-                <span style={{ color: SPELL_TOME_META.control.colorHex }} className="font-bold">
-                  Thư Khống Chế: {playerTomes.control}
-                </span>
-                <span style={{ color: SPELL_TOME_META.environment.colorHex }} className="font-bold">
-                  Thư Môi Trường: {playerTomes.environment}
-                </span>
-              </div>
-            </div>
-
-            {/* Element Filter Bar */}
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setFilterEl('all')}
-                className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
-                  filterEl === 'all' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#161f36] text-[#9cb0cf]'
-                }`}
-              >
-                Tất Cả ({SPELLS.length})
-              </button>
-              {ELEMENT_LIST.map((el) => (
-                <button
-                  key={el.id}
-                  type="button"
-                  onClick={() => setFilterEl(el.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold cursor-pointer border ${
-                    filterEl === el.id
-                      ? 'bg-[#1e2a4a] text-[#f8f2e2]'
-                      : 'bg-[#121a2d] text-[#9cb0cf] border-[#263250]'
-                  }`}
-                  style={{ borderColor: filterEl === el.id ? el.colorHex : undefined }}
-                >
-                  <ElementSvgIcon element={el.id} className="w-3.5 h-3.5" />
-                  {el.name}
-                </button>
-              ))}
-            </div>
-
-            {/* Spell Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-              {filteredSpells.map((spell) => {
+              </section>
+              <div ref={spellDetailsRef} className="min-h-0 min-w-0 space-y-1.5 border-t border-[#39475f] p-2 sm:overflow-y-auto sm:border-l sm:border-t-0 sm:px-3 compact-h:overflow-y-auto compact-h:border-l compact-h:border-t-0">
+              {selectedSpell && (() => {
+                const spell = selectedSpell;
                 const learnEval = evaluateSpellLearn(save, spell.id);
                 if (!learnEval) return null;
                 const learned = learnEval.alreadyLearned;
                 const mastery = save.magic.spellMastery[spell.id]?.level ?? 1;
-                const isEquipped = save.magic.equippedSpells
-                  .slice(0, unlockedSlots)
-                  .includes(spell.id);
+                const isInActiveSlot = save.magic.equippedSpells[safeActiveSlot] === spell.id;
                 const levelLocked = !learned && learnEval.missingLevel;
                 const masteryCost = mastery * 180;
                 const tierLabel =
@@ -353,26 +206,19 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                 const req = learnEval.cost;
 
                 return (
-                  <div
-                    key={spell.id}
-                    className={`rounded-lg border p-3 flex flex-col justify-between gap-2 ${
-                      levelLocked
-                        ? 'bg-[#0f1628] border-[#222d4a] opacity-85'
-                        : 'bg-[#131b30] border-[#2a3759]'
-                    }`}
-                  >
+                  <div key={spell.id} data-testid="spell-inspector" className="flex flex-col gap-1.5">
                     <div>
-                      <div className="flex items-start gap-2.5">
+                      <div className="flex items-start gap-2">
                         <SpellIconFrame
                           element={spell.element}
                           tier={spell.tier}
                           name={spell.name}
                           shape="square"
-                          size="md"
+                          size="xs"
                           showTierBadge
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="font-bold text-sm text-[#f8f2e2] leading-tight">
+                          <div className="font-semibold text-[13px] text-[#f8f2e2] leading-tight">
                             {spell.name}
                           </div>
                           <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -401,47 +247,61 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#9cb0cf] mt-1.5 leading-snug">
-                            {spell.description}
-                          </p>
                         </div>
                       </div>
-
-                      <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] tabular-nums text-[#cbd8ed]">
+                      {learned && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          <select aria-label="Chọn ô phép" value={safeActiveSlot}
+                            onChange={(event) => selectSlot(Number(event.target.value))}
+                            className="min-h-8 shrink-0 rounded-md border border-[#44516a] bg-[#182337] px-1.5 text-xs font-semibold text-[#e4eaf4]">
+                            {Array.from({ length: unlockedSlots }, (_, index) => (
+                              <option key={index} value={index}>Ô {index + 1}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isInActiveSlot}
+                            onClick={() => onEquipSpell(safeActiveSlot, spell.id)}
+                            className="min-h-8 rounded-md border border-[#bda36c] bg-[#dec38a] px-2 text-xs font-bold text-[#191b21] enabled:cursor-pointer enabled:hover:bg-[#ecd6a8] disabled:border-[#485773] disabled:bg-[#26334b] disabled:text-[#c6d2e7]"
+                          >
+                            {isInActiveSlot ? `Đã gắn vào ô ${safeActiveSlot + 1}` : `Gắn vào ô ${safeActiveSlot + 1}`}
+                          </button>
+                        </div>
+                      )}
+                      <p className="mt-1.5 text-xs leading-snug text-[#c5cee0]">{spell.description}</p>
+                      <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 border-y border-[#29364b] py-1 text-xs tabular-nums">
                         {spell.baseDamage > 0 && (
-                          <span>
-                            DMG: <strong className="text-[#fde047]">{spell.baseDamage}</strong>
-                          </span>
+                          <><dt className="text-[#c5cee0]">Sát thương</dt><dd className="text-right font-semibold text-[#f1f3f8]">{spell.baseDamage}</dd></>
                         )}
-                        {spell.fieldConfig && (
-                          <span className="text-[#2dd4bf] font-bold">
-                            Vùng {spell.fieldConfig.duration}s (R={spell.fieldConfig.radius}m)
-                          </span>
-                        )}
-                        {spell.buffConfig && (
-                          <span className="text-[#4ade80] font-bold">
-                            Buff {spell.buffConfig.duration}s
-                          </span>
-                        )}
-                        {spell.ccConfig && (
-                          <span className="text-[#c084fc] font-bold">
-                            CC {spell.ccConfig.stunDuration ?? spell.ccConfig.rootDuration ?? spell.ccConfig.blindDuration ?? spell.ccConfig.slowDuration ?? 2}s
-                          </span>
-                        )}
-                        <span>
-                          MP: <strong className="text-[#7dd3fc]">{spell.manaCost}</strong>
-                        </span>
-                        <span>
-                          CD: <strong>{spell.cooldown}s</strong>
-                        </span>
-                        {learned ? (
-                          <span className="text-[#4ade80] font-bold">Thông Thạo Lv.{mastery}</span>
-                        ) : (
-                          <span className={levelLocked ? 'text-[#fb7185] font-bold' : 'text-[#9cb0cf]'}>
-                            Yêu cầu Cấp {spell.unlockLevel}
-                          </span>
-                        )}
-                      </div>
+                        <dt className="text-[#c5cee0]" title="Mana cơ bản">Mana</dt>
+                        <dd className="text-right font-semibold text-[#f1f3f8]">{spell.manaCost}</dd>
+                        <dt className="text-[#c5cee0]" title="Hồi chiêu cơ bản">Hồi chiêu</dt>
+                        <dd className="whitespace-nowrap text-right font-semibold text-[#f1f3f8]">{formatSpellSeconds.format(spell.cooldown)} giây</dd>
+                      </dl>
+                      {(spell.fieldConfig || spell.buffConfig || spell.ccConfig || !learned) && (
+                        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] tabular-nums text-[#cbd8ed]">
+                          {spell.fieldConfig && (
+                            <span className="text-[#2dd4bf] font-bold">
+                              Vùng {spell.fieldConfig.duration}s (R={spell.fieldConfig.radius}m)
+                            </span>
+                          )}
+                          {spell.buffConfig && (
+                            <span className="text-[#4ade80] font-bold">
+                              Buff {spell.buffConfig.duration}s
+                            </span>
+                          )}
+                          {spell.ccConfig && (
+                            <span className="text-[#c084fc] font-bold">
+                              CC {spell.ccConfig.stunDuration ?? spell.ccConfig.rootDuration ?? spell.ccConfig.blindDuration ?? spell.ccConfig.slowDuration ?? 2}s
+                            </span>
+                          )}
+                          {!learned && (
+                            <span className={levelLocked ? 'text-[#fb7185] font-bold' : 'text-[#9cb0cf]'}>
+                              Yêu cầu Cấp {spell.unlockLevel}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {/* Item Requirements for Unlearned Tactical Spells */}
                       {!learned && (req.materialElement || req.tomeType) && (
@@ -477,67 +337,59 @@ export const MagicLibraryPanel: React.FC<MagicPanelProps> = ({
                       )}
                     </div>
 
-                    {learned && onUpdateProgression && (
-                      <SpellEvolutionControls save={save} spellId={spell.id} onUpdate={onUpdateProgression} />
-                    )}
                     {!learned && req.tomeType && (playerTomes[req.tomeType] ?? 0) < (req.tomeCount ?? 0) && (
                       <button type="button" onClick={onOpenSynthesis}
-                        className="min-h-10 rounded border border-[#48678d] bg-[#142541] px-2 text-xs font-bold text-[#bae6fd]">
+                        className="min-h-8 rounded border border-[#48678d] bg-[#142541] px-2 text-xs font-bold text-[#bae6fd]">
                         Điều Chế Tại Lò Rèn →
                       </button>
                     )}
-                    <div className="flex gap-1.5 pt-2 border-t border-[#24304d]">
-                      {!learned ? (
+                    {!learned && (
+                      <button
+                        type="button"
+                        onClick={() => onLearnSpell(spell.id)}
+                        className={`w-full py-1.5 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          learnEval.canLearn
+                            ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
+                            : 'bg-[#1a2236] hover:bg-[#222d47] text-[#8fa4c4]'
+                        }`}
+                      >
+                        {levelLocked ? (
+                          `Cần Cấp ${spell.unlockLevel}`
+                        ) : (
+                          <>
+                            <span>Học Phép · {req.essence}</span>
+                            <CurrencyIcon currency="essence" size="xs" />
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {learned && (
+                      <div className="flex flex-wrap items-center gap-1 border-t border-[#29364b] pt-1">
+                        <span className="text-[11px] font-semibold text-[#a0dcb5]">Thông thạo cấp {mastery}</span>
                         <button
                           type="button"
-                          onClick={() => onLearnSpell(spell.id)}
-                          className={`w-full py-1.5 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                            learnEval.canLearn
-                              ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
-                              : 'bg-[#1a2236] hover:bg-[#222d47] text-[#8fa4c4]'
-                          }`}
+                          disabled={save.player.essence < masteryCost}
+                          onClick={() => onUpgradeMastery(spell.id)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-[#44516a] bg-[#182337] px-2 text-xs font-semibold tabular-nums text-[#e6d6ad] enabled:cursor-pointer enabled:hover:bg-[#24314a] disabled:opacity-50"
                         >
-                          {levelLocked ? (
-                            `Cần Cấp ${spell.unlockLevel}`
-                          ) : (
-                            <>
-                              <span>Học Phép · {req.essence}</span>
-                              <CurrencyIcon currency="essence" size="xs" />
-                            </>
-                          )}
+                          <span>+Lv · {masteryCost}</span>
+                          <CurrencyIcon currency="essence" size="xs" />
                         </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onEquipSpell(safeActiveSlot, spell.id)}
-                            className={`flex-1 py-1.5 rounded text-xs font-bold cursor-pointer ${
-                              isEquipped
-                                ? 'bg-[#173629] text-[#4ade80] border border-[#4ade80]/50'
-                                : 'bg-[#213054] hover:bg-[#2a3d6b] text-[#f4efe4]'
-                            }`}
-                          >
-                            {isEquipped ? `Gắn Lại Ô ${safeActiveSlot + 1}` : `Gắn Ô ${safeActiveSlot + 1}`}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={save.player.essence < masteryCost}
-                            onClick={() => onUpgradeMastery(spell.id)}
-                            className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer inline-flex items-center gap-1 ${
-                              save.player.essence >= masteryCost
-                                ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
-                                : 'bg-[#1a2236] text-[#6f82a3] cursor-not-allowed'
-                            }`}
-                          >
-                            <span>+Lv · {masteryCost}</span>
-                            <CurrencyIcon currency="essence" size="xs" />
-                          </button>
-                        </>
-                      )}
-                    </div>
+                      </div>
+                    )}
+                    {learned && onUpdateProgression && (
+                      <SpellEvolutionControls save={save} spellId={spell.id} onUpdate={onUpdateProgression} />
+                    )}
                   </div>
                 );
-              })}
+              })()}
+                {onUpdateProgression && (
+                  <details className="rounded-md border border-[#39475f] bg-[#151e30] px-2">
+                    <summary className="cursor-pointer py-1.5 text-xs font-semibold text-[#e6d6ad]">Chuyên môn bộ phép</summary>
+                    <BuildProgressionControls save={save} activeSlot={safeActiveSlot} onUpdate={onUpdateProgression} />
+                  </details>
+                )}
+              </div>
             </div>
           </div>
         ) : (

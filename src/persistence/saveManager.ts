@@ -15,7 +15,6 @@ import {
   ELEMENTAL_RUNE_BY_ELEMENT,
   MAX_TEMPER_CHARGES,
 } from '../content/itemization';
-import { SPELL_MAP } from '../content/spells';
 import { sanitizeRiftModifiers } from '../content/pveUpgrades';
 import { TALENT_NODE_MAP } from '../content/talents';
 import { ElementId, SaveGame } from '../core/types';
@@ -23,15 +22,13 @@ import { ensureUnlockedSlotsEquipped, getStarterPath } from '../sim/characterSta
 import { MAX_ENHANCE_LEVEL } from '../sim/crafting';
 import { sanitizeAscension, sanitizeFamiliar, sanitizeSlotRunes, sanitizeSpellEvolutions } from '../sim/progression';
 import { createDefaultBreakthroughCores, createDefaultSpellTomes } from '../sim/talentTree';
+import {
+  commitSaveStorage, matchesStoredSave, readSaveStorage, SAVE_CONFLICT, SAVE_UNAVAILABLE, withSaveAccess,
+} from './saveStorage';
+import type { SaveBackups, SaveStorage, SaveWriteResult } from './saveStorage';
+import { checkSaveContents, isSaveRecord } from './saveValidation';
 
 export const CURRENT_SAVE_VERSION = 4;
-const IDB_NAME = 'elemental_saga_db';
-const IDB_STORE = 'saves';
-const IDB_KEY = 'primary_save';
-const IDB_BACKUP_KEY = 'migration_backup';
-const IDB_PRE_IMPORT_KEY = 'pre_import_backup';
-const IDB_CORRUPT_KEY = 'corrupt_backup';
-const LS_FALLBACK_KEY = 'elemental_saga_save_v2';
 
 export function createInitialSave(nowMs = Date.now(), starterElement: ElementId = 'fire'): SaveGame {
   const starter = getStarterPath(starterElement);
@@ -199,89 +196,42 @@ export function createInitialSave(nowMs = Date.now(), starterElement: ElementId 
   };
 }
 
-export function validateSaveGame(data: unknown): data is SaveGame {
-  if (!data || typeof data !== 'object') return false;
-  const s = data as Partial<SaveGame>;
-  return Boolean(
-    s.metadata &&
-      typeof s.metadata.saveVersion === 'number' &&
-      s.player &&
-      typeof s.player.level === 'number' &&
-      s.magic &&
-      Array.isArray(s.magic.equippedSpells) &&
-      s.inventory &&
-      Array.isArray(s.inventory.items) &&
-      s.progression &&
-      Array.isArray(s.progression.unlockedAreas),
-  );
+interface SaveInspection {
+  save: SaveGame | null;
+  error?: string;
+  future?: boolean;
 }
 
-/**
- * Strict content validation for imported saves (GDD §13.4): rejects negative values,
- * duplicate item IDs, dangling equipment references and unknown spells.
- * Returns a player-readable error, or null when the save is acceptable.
- */
+function inspectSave(value: unknown): SaveInspection {
+  if (!isSaveRecord(value) || !isSaveRecord(value.metadata)) {
+    return { save: null, error: 'Tệp lưu không đúng cấu trúc Elemental Saga.' };
+  }
+  const version = value.metadata.saveVersion;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 2) {
+    return { save: null, error: 'Phiên bản bản lưu không hợp lệ hoặc không được hỗ trợ.' };
+  }
+  if (version > CURRENT_SAVE_VERSION) {
+    return {
+      save: null,
+      error: 'Bản lưu được tạo bằng phiên bản game mới hơn. Hãy mở bằng phiên bản tương thích.',
+      future: true,
+    };
+  }
+  const rawError = checkSaveContents(value, false, version === CURRENT_SAVE_VERSION);
+  if (rawError) return { save: null, error: rawError };
+  try {
+    const save = migrateSaveGame(value as unknown as SaveGame);
+    const error = findSaveIntegrityError(save);
+    return error ? { save: null, error } : { save };
+  } catch {
+    return { save: null, error: 'Không thể đọc các trường trong bản lưu.' };
+  }
+}
+
 export function findSaveIntegrityError(save: SaveGame): string | null {
-  const p = save.player;
-  if (!Number.isFinite(p.level) || p.level < 1 || p.level > 100) {
-    return 'Cấp độ nhân vật không hợp lệ (phải từ 1 đến 100).';
-  }
-  for (const [label, value] of [
-    ['EXP', p.exp],
-    ['Tinh Hoa', p.essence],
-    ['Bụi Thánh Quang', p.holyDust],
-    ['Mảnh Tinh Tú', p.astralShards],
-  ] as const) {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-      return `Giá trị ${label} bị âm hoặc không hợp lệ.`;
-    }
-  }
-  for (const [el, amount] of Object.entries(save.inventory.materials ?? {})) {
-    if (typeof amount !== 'number' || amount < 0) return `Nguyên liệu ${el} bị âm.`;
-  }
-  for (const [el, amount] of Object.entries(save.inventory.breakthroughCores ?? {})) {
-    if (typeof amount !== 'number' || amount < 0) return `Lõi đột phá ${el} bị âm.`;
-  }
-  for (const [tome, amount] of Object.entries(save.inventory.spellTomes ?? {})) {
-    if (typeof amount !== 'number' || amount < 0) return `Cổ thư ${tome} bị âm.`;
-  }
-  for (const [runeId, amount] of Object.entries(save.inventory.runes ?? {})) {
-    if (typeof amount !== 'number' || amount < 0) return `Cổ ngữ ${runeId} bị âm.`;
-  }
-  if (typeof save.inventory.runeHammers === 'number' && save.inventory.runeHammers < 0) {
-    return 'Số lượng Búa Cổ Ngữ bị âm.';
-  }
-  if (typeof save.inventory.restoreStones === 'number' && save.inventory.restoreStones < 0) {
-    return 'Số lượng Tinh Thạch Phục Hồi bị âm.';
-  }
-  if (typeof save.inventory.pinnacleKeys === 'number' && save.inventory.pinnacleKeys < 0) {
-    return 'Số lượng Chìa Khóa Thủ Hộ bị âm.';
-  }
-  if (
-    save.progression.restedInsight &&
-    (typeof save.progression.restedInsight.remainingSeconds !== 'number' ||
-      save.progression.restedInsight.remainingSeconds < 0)
-  ) {
-    return 'Thời gian Tĩnh Tâm bị âm hoặc không hợp lệ.';
-  }
-
-  const uids = new Set<string>();
-  for (const item of save.inventory.items) {
-    if (!item || typeof item.uid !== 'string') return 'Có vật phẩm thiếu mã định danh.';
-    if (uids.has(item.uid)) return `Trùng mã vật phẩm: ${item.uid}.`;
-    uids.add(item.uid);
-    if (item.enhanceLevel < 0 || item.itemLevel < 1) return `Vật phẩm ${item.name} có chỉ số âm.`;
-  }
-  for (const uid of Object.values(save.inventory.equipped ?? {})) {
-    if (uid && !uids.has(uid)) return 'Trang bị đang đeo không tồn tại trong túi đồ.';
-  }
-
-  if (save.magic.equippedSpells.length > 5) return 'Trang bị quá 5 phép.';
-  for (const spellId of save.magic.equippedSpells) {
-    if (!SPELL_MAP[spellId]) return `Phép không tồn tại: ${spellId}.`;
-  }
-  return null;
+  return checkSaveContents(save as unknown as Record<string, unknown>, true);
 }
+
 
 export function migrateSaveGame(raw: SaveGame): SaveGame {
   const base = createInitialSave(raw.metadata?.createdAt ?? Date.now(), raw.player?.starterElement ?? 'fire');
@@ -324,7 +274,6 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
       ...base.metadata,
       ...raw.metadata,
       saveVersion: CURRENT_SAVE_VERSION,
-      updatedAt: Date.now(),
     },
     player: {
       ...base.player,
@@ -443,193 +392,164 @@ export function migrateSaveGame(raw: SaveGame): SaveGame {
   };
 }
 
-// One shared connection for the whole session (re-opened only if the browser closes it)
-let dbPromise: Promise<IDBDatabase | null> | null = null;
-
-function openDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
-        }
-      };
-      req.onsuccess = () => {
-        const db = req.result;
-        db.onclose = () => {
-          dbPromise = null;
-        };
-        db.onversionchange = () => {
-          db.close();
-          dbPromise = null;
-        };
-        resolve(db);
-      };
-      req.onerror = () => {
-        dbPromise = null;
-        resolve(null);
-      };
-    } catch {
-      dbPromise = null;
-      resolve(null);
-    }
-  });
-  return dbPromise;
-}
-
-async function idbGet<T>(key: string): Promise<T | null> {
-  const db = await openDb();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(key);
-      req.onsuccess = () => resolve((req.result as T) ?? null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function idbSet(key: string, value: unknown): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}
-
-export interface LoadSaveResult {
+export interface LoadSaveResult<T> {
   save: SaveGame;
   isExisting: boolean;
-  /** Primary save was unreadable but a backup copy was restored. */
   recoveredFromBackup?: boolean;
-  /** Every stored copy was unreadable: the raw data the player can still export. Writes stay blocked. */
-  corruptRaw?: unknown;
+  report?: T;
+  error?: string;
+  blocked?: { raw: unknown; reason: string; canReset: boolean };
 }
 
-// While a corrupt save awaits the player's decision, nothing may overwrite it (GDD §13.5)
-let writesBlocked = false;
+type OfflineClaim<T> = (save: SaveGame, now: number) => { save: SaveGame; report: T } | null;
 
-function readLocalStorageSave(): unknown {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const str = localStorage.getItem(LS_FALLBACK_KEY);
-    return str ? JSON.parse(str) : null;
-  } catch {
-    // Unparsable JSON: keep the raw string so the player can still export it
-    return localStorage.getItem(LS_FALLBACK_KEY);
-  }
+let observedPrimary: unknown;
+let blocked: LoadSaveResult<unknown>['blocked'];
+let replaceGeneration = 0;
+let offlineClaimPending = false;
+
+function copiesInRecoveryOrder(storage: SaveStorage) {
+  return [
+    storage.usesMirror ? storage.database?.primary : storage.local?.primary,
+    storage.copies.previous,
+    storage.copies.migration,
+  ];
 }
 
-export async function loadSaveGame(): Promise<LoadSaveResult> {
-  const primary: unknown = (await idbGet<unknown>(IDB_KEY)) ?? readLocalStorageSave();
-  if (!primary) {
-    return { save: createInitialSave(), isExisting: false };
-  }
+async function readAndRecover<T>(claim?: OfflineClaim<T>): Promise<LoadSaveResult<T>> {
+  const storage = await readSaveStorage();
+  const primary = storage.primary;
+  observedPrimary = primary;
+  blocked = undefined;
+  offlineClaimPending = false;
 
-  if (validateSaveGame(primary)) {
-    if (primary.metadata.saveVersion < CURRENT_SAVE_VERSION) {
-      await idbSet(IDB_BACKUP_KEY, primary);
-      const migrated = migrateSaveGame(primary);
-      await persistSaveGame(migrated);
-      return { save: migrated, isExisting: true };
-    }
-    return { save: migrateSaveGame(primary), isExisting: true };
-  }
-
-  // Primary copy is damaged: try the migration backup, then the localStorage mirror
-  const candidates: unknown[] = [await idbGet<unknown>(IDB_BACKUP_KEY), readLocalStorageSave()];
-  for (const candidate of candidates) {
-    if (validateSaveGame(candidate)) {
-      await idbSet(IDB_CORRUPT_KEY, primary);
-      const restored = migrateSaveGame(candidate);
-      await persistSaveGame(restored);
-      return { save: restored, isExisting: true, recoveredFromBackup: true };
+  let inspected = inspectSave(primary);
+  const backups: SaveBackups = {};
+  let recoveredFromBackup = false;
+  if (!inspected.save && !inspected.future) {
+    for (const copy of copiesInRecoveryOrder(storage)) {
+      const candidate = inspectSave(copy);
+      if (candidate.save) {
+        inspected = candidate;
+        recoveredFromBackup = true;
+        if (primary !== undefined) backups.corrupt = primary;
+        break;
+      }
     }
   }
 
-  writesBlocked = true;
-  return { save: createInitialSave(), isExisting: false, corruptRaw: primary };
-}
-
-/** Player chose to start over after a corrupt save: archive the broken data, then allow writes again. */
-export async function archiveCorruptSaveAndUnblock(corruptRaw: unknown): Promise<void> {
-  await idbSet(IDB_CORRUPT_KEY, corruptRaw);
-  writesBlocked = false;
-}
-
-/** Keeps a copy of the current save before an import overwrites it (GDD §13.4). */
-export async function backupBeforeImport(current: SaveGame): Promise<void> {
-  await idbSet(IDB_PRE_IMPORT_KEY, current);
-}
-
-// Writes run strictly in call order so an older snapshot can never land after a newer one
-let writeChain: Promise<void> = Promise.resolve();
-
-export function persistSaveGame(save: SaveGame): Promise<void> {
-  if (writesBlocked) return writeChain;
-  writeChain = writeChain.then(() => writeSave(save));
-  return writeChain;
-}
-
-async function writeSave(save: SaveGame): Promise<void> {
-  const stamped: SaveGame = {
-    ...save,
-    metadata: {
-      ...save.metadata,
-      updatedAt: Date.now(),
-    },
-    idle: {
-      ...save.idle,
-      lastLogoutAt: Date.now(),
-    },
-  };
-  await idbSet(IDB_KEY, stamped);
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(stamped));
-    } catch {
-      // Ignore quota errors
+  if (!inspected.save) {
+    if (primary === undefined) {
+      return {
+        save: createInitialSave(),
+        isExisting: false,
+        error: !storage.database && !storage.local ? SAVE_UNAVAILABLE : undefined,
+      };
     }
+    blocked = { raw: primary, reason: inspected.error!, canReset: !inspected.future };
+    return { save: createInitialSave(), isExisting: false, blocked };
   }
+  if (!recoveredFromBackup && (primary as SaveGame).metadata.saveVersion < CURRENT_SAVE_VERSION) {
+    backups.migration = primary;
+  }
+
+  const now = Date.now();
+  const applied = claim?.(inspected.save, now);
+  if (applied || recoveredFromBackup || backups.migration !== undefined) {
+    const next = applied ? { ...applied.save, idle: { ...applied.save.idle, lastLogoutAt: now } } : inspected.save;
+    const committed = await commitSaveStorage(storage, next, backups);
+    if (!committed.save) {
+      offlineClaimPending = Boolean(applied);
+      if (recoveredFromBackup) {
+        blocked = { raw: primary ?? inspected.save, reason: committed.error, canReset: false };
+        return { save: createInitialSave(), isExisting: false, error: committed.error, blocked };
+      }
+      return { save: inspected.save, isExisting: true, error: committed.error };
+    }
+    observedPrimary = committed.save;
+    return { save: committed.save, isExisting: true, recoveredFromBackup, report: applied?.report };
+  }
+  return { save: inspected.save, isExisting: true };
+}
+
+export function loadSaveGame<T>(claim?: OfflineClaim<T>): Promise<LoadSaveResult<T>> {
+  return withSaveAccess(async () => {
+    const result = await readAndRecover(claim);
+    // An IndexedDB compare-and-write can lose a race on browsers without Web Locks.
+    return result.error === SAVE_CONFLICT ? readAndRecover(claim) : result;
+  }).catch(() => ({ save: createInitialSave(), isExisting: false, error: SAVE_UNAVAILABLE }));
+}
+
+function setLogoutTime(save: SaveGame): SaveGame {
+  return { ...save, idle: { ...save.idle, lastLogoutAt: Date.now() } };
+}
+
+export function persistSaveGame(save: SaveGame): Promise<SaveWriteResult | null> {
+  const generation = replaceGeneration;
+  return withSaveAccess(async () => {
+    if (generation !== replaceGeneration) return null;
+    if (blocked) return { error: blocked.reason };
+    const storage = await readSaveStorage();
+    if (!storage.database && !storage.local) return { error: SAVE_UNAVAILABLE };
+    if (!matchesStoredSave(storage, observedPrimary)) return { error: SAVE_CONFLICT };
+    const result = await commitSaveStorage(storage, offlineClaimPending ? save : setLogoutTime(save));
+    if (result.save) observedPrimary = result.save;
+    return result;
+  }).catch(() => ({ error: SAVE_UNAVAILABLE }));
 }
 
 export function exportSaveToJson(save: SaveGame): string {
   return JSON.stringify(save, null, 2);
 }
 
-export function parseImportedSave(jsonText: string): { save: SaveGame | null; error?: string } {
+export function parseImportedSave(jsonText: string): SaveInspection {
   try {
-    const parsed = JSON.parse(jsonText);
-    if (!validateSaveGame(parsed)) {
-      return { save: null, error: 'Tệp lưu không đúng cấu trúc Elemental Saga.' };
-    }
-    const migrated = migrateSaveGame(parsed);
-    const integrityError = findSaveIntegrityError(migrated);
-    if (integrityError) {
-      return { save: null, error: `Tệp lưu bị từ chối: ${integrityError}` };
-    }
-    return { save: migrated };
+    return inspectSave(JSON.parse(jsonText));
   } catch {
     return { save: null, error: 'Định dạng JSON không hợp lệ.' };
   }
 }
 
-export async function resetSaveGame(starterElement: ElementId = 'fire'): Promise<SaveGame> {
-  const fresh = createInitialSave(Date.now(), starterElement);
-  await persistSaveGame(fresh);
-  return fresh;
+type ReplaceSave = (storage: SaveStorage) =>
+  { save: SaveGame; backups?: SaveBackups } | { error: string; save?: never };
+
+function replaceStoredSave(replace: ReplaceSave, recover = false): Promise<SaveWriteResult> {
+  return withSaveAccess(async () => {
+    if (blocked && (!recover || !blocked.canReset)) return { error: blocked.reason };
+    const storage = await readSaveStorage();
+    if (!storage.database && !storage.local) return { error: SAVE_UNAVAILABLE };
+    if (!matchesStoredSave(storage, observedPrimary)) return { error: SAVE_CONFLICT };
+    const next = replace(storage);
+    if (!next.save) return { error: next.error };
+    const result = await commitSaveStorage(storage, setLogoutTime(next.save), next.backups);
+    if (result.save) {
+      observedPrimary = result.save;
+      blocked = undefined;
+      offlineClaimPending = false;
+      replaceGeneration += 1;
+    }
+    return result;
+  }).catch(() => ({ error: SAVE_UNAVAILABLE }));
+}
+
+export function importSaveGame(text: string, current: SaveGame): Promise<SaveWriteResult> {
+  const parsed = parseImportedSave(text);
+  if (!parsed.save) return Promise.resolve({ error: parsed.error! });
+  const save = parsed.save;
+  return replaceStoredSave(() => ({ save, backups: { previous: current } }));
+}
+
+export function restorePreviousSave(current: SaveGame): Promise<SaveWriteResult> {
+  return replaceStoredSave((storage) => {
+    const { save } = inspectSave(storage.copies.previous);
+    return save ? { save, backups: { previous: current } }
+      : { error: 'Chưa có bản sao hợp lệ trước lần nhập hoặc khôi phục để nạp lại.' };
+  });
+}
+
+export function resetSaveGame(starterElement: ElementId = 'fire'): Promise<SaveWriteResult> {
+  return replaceStoredSave((storage) => ({
+    save: createInitialSave(Date.now(), starterElement),
+    backups: blocked ? { corrupt: storage.primary } : undefined,
+  }), true);
 }

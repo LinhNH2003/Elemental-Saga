@@ -49,14 +49,13 @@ import {
   TowerMutatorId,
 } from './core/types';
 import {
-  archiveCorruptSaveAndUnblock,
-  backupBeforeImport,
   createInitialSave,
   exportSaveToJson,
+  importSaveGame,
   loadSaveGame,
-  parseImportedSave,
   persistSaveGame,
   resetSaveGame,
+  restorePreviousSave,
 } from './persistence/saveManager';
 import { FloatingCallout, GameViewportEngine } from './scene/GameViewport';
 import {
@@ -316,10 +315,13 @@ function applyOfflineReport(
 export function App() {
   const [starterElement, setStarterElement] = useState<ElementId>('fire');
   const [save, setSave] = useState<SaveGame>(() => createInitialSave(Date.now(), 'fire'));
+  const [saveReady, setSaveReady] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('Đang đọc bản lưu…');
   const [hasExistingSave, setHasExistingSave] = useState(false);
   const [shellState, setShellState] = useState<GameShellState>('title');
   const [sceneMode, setSceneMode] = useState<ActiveSceneMode>('sanctum');
   const [activePanel, setActivePanel] = useState<HubPanelId>('none');
+  const [inventoryInitialTab, setInventoryInitialTab] = useState<'gear' | 'stats'>('gear');
   const [forgeTarget, setForgeTarget] = useState<{ tab: ForgeTab; itemUid?: string } | null>(null);
   const [revealedChestUid, setRevealedChestUid] = useState<string | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -330,7 +332,7 @@ export function App() {
   const [offlineReport, setOfflineReport] = useState<OfflineReport | null>(null);
   const [floatingCallouts, setFloatingCallouts] = useState<FloatingCallout[]>([]);
   const [toastText, setToastText] = useState<string | null>(null);
-  const [corruptSaveRaw, setCorruptSaveRaw] = useState<unknown>(undefined);
+  const [blockedSave, setBlockedSave] = useState<{ raw: unknown; reason: string; canReset: boolean }>();
   const [inDungeonBagOpen, setInDungeonBagOpen] = useState(false);
   const [lootFeed, setLootFeed] = useState<LootFeedEntry[]>([]);
 
@@ -338,8 +340,11 @@ export function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<GameViewportEngine | null>(null);
   const combatSimRef = useRef<CombatSimulation | null>(null);
+  const equippedRef = useRef(save.inventory.equipped);
   const lastCombatReqRef = useRef<ActiveCombatRequest | null>(null);
   const saveRef = useRef<SaveGame>(save);
+  const saveStatusRequest = useRef(0);
+  const lastSaveError = useRef<string | undefined>(undefined);
   const shellStateRef = useRef<GameShellState>(shellState);
   const sceneModeRef = useRef<ActiveSceneMode>(sceneMode);
   const activePanelRef = useRef<HubPanelId>(activePanel);
@@ -362,13 +367,20 @@ export function App() {
   const manualChannelBtnRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
 
-  saveRef.current = save;
   shellStateRef.current = shellState;
   sceneModeRef.current = sceneMode;
   activePanelRef.current = activePanel;
   inDungeonBagRef.current = inDungeonBagOpen;
 
   const stats = useMemo(() => computePlayerStats(save), [save]);
+  useEffect(() => {
+    if (equippedRef.current === save.inventory.equipped) return;
+    equippedRef.current = save.inventory.equipped;
+    const sim = combatSimRef.current;
+    if (!sim) return;
+    sim.hotUpdatePlayerStats(stats, save.player.level, false);
+    setCombatSnapshot(sim.getSnapshot());
+  }, [save.inventory.equipped, save.player.level, stats]);
   const unspentAttrPoints = useMemo(() => {
     const attrs = save.player.attributes ?? DEFAULT_PLAYER_ATTRIBUTES;
     return Math.max(0, totalAttributePointsForLevel(save.player.level) - spentAttributePoints(attrs));
@@ -388,14 +400,35 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToastText(null), 2600);
   }, []);
 
-  const commitSave = useCallback((updater: (prev: SaveGame) => SaveGame) => {
-    setSave((prev) => {
-      const next = updater(prev);
-      saveRef.current = next;
-      void persistSaveGame(next);
-      return next;
+  const reportSaveFailure = useCallback((error: string) => {
+    setSaveNotice(error);
+    if (lastSaveError.current !== error) {
+      lastSaveError.current = error;
+      showToast(error);
+    }
+  }, [showToast]);
+
+  const saveProgress = useCallback((snapshot: SaveGame) => {
+    const request = ++saveStatusRequest.current;
+    if (!lastSaveError.current) setSaveNotice('Đang lưu tiến trình…');
+    void persistSaveGame(snapshot).then((result) => {
+      if (!result || request !== saveStatusRequest.current) return;
+      if (result.error) reportSaveFailure(result.error);
+      else {
+        lastSaveError.current = undefined;
+        setSaveNotice('Tiến trình đã được lưu trên thiết bị này.');
+      }
     });
-  }, []);
+  }, [reportSaveFailure]);
+
+  const commitSave = useCallback((updater: (prev: SaveGame) => SaveGame) => {
+    const previous = saveRef.current;
+    const next = updater(previous);
+    if (next === previous) return;
+    saveRef.current = next;
+    setSave(next);
+    saveProgress(next);
+  }, [saveProgress]);
   const openEquipmentForge = (itemUid: string) => {
     setForgeTarget({ tab: 'enhance', itemUid });
     setActivePanel('forge');
@@ -734,38 +767,32 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const autoStart = params.get('autostart') === '1';
 
-    loadSaveGame().then((result) => {
+    loadSaveGame((loaded, now) => {
+      const report = calculateOfflineRewards(loaded, now);
+      return report ? applyOfflineReport(loaded, report, now) : null;
+    }).then((result) => {
       if (!active) return;
-      let loaded = result.save;
-      const { isExisting } = result;
+      const { save: loaded, isExisting } = result;
 
-      if (result.corruptRaw !== undefined) setCorruptSaveRaw(result.corruptRaw);
+      setBlockedSave(result.blocked);
+      if (result.error) reportSaveFailure(result.error);
+      else setSaveNotice(isExisting ? 'Đã nạp bản lưu trên thiết bị này.' : 'Tiến trình sẽ được lưu khi bạn bắt đầu.');
       if (result.recoveredFromBackup) {
         showToast('Save chính bị lỗi — đã khôi phục từ bản sao lưu gần nhất.');
       }
-
-      // Credit offline rewards and persist BEFORE showing the report, so a reload can never claim twice
-      if (isExisting) {
-        const nowMs = Date.now();
-        const report = calculateOfflineRewards(loaded, nowMs);
-        if (report) {
-          const applied = applyOfflineReport(loaded, report, nowMs);
-          loaded = applied.save;
-          void persistSaveGame(loaded);
-          setOfflineReport(applied.report);
-        }
-      }
+      if (result.report) setOfflineReport(result.report);
 
       setSave(loaded);
       saveRef.current = loaded;
       setStarterElement(loaded.player.starterElement ?? 'fire');
       setHasExistingSave(isExisting);
+      setSaveReady(true);
       soundEngine.setMuted(loaded.settings.muted);
       soundEngine.setVolume(loaded.settings.sfxVolume ?? 0.85);
       viewportRef.current?.setAnimationQuality(loaded.settings.animationQuality);
       viewportRef.current?.setScreenShakeEnabled(loaded.settings.screenShake ?? true);
 
-      if (autoStart) {
+      if (autoStart && !result.blocked) {
         document.body.dataset.state = 'playing';
         setShellState('playing');
       }
@@ -774,7 +801,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [showToast]);
+  }, [reportSaveFailure, showToast]);
 
   // Handle Battle Completion (Awards, Level-Up, Unlocks, Frozen Summary Snapshot)
   const finalizeCombatOutcome = useCallback(
@@ -1508,6 +1535,7 @@ export function App() {
 
   const handleSelectStarterElement = useCallback(
     (element: ElementId) => {
+      if (!saveReady || blockedSave) return;
       setStarterElement(element);
       if (!hasExistingSave) {
         const fresh = createInitialSave(Date.now(), element);
@@ -1515,25 +1543,27 @@ export function App() {
         saveRef.current = fresh;
       }
     },
-    [hasExistingSave],
+    [blockedSave, hasExistingSave, saveReady],
   );
 
   const handleStartFromTitle = useCallback(() => {
+    if (!saveReady || blockedSave) return;
     void requestLandscapeLock();
     if (!hasExistingSave) {
-      void persistSaveGame(saveRef.current);
+      saveProgress(saveRef.current);
       setHasExistingSave(true);
     }
     document.body.dataset.state = 'playing';
     setShellState('playing');
     setSceneMode('sanctum');
     viewportRef.current?.setSceneMode('sanctum');
-  }, [hasExistingSave]);
+  }, [blockedSave, hasExistingSave, saveProgress, saveReady]);
 
   const handleQuickTowerExplore = useCallback(() => {
+    if (!saveReady || blockedSave) return;
     void requestLandscapeLock();
     if (!hasExistingSave) {
-      void persistSaveGame(saveRef.current);
+      saveProgress(saveRef.current);
       setHasExistingSave(true);
     }
     const floor = Math.max(1, saveRef.current.progression.highestTowerFloor ?? 1);
@@ -1544,7 +1574,7 @@ export function App() {
       bossId: theme.boss.id,
       towerFloor: floor,
     });
-  }, [hasExistingSave, startCombat]);
+  }, [blockedSave, hasExistingSave, saveProgress, saveReady, startCombat]);
 
   const syncTowerRoute = useCallback((sim: CombatSimulation, previousFloor: number) => {
     const events = sim.drainRewardEvents();
@@ -1599,7 +1629,7 @@ export function App() {
 
   const handleCycleTarget = useCallback(() => {
     const sim = combatSimRef.current;
-    if (!sim) return;
+    if (!sim?.isDungeonMode()) return;
     sim.cycleTarget();
     setCombatSnapshot(sim.getSnapshot());
   }, []);
@@ -1685,7 +1715,7 @@ export function App() {
       setShellState('paused');
     };
     const flushSave = () => {
-      if (shellStateRef.current !== 'title') void persistSaveGame(saveRef.current);
+      if (shellStateRef.current !== 'title') saveProgress(saveRef.current);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
@@ -1710,11 +1740,16 @@ export function App() {
       portraitTouch.removeEventListener('change', onOrientation);
       window.clearInterval(heartbeat);
     };
-  }, []);
+  }, [saveProgress]);
+
+  useEffect(() => {
+    if (shellState === 'paused') saveProgress(saveRef.current);
+  }, [saveProgress, shellState]);
 
   // Global keyboard controls + focus/blur safety (clear held keys on blur)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const isTextField =
         target &&
@@ -1727,6 +1762,7 @@ export function App() {
 
       if (curShell === 'title') {
         if (e.code === 'Enter' || e.code === 'Space') {
+          if (target?.closest('button, a[href]')) return;
           e.preventDefault();
           handleStartFromTitle();
         }
@@ -1799,13 +1835,9 @@ export function App() {
 
       if (inDungeonBagRef.current || target?.closest('[role="dialog"], [data-game-input-scope="ui"]')) return;
 
-      if (e.code === 'Tab') {
-        const sim = combatSimRef.current;
-        if (!e.shiftKey && !target?.matches('button, a[href], [tabindex]') && sim?.isDungeonMode()) {
-          e.preventDefault();
-          sim.cycleTarget();
-          setCombatSnapshot(sim.getSnapshot());
-        }
+      if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey && combatSimRef.current?.isDungeonMode()) {
+        e.preventDefault();
+        if (!e.repeat) handleCycleTarget();
         return;
       }
 
@@ -1889,7 +1921,7 @@ export function App() {
       window.removeEventListener('blur', clearHeld);
       document.removeEventListener('visibilitychange', clearHeld);
     };
-  }, [handleStartFromTitle, showToast, startCombat, toggleMute]);
+  }, [handleCycleTarget, handleStartFromTitle, showToast, startCombat, toggleMute]);
 
   // Quest & Achievement Progress Evaluators
   const getQuestProgress = useCallback(
@@ -2893,26 +2925,18 @@ export function App() {
   // Inventory & Relic Actions (also hot-update live combat stats when equipped mid-dungeon!)
   const handleEquipItem = useCallback(
     (uid: string) => {
-      let nextSaveSnapshot: SaveGame | null = null;
       commitSave((prev) => {
         const item = prev.inventory.items.find((i) => i.uid === uid);
-        if (!item) return prev;
+        if (!item || prev.inventory.equipped[item.slot] === uid) return prev;
         soundEngine.playForge();
-        const nextSave: SaveGame = {
+        return {
           ...prev,
           inventory: {
             ...prev.inventory,
             equipped: { ...prev.inventory.equipped, [item.slot]: item.uid },
           },
         };
-        nextSaveSnapshot = nextSave;
-        return nextSave;
       });
-      if (nextSaveSnapshot && combatSimRef.current) {
-        const updated = nextSaveSnapshot as SaveGame;
-        combatSimRef.current.hotUpdatePlayerStats(computePlayerStats(updated), updated.player.level, false);
-        setCombatSnapshot(combatSimRef.current.getSnapshot());
-      }
     },
     [commitSave],
   );
@@ -3121,50 +3145,61 @@ export function App() {
     downloadJson(exportSaveToJson(saveRef.current), 'elemental-saga-save.json');
   }, []);
 
-  const handleImportJson = useCallback(
-    (text: string): string | null => {
-      const { save: parsed, error } = parseImportedSave(text);
-      if (!parsed) return error ?? 'Không thể đọc dữ liệu.';
-      // Back up the current save before the import replaces it (GDD §13.4)
-      const previous = saveRef.current;
-      setSave(parsed);
-      saveRef.current = parsed;
-      void backupBeforeImport(previous).then(() => persistSaveGame(parsed));
-      showToast('Khôi phục dữ liệu Save Game thành công!');
-      return null;
-    },
-    [showToast],
-  );
+  const applySavedReplacement = useCallback((next: SaveGame) => {
+    saveStatusRequest.current += 1;
+    lastSaveError.current = undefined;
+    setSaveNotice('Tiến trình đã được lưu trên thiết bị này.');
+    saveRef.current = next;
+    setSave(next);
+    setStarterElement(next.player.starterElement ?? 'fire');
+    setHasExistingSave(true);
+    setOfflineReport(null);
+    soundEngine.setMuted(next.settings.muted);
+    soundEngine.setVolume(next.settings.sfxVolume);
+    viewportRef.current?.setAnimationQuality(next.settings.animationQuality);
+    viewportRef.current?.setScreenShakeEnabled(next.settings.screenShake);
+  }, []);
+
+  const handleImportJson = useCallback(async (text: string): Promise<string | null> => {
+    const result = await importSaveGame(text, saveRef.current);
+    if (!result.save) return result.error;
+    applySavedReplacement(result.save);
+    return null;
+  }, [applySavedReplacement]);
+
+  const handleRestorePreviousSave = useCallback(async (): Promise<string | null> => {
+    const result = await restorePreviousSave(saveRef.current);
+    if (!result.save) return result.error;
+    applySavedReplacement(result.save);
+    return null;
+  }, [applySavedReplacement]);
 
   // Corrupt save flow (GDD §13.5): the player decides; nothing is overwritten silently
   const handleExportCorruptSave = useCallback(() => {
-    const raw = corruptSaveRaw;
-    downloadJson(typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2), 'elemental-saga-save-loi.json');
-  }, [corruptSaveRaw]);
+    if (!blockedSave) return;
+    const raw = blockedSave.raw;
+    downloadJson(typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2), 'elemental-saga-save-can-khoi-phuc.json');
+  }, [blockedSave]);
 
-  const handleStartFreshAfterCorrupt = useCallback(() => {
-    const raw = corruptSaveRaw;
-    void archiveCorruptSaveAndUnblock(raw)
-      .then(() => resetSaveGame())
-      .then((fresh) => {
-        setSave(fresh);
-        saveRef.current = fresh;
-        setHasExistingSave(false);
-        setCorruptSaveRaw(undefined);
-        showToast('Đã cất bản lỗi và tạo tiến trình mới.');
-      });
-  }, [corruptSaveRaw, showToast]);
+  const handleStartFreshAfterCorrupt = useCallback(async (): Promise<string | null> => {
+    const result = await resetSaveGame();
+    if (!result.save) return result.error;
+    applySavedReplacement(result.save);
+    setHasExistingSave(false);
+    setBlockedSave(undefined);
+    showToast('Đã cất bản lỗi và tạo tiến trình mới.');
+    return null;
+  }, [applySavedReplacement, showToast]);
 
-  const handleResetSave = useCallback(() => {
-    void resetSaveGame('fire').then((fresh) => {
-      setSave(fresh);
-      saveRef.current = fresh;
-      setStarterElement('fire');
-      setHasExistingSave(false);
-      setActivePanel('none');
-      showToast('Đã khởi tạo lại tiến trình mới từ Cấp 1.');
-    });
-  }, [showToast]);
+  const handleResetSave = useCallback(async (): Promise<string | null> => {
+    const result = await resetSaveGame('fire');
+    if (!result.save) return result.error;
+    applySavedReplacement(result.save);
+    setHasExistingSave(false);
+    setActivePanel('none');
+    showToast('Đã khởi tạo lại tiến trình mới từ Cấp 1.');
+    return null;
+  }, [applySavedReplacement, showToast]);
 
   // Combat HUD interactive controls
   const handleToggleAuto = useCallback(() => {
@@ -3194,6 +3229,8 @@ export function App() {
     [commitSave],
   );
 
+  const inventoryShowsToast = shellState === 'playing' && (inDungeonBagOpen || activePanel === 'inventory');
+
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#0b0e17] text-[#f4efe4]">
       {/* Isolated Full-Viewport Three.js WebGL Mount (never re-mounted) */}
@@ -3204,7 +3241,7 @@ export function App() {
       />
 
       {/* Non-intrusive Action Toast */}
-      {toastText && (
+      {toastText && !inventoryShowsToast && (
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none bg-[#121a2e]/96 border border-[#e6b85c] text-[#fde047] px-3.5 py-2 rounded-lg text-xs font-bold shadow-xl max-w-[92vw] text-center ${
             sceneMode === 'combat' ? 'top-20 sm:top-24' : 'top-3'
@@ -3217,6 +3254,8 @@ export function App() {
       {/* TITLE SCREEN */}
       {shellState === 'title' && (
         <TitleScreen
+          saveLoading={!saveReady}
+          saveWarning={lastSaveError.current}
           hasExistingSave={hasExistingSave}
           playerLevel={save.player.level}
           highestTowerFloor={Math.max(1, save.progression.highestTowerFloor ?? 1)}
@@ -3239,7 +3278,11 @@ export function App() {
             hoverLabel={hoverLabel}
             unclaimedQuestCount={unclaimedQuestCount}
             unspentAttrPoints={unspentAttrPoints}
-            onSelectPanel={(panel) => setActivePanel(panel)}
+            onSelectPanel={(panel, inventoryTab = 'gear') => {
+              setInventoryInitialTab(inventoryTab);
+              setActivePanel(panel);
+            }}
+            onQuickTowerExplore={handleQuickTowerExplore}
             onToggleCollapse={() => setDockCollapsed((v) => !v)}
             onCycleCamera={() => {
               const label = viewportRef.current?.cycleCameraPreset();
@@ -3322,6 +3365,9 @@ export function App() {
 
           {activePanel === 'inventory' && (
             <InventoryRelicPanel
+              key={inventoryInitialTab}
+              initialTab={inventoryInitialTab}
+              notice={toastText}
               save={save}
               stats={stats}
               onEquipItem={handleEquipItem}
@@ -3362,6 +3408,7 @@ export function App() {
           {activePanel === 'settings' && (
             <SettingsSavePanel
               save={save}
+              saveNotice={saveNotice}
               showDevTools={IS_DEV}
               onChangeQuality={handleChangeQuality}
               onChangeSfxVolume={handleChangeSfxVolume}
@@ -3369,6 +3416,7 @@ export function App() {
               onChangeInterfaceSettings={(settings) => commitSave((prev) => ({ ...prev, settings: { ...prev.settings, ...settings } }))}
               onExportJson={handleExportJson}
               onImportJson={handleImportJson}
+              onRestorePreviousSave={handleRestorePreviousSave}
               onResetSave={handleResetSave}
               onClose={() => setActivePanel('none')}
             />
@@ -3453,6 +3501,7 @@ export function App() {
           save={save}
           stats={stats}
           inDungeon
+          notice={toastText}
           showDevTools={IS_DEV}
           onEquipItem={handleEquipItem}
           onDismantleItem={handleDismantleItem}
@@ -3477,6 +3526,8 @@ export function App() {
       {shellState === 'paused' && (
         <PauseModal
           inCombat={sceneMode === 'combat'}
+          saveNotice={saveNotice}
+          onExportSave={lastSaveError.current ? handleExportJson : undefined}
           onResume={() => {
             document.body.dataset.state = 'playing';
             setShellState('playing');
@@ -3512,10 +3563,11 @@ export function App() {
       <RotateDeviceOverlay />
 
       {/* CORRUPT SAVE DECISION (blocks play until the player chooses) */}
-      {corruptSaveRaw !== undefined && (
+      {blockedSave && (
         <CorruptSaveModal
+          reason={blockedSave.reason}
           onExportRaw={handleExportCorruptSave}
-          onStartFresh={handleStartFreshAfterCorrupt}
+          onStartFresh={blockedSave.canReset ? handleStartFreshAfterCorrupt : undefined}
         />
       )}
     </div>

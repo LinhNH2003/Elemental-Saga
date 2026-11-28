@@ -23,6 +23,11 @@
     background-color: #0b0e17;
     color: #f4efe4;
   }
+
+  :is(button, summary, [role="button"]):focus-visible {
+    outline: 2px solid #f0d899;
+    outline-offset: 2px;
+  }
 }
 
 .font-display {
@@ -82,20 +87,18 @@
   animation: rotate-device-hint 2.2s ease-in-out infinite alternate;
 }
 
-@keyframes skill-ready-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.72;
-  }
-  50% {
-    transform: scale(1.1);
-    opacity: 0.18;
-  }
+.combat-menu > button {
+  min-height: 44px;
+  padding-inline: 0.625rem;
+  border-radius: 0.5rem;
+  color: #e4eaf4;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
 }
 
-.animate-skill-ready {
-  animation: skill-ready-pulse 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+.combat-menu > button:hover {
+  background-color: #25354e;
 }
 
 @keyframes skill-tap-burst {
@@ -117,14 +120,8 @@
   0% {
     opacity: 0;
   }
-  14% {
-    opacity: 1;
-  }
-  38% {
-    opacity: 0.78;
-  }
-  55% {
-    opacity: 0.94;
+  20% {
+    opacity: 0.86;
   }
   100% {
     opacity: 0;
@@ -214,7 +211,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rotate-device-hint,
-  .animate-skill-ready,
   .animate-skill-burst,
   .animate-dodge-edge-shake,
   .boon-choice-card,

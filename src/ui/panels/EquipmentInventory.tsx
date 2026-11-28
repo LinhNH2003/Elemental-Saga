@@ -1,132 +1,222 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, LockKeyhole } from 'lucide-react';
 import { EQUIPMENT_SETS, RARITY_META, SLOT_LABELS } from '../../content/equipment';
 import { RUNES, UNIQUE_POWERS, findActiveRuneWord } from '../../content/itemization';
-import type { EquipmentSlot, ItemRarity, SaveGame } from '../../core/types';
-import { computeItemEffectivePower } from '../../sim/characterStats';
+import type { ComputedPlayerStats, EquipmentItem, EquipmentSlot, ItemRarity, SaveGame } from '../../core/types';
 import { getDismantleYield } from '../../sim/crafting';
-import { compareEquipmentItems, filterAndSortInventory, type InventorySortMode } from '../../sim/uiViewModels';
-import { ChoicePopover } from '../shared/CustomSelectors';
+import { getEquipmentCandidates, LOADOUT_STATS, loadoutStatValue, type LoadoutStat } from '../../sim/equipmentLoadout';
+import { compareEquipmentItems } from '../../sim/uiViewModels';
 import { ConfirmButton } from '../shared/ConfirmButton';
 import { EquipmentIconFrame } from '../shared/ItemArtwork';
 
-const SLOT_FILTERS = (Object.keys(SLOT_LABELS) as EquipmentSlot[]).map((value) => ({ value, label: SLOT_LABELS[value] }));
-const RARITY_FILTERS = (Object.keys(RARITY_META) as ItemRarity[]).map((value) => ({ value, label: RARITY_META[value].label }));
-const SORT_OPTIONS = [
-  { value: 'power', label: 'Lực Chiến ↓' }, { value: 'rarity', label: 'Phẩm Chất ↓' },
-  { value: 'level', label: 'Cấp Độ ↓' }, { value: 'recent', label: 'Mới Nhất' },
-] satisfies { value: InventorySortMode; label: string }[];
-const actionClass = 'min-h-10 rounded-lg border border-[#526284] bg-[#192642] px-2 py-1 text-xs font-bold hover:bg-[#273a62] disabled:opacity-45';
+type SortKey = 'power' | 'level' | 'recent' | LoadoutStat['key'];
 
-function deltaLabel(value: number) {
-  return value > 0 ? `+${value} ▲` : value < 0 ? `${value} ▼` : '0';
+const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+const selectClass = 'min-h-8 min-w-0 rounded-md border border-[#44516a] bg-[#182337] px-1.5 text-xs text-[#e4eaf4]';
+const actionClass = 'min-h-8 rounded-md border border-[#485773] bg-[#1b2840] px-2 py-1 text-xs font-semibold hover:bg-[#2a3a57] disabled:opacity-50';
+const columns = 'grid grid-cols-[minmax(0,1fr)_70px_65px] items-center gap-1.5 px-2 sm:gap-2.5 sm:px-3';
+
+function signed(value: number, suffix = '') {
+  return (value > 0 ? '+' : '') + number.format(value) + suffix;
 }
 
-export function EquipmentInventory({
-  inventory, selectedUid, onSelect, onEquip, onDismantle, onToggleLock, onOpenForge,
-}: {
-  inventory: SaveGame['inventory'];
-  selectedUid: string | null;
-  onSelect: (uid: string | null) => void;
+export function EquipmentInventory({ save, stats, slot, notice, onClose, onEquip, onDismantle, onToggleLock, onOpenForge }: {
+  save: SaveGame;
+  stats: ComputedPlayerStats;
+  slot: EquipmentSlot;
+  notice?: string | null;
+  onClose: () => void;
   onEquip: (uid: string) => void;
   onDismantle: (uid: string) => void;
   onToggleLock?: (uid: string) => void;
   onOpenForge?: (uid: string) => void;
 }) {
-  const [slot, setSlot] = useState<EquipmentSlot | 'all'>('all');
   const [rarity, setRarity] = useState<ItemRarity | 'all'>('all');
-  const [sort, setSort] = useState<InventorySortMode>('power');
-  const { items, equipped } = inventory;
-  const visible = filterAndSortInventory(items, equipped, slot, sort, rarity);
-  const selected = items.find((item) => item.uid === selectedUid) ?? visible[0]?.item;
-  const worn = Object.values(equipped).flatMap((uid) => {
-    const item = items.find((entry) => entry.uid === uid);
-    return item ? [item] : [];
-  });
-  const current = selected && worn.find((item) => item.slot === selected.slot);
-  const comparison = selected && compareEquipmentItems(selected, current, worn);
-  const word = selected && findActiveRuneWord(selected.sockets);
-  const unique = selected?.uniquePowerId ? UNIQUE_POWERS[selected.uniquePowerId] : undefined;
+  const [sort, setSort] = useState<SortKey>('power');
+  const [strongerOnly, setStrongerOnly] = useState(false);
+  const [selectedUid, setSelectedUid] = useState(save.inventory.equipped[slot]);
+  const [equippedUid, setEquippedUid] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const candidates = useMemo(() => getEquipmentCandidates(save, slot, stats), [save, slot, stats]);
+  const current = candidates.find((entry) => entry.equipped);
+  const metric = LOADOUT_STATS.find((stat) => stat.key === sort);
+  const visible = candidates.filter(({ item, power }) =>
+    (rarity === 'all' || item.rarity === rarity) && (!strongerOnly || power > (current?.power ?? 0)));
+  if (metric) {
+    visible.sort((a, b) => b.stats[metric.key] - a.stats[metric.key] || b.power - a.power);
+  } else if (sort === 'power') {
+    visible.sort((a, b) => b.power - a.power);
+  } else if (sort === 'level') {
+    visible.sort((a, b) => b.item.itemLevel - a.item.itemLevel || b.power - a.power);
+  }
+
+  const selected = visible.find(({ item }) => item.uid === selectedUid) ?? visible[0];
+  const item = selected?.item;
+  const allEquipped = save.inventory.items.filter((entry) => save.inventory.equipped[entry.slot] === entry.uid);
+  const setChanges = item && !selected.equipped ? compareEquipmentItems(item, current?.item, allEquipped).setChanges : [];
+  const word = item && findActiveRuneWord(item.sockets);
+  const unique = item?.uniquePowerId ? UNIQUE_POWERS[item.uniquePowerId] : undefined;
+  const status = equippedUid === current?.item.uid ? `Đã mặc ${current?.item.name}` : notice;
+
+  useEffect(() => {
+    const worn = dialogRef.current?.querySelector<HTMLButtonElement>('[data-worn="true"]');
+    (worn ?? backRef.current)?.focus();
+  }, []);
+
+  const equip = (candidate: EquipmentItem) => {
+    setSelectedUid(candidate.uid);
+    setEquippedUid(candidate.uid);
+    setStrongerOnly(false);
+    onEquip(candidate.uid);
+    dialogRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"][data-gear-item]')?.focus();
+  };
+
   return (
-    <section aria-label="Túi Đồ">
-      <div className="grid grid-cols-3 gap-1.5">
-        <ChoicePopover label="Lọc theo ô trang bị" value={slot} onChange={setSlot}
-          options={[{ value: 'all', label: 'Mọi ô' }, ...SLOT_FILTERS]} />
-        <ChoicePopover label="Lọc theo phẩm chất" value={rarity} onChange={setRarity}
-          options={[{ value: 'all', label: 'Mọi phẩm chất' }, ...RARITY_FILTERS]} />
-        <ChoicePopover label="Sắp xếp trang bị" value={sort} onChange={setSort} options={SORT_OPTIONS} />
-      </div>
-      <div className="mt-2 grid grid-cols-4 gap-1.5 xl:grid-cols-5">
-        {visible.map(({ item, equipped: isWorn }) => {
-          const compareTo = worn.find((entry) => entry.slot === item.slot);
-          const upgrade = !compareTo || computeItemEffectivePower(item) > computeItemEffectivePower(compareTo);
-          return (
-            <button key={item.uid} type="button" aria-label={item.name} aria-pressed={selected?.uid === item.uid}
-              title={item.name} onClick={() => onSelect(item.uid)}
-              className="relative flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg border border-[#344568] bg-[#101829] px-0.5 py-1 aria-pressed:border-[#e6b85c] aria-pressed:bg-[#26334d]">
-              <EquipmentIconFrame slot={item.slot} rarity={item.rarity} enhanceLevel={item.enhanceLevel}
-                elementAccent={item.engraving?.element ?? item.elementBias} setId={item.setId} size="sm" name={item.name} />
-              <span className="w-full truncate text-[9px] font-bold" style={{ color: RARITY_META[item.rarity].colorHex }}>
-                {isWorn ? 'Đang đeo' : item.name}
-              </span>
-              <span aria-hidden="true" className="absolute left-0.5 top-0.5 text-[9px]"
-                style={{ color: EQUIPMENT_SETS[item.setId].colorHex }}>{item.locked ? '🔒' : '●'}</span>
-              {upgrade && <span className="absolute right-0.5 top-0.5 text-[11px] font-bold text-[#86efac]" aria-label="Nâng cấp">▲</span>}
-            </button>
-          );
-        })}
-      </div>
-      {visible.length === 0 && <p className="my-2 text-xs text-[#a9bbd6]">Không có trang bị phù hợp.</p>}
-      {selected && comparison && (
-        <div data-testid="equipment-inspector" className="mt-2 rounded-xl border border-[#344568] bg-[#101829] p-2.5 text-xs text-[#cbd8ed]">
-          <div className="flex flex-wrap items-baseline justify-between gap-1">
-            <h3 className="text-sm font-bold" style={{ color: RARITY_META[selected.rarity].colorHex }}>{selected.name}</h3>
-            <span className="font-bold">
-              Lực {computeItemEffectivePower(selected)} <span className={comparison.powerDelta < 0 ? 'text-[#fda4af]' : comparison.powerDelta > 0 ? 'text-[#86efac]' : ''}>({deltaLabel(comparison.powerDelta)})</span>
-            </span>
+    <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#070a11b0] p-2 sm:p-3"
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" data-testid="equipment-picker"
+        aria-label={`Chọn ${SLOT_LABELS[slot]}`}
+        className="flex max-h-full min-h-0 w-full max-w-[760px] flex-col overflow-hidden rounded-lg border border-[#53617a] bg-[#111827] shadow-xl"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+            return;
+          }
+          if (event.key !== 'Tab') return;
+          const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled)');
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if ((event.shiftKey && event.target === first) || (!event.shiftKey && event.target === last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }}>
+        <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-[#39475f] px-2 sm:px-3">
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-sm font-bold text-[#f1f3f8]">{SLOT_LABELS[slot]}</h3>
+            <span className="text-[11px] tabular-nums text-[#aebdd5]">{visible.length} món</span>
           </div>
-          <p className="text-[#a9bbd6]">{SLOT_LABELS[selected.slot]} · Cấp {selected.itemLevel} · {EQUIPMENT_SETS[selected.setId].name}</p>
-          <div className="mt-1 flex flex-wrap gap-x-2">
-            {selected.affixes.map((affix) => (
-              <span key={affix.id}>{affix.milestoneBoosts ? '★ ' : ''}+{affix.value}{affix.isPercent ? '%' : ''} {affix.label}</span>
-            ))}
-            {selected.temperAffix && <span className="text-[#67e8f9]">✦ +{selected.temperAffix.value}{selected.temperAffix.isPercent ? '%' : ''} {selected.temperAffix.label}</span>}
-            {selected.engraving && <span>Khắc ấn +{selected.engraving.bonusPercent}%</span>}
-          </div>
-          {comparison.statDeltas.length > 0 && (
-            <ul className="mt-1 flex flex-wrap gap-x-2">
-              {comparison.statDeltas.map(({ stat, delta, label, isPercent }) => (
-                <li key={stat} className={delta > 0 ? 'text-[#86efac]' : 'text-[#fda4af]'}>
-                  {delta > 0 ? '+' : ''}{delta}{isPercent ? '%' : ''} {label} {delta > 0 ? '▲' : '▼'}
-                </li>
+          <button ref={backRef} type="button" onClick={onClose} aria-label="Về Nhân vật"
+            className="grid size-8 cursor-pointer place-items-center rounded-md text-[#d9e4f5] hover:bg-[#25354e]">
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+        </header>
+        <div className="grid min-h-0 overflow-y-auto sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:overflow-hidden compact-h:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] compact-h:overflow-hidden">
+          <section className="flex min-h-0 min-w-0 flex-col" aria-label="Trang bị cùng loại">
+            <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[#39475f] px-2 py-1 sm:px-3">
+              <select aria-label="Lọc theo phẩm chất" className={selectClass} value={rarity}
+                onChange={(event) => setRarity(event.target.value as ItemRarity | 'all')}>
+                <option value="all">Mọi phẩm chất</option>
+                {(Object.keys(RARITY_META) as ItemRarity[]).map((value) => <option key={value} value={value}>{RARITY_META[value].label}</option>)}
+              </select>
+              <label className="flex min-w-0 items-center gap-1 text-[11px] text-[#aebdd5]">
+                <span className="hidden lg:inline">Sắp xếp</span>
+                <select aria-label="Sắp xếp trang bị" className={selectClass} value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+                  <option value="power">Lực ↓</option>
+                  {LOADOUT_STATS.map(({ key, label }) => <option key={key} value={key}>{label} ↓</option>)}
+                  <option value="level">Cấp đồ ↓</option>
+                  <option value="recent">Mới nhất</option>
+                </select>
+              </label>
+              <button type="button" aria-pressed={strongerOnly} onClick={() => setStrongerOnly((value) => !value)}
+                className={actionClass + ' whitespace-nowrap aria-pressed:border-[#baa16c] aria-pressed:text-[#f4e1b2]'}
+                title="Chỉ hiện món có lực cao hơn món đang mặc">
+                Lực cao hơn
+              </button>
+            </div>
+            <div aria-hidden="true" className={columns + ' shrink-0 border-b border-[#29364b] py-1 text-[10px] text-[#aebdd5]'}>
+              <span>Trang bị cùng loại</span>
+              <span className="text-right" title={metric ? 'Chỉ số của nhân vật sau khi mặc' : undefined}>{metric?.label ?? (sort === 'level' ? 'Cấp' : 'Lực')}</span>
+              <span className="text-right">Trạng thái</span>
+            </div>
+            <div className="min-h-0 sm:overflow-y-auto compact-h:overflow-y-auto">
+              {visible.map((entry) => (
+                <button key={entry.item.uid} type="button" data-gear-item={entry.item.uid} data-worn={entry.equipped}
+                  aria-pressed={item?.uid === entry.item.uid} title={entry.item.name}
+                  onClick={() => { setSelectedUid(entry.item.uid); setEquippedUid(null); }}
+                  className={columns + ' min-h-8 w-full cursor-pointer border-b border-[#29364b] py-1 text-left text-xs text-[#e9edf7] hover:bg-[#1f2b43] focus-visible:outline-offset-[-2px] aria-pressed:bg-[#28364f] aria-pressed:shadow-[inset_2px_0_#dec38a]'}>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span aria-hidden="true" className="size-1.5 shrink-0 rotate-45" style={{ backgroundColor: RARITY_META[entry.item.rarity].colorHex }} />
+                    <span className="min-w-0 truncate font-semibold">{entry.item.name}</span>
+                    {entry.item.locked && <LockKeyhole className="size-3 shrink-0 text-[#e6d6ad]" aria-label="Đã khóa" />}
+                  </span>
+                  <span className="text-right tabular-nums">
+                    {metric ? number.format(loadoutStatValue(entry.stats, metric)) + metric.suffix : sort === 'level' ? entry.item.itemLevel : entry.power}
+                  </span>
+                  <span className="text-right text-[10px] whitespace-nowrap text-[#e6d6ad]">
+                    {entry.equipped && <><Check className="mr-0.5 inline size-3" aria-hidden="true" />Đang mặc</>}
+                  </span>
+                </button>
               ))}
-            </ul>
+              {visible.length === 0 && <p className="px-2 py-3 text-xs text-[#b6c2d8]">Không có trang bị phù hợp trong ô này.</p>}
+            </div>
+          </section>
+          {item && selected && (
+            <section aria-label="Chi tiết trang bị" data-testid="equipment-inspector"
+              className="min-h-0 min-w-0 space-y-1.5 border-t border-[#39475f] p-2 text-xs text-[#d4dded] sm:overflow-y-auto sm:border-l sm:border-t-0 sm:px-3 compact-h:overflow-y-auto compact-h:border-l compact-h:border-t-0">
+              <div className="flex min-w-0 gap-2">
+                <EquipmentIconFrame slot={slot} rarity={item.rarity} enhanceLevel={item.enhanceLevel} setId={item.setId}
+                  elementAccent={item.engraving?.element ?? item.elementBias} size="xs" name={item.name} />
+                <div className="min-w-0">
+                  <h4 className="text-[13px] font-semibold leading-snug text-[#f1f3f8]">{item.name}</h4>
+                  <p className="text-[11px] text-[#b6c2d8]">{RARITY_META[item.rarity].label} · Cấp {item.itemLevel} · Lực {selected.power}</p>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#b6c2d8]">
+                {selected.equipped ? 'Trang bị đang mặc' : current ? `So với ${current.item.name}` : 'So với ô đang trống'}
+              </p>
+              {!selected.equipped && (
+                <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 border-y border-[#29364b] py-0.5">
+                  {LOADOUT_STATS.map((stat) => {
+                    const diff = loadoutStatValue(selected.stats, stat) - loadoutStatValue(stats, stat);
+                    if (diff === 0) return null;
+                    return <React.Fragment key={stat.key}>
+                      <dt>{stat.label}</dt>
+                      <dd className={`text-right tabular-nums ${diff > 0 ? 'text-[#a0dcb5]' : 'text-[#f5a4a8]'}`}>{signed(diff, stat.suffix)}</dd>
+                    </React.Fragment>;
+                  })}
+                </dl>
+              )}
+              {setChanges.map(({ setId, threshold, active, afterCount }) => (
+                <p key={`${setId}-${threshold}`} className={`text-[11px] ${active ? 'text-[#a0dcb5]' : 'text-[#f5a4a8]'}`}>
+                  {active ? 'Kích hoạt' : 'Mất hiệu ứng'} {EQUIPMENT_SETS[setId].name} ({afterCount}/{threshold})
+                </p>
+              ))}
+              <div className="flex flex-wrap gap-1">
+                <button type="button" disabled={selected.equipped} onClick={() => equip(item)}
+                  className="min-h-8 rounded-md border border-[#bda36c] bg-[#dec38a] px-2 py-1 text-xs font-bold text-[#191b21] enabled:hover:bg-[#ecd6a8] disabled:border-[#485773] disabled:bg-[#26334b] disabled:text-[#c6d2e7]">
+                  {selected.equipped ? 'Đang mặc' : 'Mặc trang bị'}
+                </button>
+                {onOpenForge && <button type="button" className={actionClass} onClick={() => onOpenForge(item.uid)}>Tới Lò Rèn</button>}
+                {onToggleLock && <button type="button" className={actionClass} onClick={() => onToggleLock(item.uid)}>{item.locked ? 'Mở khóa' : 'Khóa'}</button>}
+                {!selected.equipped && (
+                  <ConfirmButton key={item.uid} className={actionClass} idleClassName="text-[#fda4af]"
+                    disabled={Boolean(item.locked)} confirmLabel={`+${getDismantleYield(item).essence} Tinh Hoa?`}
+                    onConfirm={() => { onDismantle(item.uid); setSelectedUid(null); }}>
+                    Tháo dỡ
+                  </ConfirmButton>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-2 text-[11px] leading-snug">
+                {item.affixes.map((affix) => <span key={affix.id}>{affix.milestoneBoosts ? '★ ' : ''}+{affix.value}{affix.isPercent ? '%' : ''} {affix.label}</span>)}
+                {item.temperAffix && <span className="text-[#67e8f9]">✦ +{item.temperAffix.value}{item.temperAffix.isPercent ? '%' : ''} {item.temperAffix.label}</span>}
+                {item.engraving && <span>Khắc ấn +{item.engraving.bonusPercent}%</span>}
+              </div>
+              {item.sockets?.some(Boolean) && (
+                <p className="text-[#c4b5fd]">
+                  {item.sockets.flatMap((rune) => rune ? [RUNES[rune].nameVi] : []).join(' · ')}
+                  {word && ` · ${word.nameVi}`}
+                </p>
+              )}
+              {(unique || item.legendaryPassive) && <p className="text-[#fde68a]">★ {unique?.nameVi ?? item.legendaryPassive}</p>}
+            </section>
           )}
-          {comparison.setChanges.map(({ setId, threshold, active, afterCount }) => (
-            <p key={`${setId}-${threshold}`} className={active ? 'text-[#86efac]' : 'text-[#fda4af]'}>
-              {active ? 'Kích hoạt' : 'Mất thưởng'} {EQUIPMENT_SETS[setId].name} ({afterCount}/{threshold})
-            </p>
-          ))}
-          {selected.sockets?.some(Boolean) && (
-            <p className="text-[#c4b5fd]">
-              {selected.sockets.flatMap((rune) => rune ? [RUNES[rune].nameVi] : []).join(' · ')}
-              {word && ` · ${word.nameVi}`}
-            </p>
-          )}
-          {(unique || selected.legendaryPassive) && <p className="text-[#fde68a]">★ {unique?.nameVi ?? selected.legendaryPassive}</p>}
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <button className={actionClass} type="button" disabled={current?.uid === selected.uid} onClick={() => onEquip(selected.uid)}>
-              {current?.uid === selected.uid ? 'Đang đeo' : 'Trang Bị'}
-            </button>
-            {onOpenForge && <button className={actionClass} type="button" onClick={() => onOpenForge(selected.uid)}>Tới Lò Rèn</button>}
-            {onToggleLock && <button className={actionClass} type="button" onClick={() => onToggleLock(selected.uid)}>{selected.locked ? 'Mở Khóa' : 'Khóa'}</button>}
-            {current?.uid !== selected.uid && <ConfirmButton key={selected.uid} className={actionClass} idleClassName="text-[#fda4af]"
-              disabled={Boolean(selected.locked)} confirmLabel={`+${getDismantleYield(selected).essence} Tinh Hoa?`}
-              onConfirm={() => { onDismantle(selected.uid); onSelect(null); }}>
-              Tháo Dỡ
-            </ConfirmButton>}
-          </div>
         </div>
-      )}
-    </section>
+        {status && <p role="status" className="shrink-0 border-t border-[#39475f] bg-[#1b273b] px-2 py-1 text-xs text-[#f3dfb3] sm:px-3">{status}</p>}
+      </div>
+    </div>
   );
 }

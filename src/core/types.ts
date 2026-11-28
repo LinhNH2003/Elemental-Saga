@@ -1576,6 +1576,7 @@ export interface CombatSnapshot {
   bossStunned: number;
   bossEnraged: boolean;
   bossAuras: ActiveAura[];
+  targetReactionCooldown?: number;
   bossTelegraph: BossTelegraph | null;
   bossX: number;
   bossZ: number;
@@ -1609,6 +1610,7 @@ export interface CombatSnapshot {
   unlockedSpellSlots: number;
   spellCooldowns: Record<string, number>;
   spellSlotManaCosts?: number[];
+  spellSlotImpactProfiles?: Pick<SpellDef, 'id' | 'element' | 'elementalApplication' | 'baseDamage' | 'breakPower' | 'ccConfig'>[];
   elapsedTime: number;
   enrageRemaining: number;
   totalDamageDealt: number;

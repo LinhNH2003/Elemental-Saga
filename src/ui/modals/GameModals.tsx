@@ -25,6 +25,8 @@ const AutoDismantleNotice: React.FC<{ summary: AutoDismantleSummary }> = ({ summ
 
 interface PauseModalProps {
   inCombat: boolean;
+  saveNotice: string;
+  onExportSave?: () => void;
   onResume: () => void;
   onRestartCombat?: () => void;
   onReturnHub?: () => void;
@@ -33,6 +35,8 @@ interface PauseModalProps {
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   inCombat,
+  saveNotice,
+  onExportSave,
   onResume,
   onRestartCombat,
   onReturnHub,
@@ -46,9 +50,18 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       className="w-full max-w-sm max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 border-[#e6b85c] rounded-xl p-5 sm:p-6 shadow-2xl text-center"
     >
       <h2 className="font-display text-2xl font-bold text-[#f8f2e2] tracking-wider">TẠM DỪNG</h2>
-      <p className="text-xs text-[#9cb0cf] mt-1 mb-5">Mọi tiến trình đã được lưu an toàn ngoại tuyến.</p>
+      <p role="status" className="text-xs text-[#9cb0cf] mt-1 mb-5">{saveNotice}</p>
 
       <div className="flex flex-col gap-2.5">
+        {onExportSave && (
+          <button
+            type="button"
+            onClick={onExportSave}
+            className="w-full py-2.5 rounded-lg bg-[#1a243e] text-[#67e8f9] font-semibold text-sm border border-[#3a4a6e] cursor-pointer"
+          >
+            Xuất Bản Lưu JSON
+          </button>
+        )}
         <button
           type="button"
           onClick={onResume}
@@ -458,39 +471,55 @@ export const OfflineReportModal: React.FC<{
  * silently: the player can export the broken data first, then explicitly start over.
  */
 export const CorruptSaveModal: React.FC<{
+  reason: string;
   onExportRaw: () => void;
-  onStartFresh: () => void;
-}> = ({ onExportRaw, onStartFresh }) => (
+  onStartFresh?: () => Promise<string | null>;
+}> = ({ reason, onExportRaw, onStartFresh }) => {
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const startFresh = async () => {
+    if (!onStartFresh) return;
+    setPending(true);
+    try {
+      setError(await onStartFresh());
+    } catch {
+      setError('Không thể ghi bản lưu mới. Hãy thử lại.');
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
   <div className="fixed inset-0 z-[60] bg-[#060912]/90 flex items-center justify-center p-4">
     <div
       role="alertdialog"
       aria-modal="true"
-      aria-label="Dữ liệu lưu bị lỗi"
+      aria-label="Không thể đọc tiến trình"
       className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#101628] border-2 border-[#e11d48] rounded-xl p-5 sm:p-6 shadow-2xl"
     >
-      <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#fb7185]">Dữ Liệu Lưu Bị Lỗi</div>
       <h2 className="font-display text-xl font-bold text-[#f8f2e2] mt-1">Không thể đọc tiến trình</h2>
       <p className="text-xs text-[#b8c8e2] mt-2 leading-relaxed">
-        Bản lưu chính và các bản sao lưu đều không hợp lệ. Tiến trình chưa bị xóa. Bạn nên xuất bản lỗi ra
-        tệp để giữ lại, sau đó mới chọn bắt đầu lại.
+        {reason}
       </p>
+      {error && <p role="alert" className="text-xs text-[#fda4af] mt-2">{error}</p>}
       <div className="flex flex-col gap-2.5 mt-5">
         <button
           type="button"
           onClick={onExportRaw}
           className="w-full min-h-[44px] py-2.5 rounded-lg bg-[#1c2947] hover:bg-[#25365e] text-[#67e8f9] font-bold text-sm border border-[#38bdf8]/50 cursor-pointer"
         >
-          Xuất Bản Lỗi (.json)
+          Xuất Bản Lưu Gốc (.json)
         </button>
-        <ConfirmButton
-          onConfirm={onStartFresh}
+        {onStartFresh && <ConfirmButton
+          onConfirm={() => void startFresh()}
+          disabled={pending}
           confirmLabel="Chắc chắn? Nhấn lần nữa để bắt đầu lại"
           className="w-full min-h-[44px] py-2.5 rounded-lg font-bold text-sm cursor-pointer"
           idleClassName="bg-[#361520] hover:bg-[#4a1c2b] text-[#fda4af] border border-[#f43f5e]/50"
         >
-          Bắt Đầu Tiến Trình Mới
-        </ConfirmButton>
+          {pending ? 'Đang ghi bản lưu mới…' : 'Bắt Đầu Tiến Trình Mới'}
+        </ConfirmButton>}
       </div>
     </div>
   </div>
-);
+  );
+};

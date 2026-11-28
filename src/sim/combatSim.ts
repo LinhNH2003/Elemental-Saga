@@ -82,6 +82,7 @@ import {
   SlowMoState,
   STAGGER_MANA_BONUS,
   applyPostureDamage,
+  canInterruptSpellHit,
   computePostureDamage,
   consumeInputBuffer,
   createInputBuffer,
@@ -89,6 +90,7 @@ import {
   createSlowMoState,
   evaluateDodgeCancel,
   getSlideCastSpeedMultiplier,
+  hasDirectSpellImpact,
   isPunishBurstEligible,
   pushInputBuffer,
   resolveFieldSpellCrossReaction,
@@ -3045,7 +3047,7 @@ export class CombatSimulation {
     }
 
     // Pure utility / friendly field spells with no direct hit payload finish cleanly here
-    if (spell.baseDamage <= 0 && !spell.ccConfig && spell.elementalApplication <= 0) {
+    if (!hasDirectSpellImpact(spell)) {
       this.addUltimateCharge(8);
       return;
     }
@@ -3432,11 +3434,7 @@ export class CombatSimulation {
     this.addUltimateCharge(ultGain);
 
     // Interrupt Boss cast if high breakPower, Stun reaction, or Stun CC
-    if (
-      this.bossTelegraph &&
-      this.bossTelegraph.interruptible &&
-      (spell.breakPower >= 40 || Boolean(reaction?.stunDuration) || Boolean(spell.ccConfig?.stunDuration))
-    ) {
+    if (canInterruptSpellHit(this.bossTelegraph?.interruptible ?? false, false, spell, reaction)) {
       this.bossTelegraph = null;
       this.bossStunned = Math.max(this.bossStunned, 1.4);
       this.triggerImpactSlowMo(0.06);
@@ -4445,11 +4443,7 @@ export class CombatSimulation {
     this.playerUltimate = Math.min(100, this.playerUltimate + ultGain);
 
     // Interrupt enemy telegraph on breakPower, stun reaction, or stun CC
-    if (
-      target.telegraph &&
-      target.telegraph.interruptible &&
-      (spell.breakPower >= 35 || Boolean(reaction?.stunDuration) || Boolean(spell.ccConfig?.stunDuration))
-    ) {
+    if (canInterruptSpellHit(target.telegraph?.interruptible ?? false, true, spell, reaction)) {
       target.telegraph = null;
       target.stunned = Math.max(target.stunned, 1.6);
       this.triggerImpactSlowMo(0.05);
@@ -6608,6 +6602,8 @@ export class CombatSimulation {
     const ultimate = this.getElementalUltimate();
     const phase = this.baseBoss.phases[this.bossPhaseIndex] ?? this.baseBoss.phases[0];
     const activeTarget = this.isDungeonMode() ? this.getActiveDungeonTarget() : null;
+    const targetAuras = activeTarget?.auras ?? this.bossAuras;
+    const targetTelegraph = activeTarget ? activeTarget.telegraph : this.bossTelegraph;
 
     let dungeon: DungeonSnapshot | undefined;
     if (this.isDungeonMode() && this.dungeonLayout) {
@@ -6745,10 +6741,9 @@ export class CombatSimulation {
       bossPhaseCount: this.baseBoss.phases.length,
       bossStunned: activeTarget ? activeTarget.stunned : this.bossStunned,
       bossEnraged: !this.isDungeonMode() && this.elapsedTime >= this.baseBoss.enrageTime,
-      bossAuras: (activeTarget ? activeTarget.auras : this.bossAuras).map((a) => ({ ...a })),
-      bossTelegraph: (activeTarget ? activeTarget.telegraph : this.bossTelegraph)
-        ? { ...(activeTarget ? activeTarget.telegraph! : this.bossTelegraph!) }
-        : null,
+      bossAuras: targetAuras.map((a) => ({ ...a })),
+      targetReactionCooldown: activeTarget?.icd ?? this.bossIcd,
+      bossTelegraph: targetTelegraph ? { ...targetTelegraph } : null,
       bossX: activeTarget ? activeTarget.x : this.bossX,
       bossZ: activeTarget ? activeTarget.z : this.bossZ,
       thermalCores: this.thermalCores.map((c) => ({ ...c })),
@@ -6783,6 +6778,9 @@ export class CombatSimulation {
       activeFieldLabels: [...this.activeFieldLabels],
       spellCooldowns: { ...this.spellCooldowns },
       spellSlotManaCosts: this.equippedSpells.map((spell, slot) => this.getTapManaCost(spell, slot)),
+      spellSlotImpactProfiles: targetAuras.length > 0 || targetTelegraph?.interruptible
+        ? this.equippedSpells.map((spell, slot) => this.prepareProgressionSpell(spell, slot))
+        : undefined,
       familiarPos: this.getFamiliarPosition(),
       unlockedSpellSlots: this.unlockedSpellSlots,
       elapsedTime: this.elapsedTime,

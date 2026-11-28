@@ -7,6 +7,7 @@ import type {
   HazardZone,
   InputBufferCommand,
   InputBufferState,
+  ReactionDef,
   SpellDef,
   SpellTier,
 } from '../core/types';
@@ -16,6 +17,21 @@ import type {
 // ============================================================================
 
 export const INPUT_BUFFER_WINDOW_SEC = 0.14;
+
+export function hasDirectSpellImpact(spell: Pick<SpellDef, 'baseDamage' | 'ccConfig' | 'elementalApplication'>): boolean {
+  return spell.baseDamage > 0 || Boolean(spell.ccConfig) || spell.elementalApplication > 0;
+}
+
+export function canInterruptSpellHit(
+  interruptible: boolean,
+  inDungeon: boolean,
+  spell: Pick<SpellDef, 'breakPower' | 'ccConfig'>,
+  reaction: Pick<ReactionDef, 'stunDuration'> | null,
+): boolean {
+  const requiredBreakPower = inDungeon ? 35 : 40;
+  return interruptible && (spell.breakPower >= requiredBreakPower ||
+    (spell.ccConfig?.stunDuration ?? 0) > 0 || (reaction?.stunDuration ?? 0) > 0);
+}
 
 export function createInputBuffer(): InputBufferState {
   return { command: null };

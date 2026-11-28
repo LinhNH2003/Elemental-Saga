@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowRight, Map, Swords } from 'lucide-react';
 import { ComputedPlayerStats, HubPanelId, SaveGame } from '../../core/types';
 import {
   MAX_SPELL_SLOTS,
@@ -17,7 +18,8 @@ interface SanctumDockProps {
   hoverLabel: string | null;
   unclaimedQuestCount: number;
   unspentAttrPoints: number;
-  onSelectPanel: (panel: HubPanelId) => void;
+  onSelectPanel: (panel: HubPanelId, inventoryTab?: 'gear' | 'stats') => void;
+  onQuickTowerExplore: () => void;
   onToggleCollapse: () => void;
   onCycleCamera: () => void;
   onToggleMute: () => void;
@@ -98,6 +100,7 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
   unclaimedQuestCount,
   unspentAttrPoints,
   onSelectPanel,
+  onQuickTowerExplore,
   onToggleCollapse,
   onCycleCamera,
   onToggleMute,
@@ -116,9 +119,9 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
       {activePanel !== 'research' && (
         <div className="absolute top-2 sm:top-3 left-2 sm:left-3 right-2 sm:right-3 pt-safe pl-safe pr-safe flex items-start justify-between gap-2">
           {/* Top-Left Hero Avatar + Currencies */}
-          <div className="pointer-events-auto flex items-center gap-2 bg-[#0d1220]/92 border border-[#c8a258]/55 rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-[0_6px_22px_rgba(0,0,0,0.68)] max-w-[calc(100vw-185px)]">
-            <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#17223d] border-2 border-[#e6b85c] flex items-center justify-center shrink-0">
-              <span className="font-display font-extrabold text-xs sm:text-sm text-[#fde047] tabular-nums">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-xl border border-[#485773] bg-[#111a2b] px-2.5 py-1.5 shadow-md sm:px-3.5 sm:py-2">
+            <div className="relative flex size-9 shrink-0 items-center justify-center rounded-full border border-[#bca16b] bg-[#222a3b] sm:size-10">
+              <span className="text-sm font-semibold tabular-nums text-[#f3dfb3]">
                 {save.player.level}
               </span>
               <span className="absolute -bottom-1 px-1 rounded bg-[#0c1120] border border-[#c8a258]/60 text-[8px] font-bold text-[#e6b85c]">
@@ -127,13 +130,13 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-display font-bold text-[#f8f2e2]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#f0f2f8] sm:text-sm">
                 <span className="truncate">Pháp Sư Khởi Nguyên</span>
                 <span className="text-[10px] sm:text-xs font-sans font-bold text-[#67e8f9] tabular-nums shrink-0">
                   PL {stats.spellPower}
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-[10px] sm:text-[11px] tabular-nums mt-0.5 whitespace-nowrap">
+              <div className="mt-0.5 flex items-center gap-2 whitespace-nowrap text-[11px] tabular-nums sm:text-xs">
                 <span className="inline-flex items-center gap-1 text-[#fde047] font-bold">
                   <CurrencyIcon currency="essence" size="xs" />
                   <span>{save.player.essence.toLocaleString()} Tinh Hoa</span>
@@ -173,13 +176,9 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
           <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              tabIndex={-1}
               aria-label="Đổi góc nhìn 3D"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onCycleCamera();
-              }}
-              className="h-9 sm:h-10 px-2.5 rounded-lg bg-[#0d1220]/92 hover:bg-[#19233c] border border-[#c8a258]/45 flex items-center justify-center gap-1 text-[#67e8f9] text-xs font-bold cursor-pointer"
+              onClick={onCycleCamera}
+              className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#485773] bg-[#111a2b] px-2.5 text-xs font-semibold text-[#e4eaf4] hover:bg-[#25354e]"
               title="Đổi góc nhìn 3D"
             >
               <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
@@ -191,16 +190,13 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
 
             <button
               type="button"
-              tabIndex={-1}
               aria-label="Cài đặt và Lưu trữ"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onSelectPanel(activePanel === 'settings' ? 'none' : 'settings');
-              }}
-              className={`h-9 sm:h-10 px-2.5 rounded-lg border text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
+              aria-pressed={activePanel === 'settings'}
+              onClick={() => onSelectPanel(activePanel === 'settings' ? 'none' : 'settings')}
+              className={`flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-lg border px-2.5 text-xs font-semibold ${
                 activePanel === 'settings'
-                  ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
-                  : 'bg-[#0d1220]/92 hover:bg-[#19233c] text-[#f4efe4] border-[#c8a258]/45'
+                  ? 'border-[#bda269] bg-[#393123] text-[#f4dfac]'
+                  : 'border-[#485773] bg-[#111a2b] text-[#e4eaf4] hover:bg-[#25354e]'
               }`}
               title="Cài đặt & Lưu trữ"
             >
@@ -213,13 +209,9 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
 
             <button
               type="button"
-              tabIndex={-1}
               aria-label={save.settings.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleMute();
-              }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#0d1220]/92 hover:bg-[#19233c] border border-[#c8a258]/45 flex items-center justify-center text-[#f4efe4] cursor-pointer"
+              onClick={onToggleMute}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-[#485773] bg-[#111a2b] text-[#e4eaf4] hover:bg-[#25354e]"
               title="Âm thanh [M]"
             >
               <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
@@ -233,13 +225,9 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
 
             <button
               type="button"
-              tabIndex={-1}
               aria-label="Tạm dừng"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onPause();
-              }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#0d1220]/92 hover:bg-[#19233c] border border-[#c8a258]/45 flex items-center justify-center text-[#f4efe4] cursor-pointer"
+              onClick={onPause}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-[#485773] bg-[#111a2b] text-[#e4eaf4] hover:bg-[#25354e]"
               title="Tạm dừng [Esc]"
             >
               <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor">
@@ -267,7 +255,8 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
         >
           <nav
             aria-label="Điều hướng Thánh Điện"
-            className="pointer-events-auto max-h-full overflow-y-auto no-scrollbar bg-[#0c1120]/92 border border-[#c8a258]/50 rounded-xl p-1 sm:p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.75)] flex flex-col gap-1 w-[74px] sm:w-[86px]"
+            className="pointer-events-auto flex max-h-full w-[80px] flex-col gap-0.5 overflow-y-auto rounded-xl border border-[#485773] bg-[#111a2b] p-1 shadow-md no-scrollbar sm:w-[92px]"
+            inert={dockCollapsed}
           >
             {RAIL_ITEMS.map((item) => {
               const isActive = activePanel === item.id;
@@ -275,19 +264,16 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onSelectPanel(isActive ? 'none' : item.id);
-                  }}
-                  className={`relative rounded-lg px-1 py-1.5 sm:py-2 min-h-[42px] compact-h:min-h-[38px] border transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                  aria-pressed={isActive}
+                  onClick={() => onSelectPanel(isActive ? 'none' : item.id)}
+                  className={`relative flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 transition-colors ${
                     isActive
-                      ? 'bg-[#e6b85c] text-[#0e1322] border-[#fff0c4] shadow-[0_0_12px_rgba(230,184,92,0.35)]'
-                      : 'bg-[#141c31] hover:bg-[#1e2a48] text-[#e8eefb] border-[#293656]'
+                      ? 'border-[#bda269] bg-[#393123] text-[#f4dfac]'
+                      : 'border-transparent text-[#e8eefb] hover:bg-[#25354e]'
                   }`}
                 >
                   {item.icon}
-                  <span className="text-[10px] font-bold leading-none whitespace-nowrap">{item.label}</span>
+                  <span className="whitespace-nowrap text-[11px] font-semibold leading-tight">{item.label}</span>
                   {item.id === 'quests' && unclaimedQuestCount > 0 && (
                     <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#e11d48] text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                       {unclaimedQuestCount}
@@ -306,12 +292,9 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
           {/* Edge collapse toggle tab */}
           <button
             type="button"
-            tabIndex={-1}
             aria-label={dockCollapsed ? 'Mở menu Thánh Điện' : 'Thu gọn menu Thánh Điện'}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleCollapse();
-            }}
+            aria-expanded={!dockCollapsed}
+            onClick={onToggleCollapse}
             className="pointer-events-auto -ml-[1px] h-12 w-5 rounded-r-lg bg-[#0c1120]/92 border border-l-0 border-[#c8a258]/50 flex items-center justify-center text-[#e6b85c] hover:text-[#fff0c4] cursor-pointer text-[10px] font-bold"
             title="Ẩn/Hiện Menu [H]"
           >
@@ -320,51 +303,31 @@ export const SanctumDock: React.FC<SanctumDockProps> = ({
         </div>
       )}
 
-      {activePanel === 'none' && nextStep && (
-        <button type="button" onClick={() => onSelectPanel(nextStep.panel)}
-          className="pointer-events-auto fixed bottom-3 left-20 z-30 max-w-[45vw] truncate rounded-lg border border-[#c8a258]/60 bg-[#10192e]/95 px-3 py-2 text-left text-[11px] font-bold text-[#fde68a] hover:bg-[#1c2b45] sm:bottom-5 sm:left-24"
-          title={nextStep.label}>
-          → {nextStep.label}
-        </button>
-      )}
-      {/* Subtle 3D Orbit Hint (bottom-center, zero occlusion) */}
-      {activePanel === 'none' && !hoverLabel && (
-        <div className="fixed bottom-2.5 left-1/2 hidden -translate-x-1/2 pb-safe text-[10px] sm:text-[11px] font-medium text-[#d2dff5]/80 text-stroke-dark whitespace-nowrap pointer-events-none xl:block">
-          <span className="hidden lg:inline">
-            Kéo xoay 3D · Chụm hoặc cuộn phóng to · Chạm công trình để mở
-          </span>
-          <span className="lg:hidden">Kéo xoay 3D · Chạm công trình</span>
-        </div>
-      )}
-
-      {/* ==================== BOTTOM-RIGHT PRIMARY MOBILE BATTLE CTA ("XUẤT CHIẾN / THẾ GIỚI") ==================== */}
       {activePanel === 'none' && (
-        <div className="fixed right-3 sm:right-5 bottom-3 sm:bottom-5 pb-safe pr-safe pointer-events-auto z-30">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onSelectPanel('world');
-            }}
-            className="group relative flex items-center gap-2.5 pl-4 pr-5 py-2.5 sm:py-3 rounded-2xl bg-[#e6b85c] hover:bg-[#f2ca74] active:scale-95 text-[#0e1322] border-2 border-[#fff3c4] shadow-[0_8px_28px_rgba(230,184,92,0.45)] transition-transform cursor-pointer"
-          >
-            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#101628] text-[#fde047] flex items-center justify-center shrink-0 border border-[#e6b85c]">
-              <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M14.5 17.5L3 6V3h3l11.5 11.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M13 19l6-6M16 16l4 4M19 21l2-2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-            <div className="text-left">
-              <div className="font-display font-extrabold text-sm sm:text-base leading-tight tracking-wide">
-                THÁP NGỤC
-              </div>
-              <div className="text-[10px] sm:text-[11px] font-bold text-[#2b1f09] tabular-nums">
-                Tầng {highestFloor} · Bản Đồ & Boss
-              </div>
+        <section aria-label="Thám hiểm" className="pointer-events-auto fixed right-3 bottom-3 z-30 w-[248px] max-w-[55vw] pb-safe pr-safe sm:right-5 sm:bottom-5 sm:w-[292px]">
+          <div className="rounded-xl border border-[#485773] bg-[#111a2b] p-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.34)] sm:p-3">
+            {nextStep && (
+              <button type="button"
+                onClick={() => onSelectPanel(nextStep.panel, nextStep.panel === 'inventory' ? 'stats' : undefined)}
+                className="mb-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg bg-[#1a263a] px-2.5 py-1.5 text-left text-xs font-medium text-[#d4ddef] hover:bg-[#26354e] sm:text-sm">
+                <span className="min-w-0 leading-snug">{nextStep.label}</span>
+                <ArrowRight className="size-4 shrink-0 text-[#dec38a]" aria-hidden="true" />
+              </button>
+            )}
+            <div className="flex items-stretch gap-1.5">
+              <button type="button" onClick={onQuickTowerExplore} title="Vào nhanh một lượt Tháp thường"
+                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#dec38a] px-2.5 text-xs font-bold whitespace-nowrap text-[#191b21] hover:bg-[#ecd6a8] sm:text-sm">
+                <Swords className="size-4 shrink-0" aria-hidden="true" />
+                Vào Tháp tầng {highestFloor}
+              </button>
+              <button type="button" onClick={() => onSelectPanel('world')}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#485773] px-2.5 text-xs font-semibold whitespace-nowrap text-[#e4eaf4] hover:bg-[#25354e] sm:text-sm">
+                <Map className="size-4 shrink-0" aria-hidden="true" />
+                Bản đồ
+              </button>
             </div>
-          </button>
-        </div>
+          </div>
+        </section>
       )}
     </div>
   );

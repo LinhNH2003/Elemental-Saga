@@ -5,6 +5,8 @@ import { STARTER_PATH_LIST, getUnlockedSpellSlots, MAX_SPELL_SLOTS } from '../si
 import { ElementSvgIcon } from './shared/ElementIcons';
 
 interface TitleScreenProps {
+  saveLoading: boolean;
+  saveWarning?: string;
   hasExistingSave: boolean;
   playerLevel: number;
   highestTowerFloor: number;
@@ -21,6 +23,8 @@ interface TitleScreenProps {
  * Scales smoothly from compact landscape phones (844x390) up to wide desktop displays (1440x900).
  */
 export const TitleScreen: React.FC<TitleScreenProps> = ({
+  saveLoading,
+  saveWarning,
   hasExistingSave,
   playerLevel,
   highestTowerFloor,
@@ -89,7 +93,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
         {hasExistingSave ? (
           <div className="mb-3 compact-h:mb-2 text-xs font-medium text-[#e6b85c] tracking-wide tabular-nums">
-            Tiến trình đã lưu · Cấp {playerLevel} · Ô Phép {unlockedSlots}/{MAX_SPELL_SLOTS} · Tháp Tầng {highestTowerFloor} · {discoveredCount}/53 PỨ
+            Tiến trình · Cấp {playerLevel} · Ô Phép {unlockedSlots}/{MAX_SPELL_SLOTS} · Tháp Tầng {highestTowerFloor} · {discoveredCount}/53 PỨ
           </div>
         ) : (
           <div className="mb-3 sm:mb-4 compact-h:mb-2 max-w-md">
@@ -102,7 +106,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Chọn Nguyên Tố Khởi Nguyên">
-              {STARTER_PATH_LIST.map((path) => {
+              {STARTER_PATH_LIST.map((path, index) => {
                 const selected = starterElement === path.element;
                 const elMeta = ELEMENTS[path.element];
                 return (
@@ -111,7 +115,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={selected}
+                    tabIndex={selected ? 0 : -1}
+                    disabled={saveLoading}
                     onClick={() => onSelectStarterElement(path.element)}
+                    onKeyDown={(event) => {
+                      const next = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+                      if (!next && event.key !== 'ArrowLeft' && event.key !== 'ArrowUp') return;
+                      event.preventDefault();
+                      const count = STARTER_PATH_LIST.length;
+                      const indexToFocus = (index + (next ? 1 : -1) + count) % count;
+                      onSelectStarterElement(STARTER_PATH_LIST[indexToFocus].element);
+                      event.currentTarget.parentElement?.querySelectorAll('button')[indexToFocus]?.focus();
+                    }}
                     className={`rounded-xl px-2.5 py-2 compact-h:py-1.5 border text-left transition-all cursor-pointer ${
                       selected
                         ? 'bg-[#1a2644]/95 shadow-[0_0_16px_rgba(230,184,92,0.28)]'
@@ -147,6 +162,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             data-start="true"
+            disabled={saveLoading}
             onClick={onStart}
             className="min-h-[46px] compact-h:min-h-[40px] px-6 sm:px-7 py-2.5 rounded-xl bg-[#e6b85c] hover:bg-[#f0c772] active:scale-[0.97] text-[#101522] font-extrabold text-xs sm:text-sm tracking-wide shadow-[0_6px_24px_rgba(230,184,92,0.38)] transition-all cursor-pointer whitespace-nowrap"
           >
@@ -156,11 +172,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             onClick={onQuickTowerExplore}
+            disabled={saveLoading}
             className="min-h-[46px] compact-h:min-h-[40px] px-4 sm:px-5 py-2.5 rounded-xl bg-[#162038]/92 hover:bg-[#213054] active:scale-[0.97] text-[#f4efe4] border border-[#e6b85c]/55 font-bold text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap"
           >
             Thám Hiểm Tháp Ngục (Tầng {highestTowerFloor})
           </button>
         </div>
+        {(saveLoading || saveWarning) && (
+          <p role="status" className="mt-2 text-xs text-[#fde68a]">{saveLoading ? 'Đang đọc bản lưu…' : saveWarning}</p>
+        )}
 
         <p className="mt-2.5 sm:mt-3.5 compact-h:mt-1.5 text-[11px] text-[#9fb2d4] whitespace-nowrap">
           Khởi đầu 2/5 ô phép · Cày cấp mở rộng bộ kỹ năng · Không reset chỉ số

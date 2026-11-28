@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { STARTER_EQUIPMENT } from '../content/equipment';
 import { REACTIONS } from '../content/reactions';
-import { SPELLS } from '../content/spells';
+import { SPELL_MAP, SPELLS } from '../content/spells';
 import { QUESTS } from '../content/talents';
-import type { EquipmentItem } from '../core/types';
+import type { BossTelegraph, ElementId, EquipmentItem } from '../core/types';
 import { createInitialSave, migrateSaveGame } from '../persistence/saveManager';
-import { totalAttributePointsForLevel } from '../sim/characterStats';
+import { computePlayerStats, totalAttributePointsForLevel } from '../sim/characterStats';
+import { CombatSimulation } from '../sim/combatSim';
+import { getCombatProgression } from '../sim/progression';
 import {
   compareEquipmentItems,
   computeNextStepGoal,
@@ -30,7 +32,6 @@ test('UI reaction hints prioritize tri over dual and respect cooldown, mana and 
   const [hint, locked] = evaluateSkillReactionHints(config);
   assert.equal(hint?.tier, 'tri');
   assert.equal(hint?.label, tri.name);
-  assert.equal(hint?.interrupt, true);
   assert.equal(locked, null);
   assert.equal(evaluateSkillReactionHints({ ...config, spellCooldowns: { [spell.id]: 0.5 } })[0], null);
   const [expensive, affordable] = evaluateSkillReactionHints({
@@ -40,10 +41,81 @@ test('UI reaction hints prioritize tri over dual and respect cooldown, mana and 
   assert.equal(affordable?.tier, 'tri');
   const dual = REACTIONS.find((reaction) => !reaction.isTri && reaction.elements.includes(spell.element))!;
   assert.equal(evaluateSkillReactionHints({ ...config, targetAuras: dual.elements.filter((id) => id !== spell.element) })[0]?.tier, 'dual');
-  const control = SPELLS.find((entry) => entry.role === 'control')!;
+  const control = SPELLS.find((entry) => (entry.ccConfig?.stunDuration ?? 0) > 0)!;
   assert.deepEqual(evaluateSkillReactionHints({
     ...config, targetAuras: [], equippedSpells: [control.id], spellCooldowns: {}, playerMana: 500,
   })[0], { tier: undefined, label: undefined, colorHex: undefined, interrupt: true });
+});
+
+test('HUD distinguishes vaporize, stun, and the different direct interrupt thresholds', () => {
+  const hints = (spellId: string, targetAuras: ElementId[], inDungeon = false) =>
+    evaluateSkillReactionHints({
+      targetAuras, equippedSpells: [spellId], unlockedSlots: 1,
+      spellCooldowns: {}, playerMana: 1000, interruptible: true, inDungeon,
+    })[0];
+  for (const dungeon of [false, true]) {
+    assert.equal(hints('fire_basic', ['water'], dungeon)?.label, 'Bốc Hơi');
+    assert.equal(hints('fire_basic', ['water'], dungeon)?.interrupt, false);
+    assert.equal(hints('fire_basic', ['lightning'], dungeon)?.interrupt, true);
+  }
+  assert.equal(hints('light_mid', []), null); // 38 break power is below the arena threshold.
+  assert.equal(hints('light_mid', [], true)?.interrupt, true);
+  const root = SPELLS.find((spell) => spell.ccConfig?.rootDuration && !spell.ccConfig.stunDuration && spell.breakPower < 35)!;
+  assert.equal(hints(root.id, [], true), null);
+  assert.equal(evaluateSkillReactionHints({
+    targetAuras: ['lightning'], equippedSpells: ['fire_basic'], unlockedSlots: 1,
+    spellCooldowns: {}, playerMana: 1000, interruptible: true, targetReactionCooldown: 0.65,
+  })[0], null);
+});
+
+test('HUD prediction matches actual direct interrupts in the arena and Tower, including modified break power', () => {
+  const telegraph: BossTelegraph = {
+    id: 'interrupt-test', type: 'circle', x: 0, z: 0, radius: 3, elapsed: 0,
+    duration: 3, damage: 10, element: 'earth', label: 'Test', interruptible: true,
+  };
+  const cases = [
+    { mode: 'boss', id: 'fire_basic', aura: 'water', interrupts: false },
+    { mode: 'tower', id: 'fire_basic', aura: 'water', interrupts: false },
+    { mode: 'boss', id: 'fire_basic', aura: 'lightning', interrupts: true },
+    { mode: 'tower', id: 'fire_basic', aura: 'lightning', interrupts: true },
+    { mode: 'boss', id: 'light_mid', aura: null, interrupts: false },
+    { mode: 'tower', id: 'light_mid', aura: null, interrupts: true },
+    { mode: 'boss', id: 'light_mid', aura: null, evolved: true, interrupts: true },
+  ] as const;
+  for (const entry of cases) {
+    const { mode, id, aura, interrupts } = entry;
+    const save = createInitialSave();
+    const progression = getCombatProgression(save);
+    if ('evolved' in entry) progression.spellEvolutions[id] = 'a';
+    const sim = new CombatSimulation({
+      mode, areaId: 'origin_plains', bossId: 'boss_aetherion', playerLevel: 15, seed: 12,
+      playerStats: computePlayerStats(save), progression, equippedSpellIds: [id],
+      spellMastery: {}, autoEnabled: false, strategy: 'reaction_first',
+    });
+    const auras = aura ? [{ element: aura, stacks: 1, remaining: 4, maxDuration: 4 }] : [];
+    const target = sim.isDungeonMode() ? sim['getActiveDungeonTarget']() : null;
+    if (target) {
+      target.hp = target.maxHp = 100_000;
+      target.auras = auras;
+      target.telegraph = { ...telegraph };
+    } else {
+      sim.bossHp = 100_000;
+      sim.bossAuras = auras;
+      sim.bossTelegraph = { ...telegraph };
+    }
+
+    const snapshot = sim.getSnapshot();
+    const [hint] = evaluateSkillReactionHints({
+      targetAuras: snapshot.bossAuras, equippedSpells: [id], unlockedSlots: snapshot.unlockedSpellSlots,
+      spellCooldowns: snapshot.spellCooldowns, playerMana: snapshot.playerMana,
+      spellSlotManaCosts: snapshot.spellSlotManaCosts, spellSlotImpactProfiles: snapshot.spellSlotImpactProfiles,
+      targetReactionCooldown: snapshot.targetReactionCooldown, interruptible: snapshot.bossTelegraph?.interruptible,
+      inDungeon: Boolean(snapshot.dungeon),
+    });
+    assert.equal(hint?.interrupt ?? false, interrupts, `${mode}/${id}/${aura}`);
+    sim['resolveSpellImpact'](sim['prepareProgressionSpell'](SPELL_MAP[id], 0));
+    assert.equal(sim.getSnapshot().bossTelegraph === null, interrupts, `${mode}/${id}/${aura}`);
+  }
 });
 
 test('equipment comparison reports base and affix deltas and both set thresholds', () => {

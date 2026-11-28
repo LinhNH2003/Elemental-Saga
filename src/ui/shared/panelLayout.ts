@@ -13,8 +13,8 @@ export const PANEL_OVERLAY_CLASS =
   'compact-h:items-stretch compact-h:pt-[58px] compact-h:pb-2';
 
 const PANEL_BOX_BASE =
-  'pointer-events-auto w-full h-full max-h-full flex flex-col bg-[#0e1424]/96 border-2 border-[#c8a258]/70 ' +
-  'rounded-xl shadow-2xl overflow-hidden';
+  'pointer-events-auto w-full h-full max-h-full flex flex-col bg-[#111827] border border-[#44516a] ' +
+  'rounded-xl shadow-[0_14px_42px_rgba(0,0,0,0.42)] overflow-hidden';
 
 export function panelBoxClass(size: 'md' | 'lg' | 'xl' = 'lg'): string {
   const widthClass = size === 'md' ? 'max-w-2xl' : size === 'xl' ? 'max-w-6xl' : 'max-w-4xl';

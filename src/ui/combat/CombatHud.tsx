@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { LockKeyhole, Maximize2, Minimize2, Waves } from 'lucide-react';
+import { Backpack, Bolt, Bot, CircleAlert, Crosshair, Diamond, Ellipsis, Flag, Flame, Layers, LockKeyhole, Maximize2, Minimize2, Pause, Shield, ShieldCheck, ShieldMinus, ShieldOff, Skull, Snowflake, Sparkles, Swords, TriangleAlert, Waves, Zap } from 'lucide-react';
 import { ELITE_AFFIXES } from '../../content/eliteAffixes';
 import { ELEMENTS } from '../../content/elements';
 import {
@@ -18,7 +18,7 @@ import {
   SaveGame,
 } from '../../core/types';
 import { FloatingCallout } from '../../scene/GameViewport';
-import { expRequiredForLevel, getSpellSlotUnlockLevel, getUnlockedSpellSlots } from '../../sim/characterStats';
+import { expRequiredForLevel, getSpellSlotUnlockLevel } from '../../sim/characterStats';
 import { evaluateSkillReactionHints } from '../../sim/uiViewModels';
 import { DUNGEON_MIST_MOVE_MULTIPLIER, ENEMY_DROP_RATES, isInDungeonMist } from '../../sim/dungeonMap';
 import {
@@ -30,7 +30,6 @@ import { ElementSvgIcon } from '../shared/ElementIcons';
 import { CombatSkillArt, SpellIconFrame } from '../shared/SpellAndResourceArt';
 import { VirtualJoystick } from './VirtualJoystick';
 import { ChoicePopover } from '../shared/CustomSelectors';
-import { KeywordTooltip } from '../shared/KeywordTooltip';
 import { TowerRouteChoices } from '../pve/PveUpgradeControls';
 import { RIFT_MODIFIERS } from '../../content/pveUpgrades';
 import { BoonChoiceCard } from './BoonChoiceCard';
@@ -85,13 +84,65 @@ const STRATEGIES: { value: AutoBattleStrategy; label: string; icon: string; desc
   { value: 'boss_break', label: 'Phá Giáp Boss', icon: '⚡', description: 'Bào Định Lực' },
 ];
 
-const QUALITY_LABELS: Record<AnimationQuality, { full: string; short: string }> = {
-  cinematic: { full: 'Điện Ảnh', short: 'Cao' },
-  balanced: { full: 'Cân Bằng', short: 'Vừa' },
-  performance: { full: 'Hiệu Năng', short: 'Nhẹ' },
+const QUALITY_LABELS: Record<AnimationQuality, string> = {
+  cinematic: 'Điện ảnh',
+  balanced: 'Cân bằng',
+  performance: 'Nhẹ',
 };
 
 const DODGE_BASE_CD = 2.6;
+const HUD_BUTTON = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-[#485773] bg-[#182338] px-2.5 text-xs font-semibold text-[#e4eaf4] hover:bg-[#25354e] cursor-pointer';
+const hudNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+
+function CombatMeter({ label, value, percent, color, thickness, previous, shield }: {
+  label: string;
+  value: string;
+  percent: number;
+  color: string;
+  thickness: number;
+  previous?: number;
+  shield?: number;
+}) {
+  return (
+    <div className="col-span-2 grid min-h-3.5 grid-cols-subgrid items-center" role="meter" aria-label={label}
+      aria-valuenow={percent} aria-valuetext={value} title={label}>
+      <div className="relative overflow-hidden rounded-sm bg-[#303e51]" style={{ height: thickness }}>
+        {previous !== undefined && <span className="absolute inset-y-0 left-0 bg-[#f4ae72]/70" style={{ width: `${previous}%` }} />}
+        <span className="relative block h-full rounded-full transition-[width] duration-100" style={{ width: `${percent}%`, backgroundColor: color }} />
+        {shield !== undefined && shield > 0 && <span className="absolute inset-y-0 right-0 bg-[#95e9ff]/80" style={{ width: `${shield}%` }} />}
+      </div>
+      <span aria-hidden="true" className="whitespace-nowrap text-right text-xs font-semibold leading-none text-[#e4ebf7]">{value}</span>
+    </div>
+  );
+}
+
+function CombatStatusBadge({ label, children, className = '', color, testId }: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+  color?: string;
+  testId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="group relative inline-flex">
+      <button type="button" aria-label={label} aria-expanded={open} data-testid={testId}
+        className={`grid size-[25px] cursor-pointer place-items-center rounded border border-[#485773] bg-[#172338] hover:bg-[#25354e] ${className}`}
+        style={color ? { color, borderColor: `${color}80` } : undefined}
+        onClick={() => setOpen((value) => !value)} onBlur={() => setOpen(false)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !open) return;
+          event.stopPropagation();
+          setOpen(false);
+        }}>
+        {children}
+      </button>
+      <span aria-hidden="true" className={`pointer-events-none absolute left-0 top-full z-30 mt-1 w-max max-w-48 rounded bg-[#11192b] px-2 py-1 text-[11px] text-[#e8edf9] shadow-lg ${open ? 'block' : 'hidden [@media(hover:hover)]:group-hover:block'}`}>
+        {label}
+      </span>
+    </span>
+  );
+}
 
 function CombatContext({ snapshot }: { snapshot: CombatSnapshot }) {
   const dungeon = snapshot.dungeon;
@@ -184,16 +235,14 @@ function positionStyle(btn: RadialButtonPlacement): React.CSSProperties {
   };
 }
 
-const TIER_BADGE: Record<EnemyTier, { label: string; cls: string }> = {
-  normal: {
-    label: `Quái Nhỏ · ${Math.round(ENEMY_DROP_RATES.normal.gearChance * 100)}% Đồ`,
-    cls: 'bg-[#1a2845] text-[#93c5fd] border border-[#3b82f6]/45',
-  },
+const TIER_BADGE: Record<Exclude<EnemyTier, 'normal'>, { label: string; cls: string; renderIcon: () => React.ReactNode }> = {
   elite: {
+    renderIcon: () => <Sparkles className="size-3.5" aria-hidden="true" />,
     label: `Tinh Anh · ${Math.round(ENEMY_DROP_RATES.elite.gearChance * 100)}% Đồ Hiếm`,
     cls: 'bg-[#2c1945] text-[#e9d5ff] border border-[#a855f7]/70',
   },
   boss: {
+    renderIcon: () => <Skull className="size-3.5" aria-hidden="true" />,
     label: `Trùm Tầng · ${Math.round(ENEMY_DROP_RATES.boss.gearChance * 100)}% Đồ`,
     cls: 'bg-[#3b151e] text-[#fde047] border border-[#f59e0b]/80',
   },
@@ -447,6 +496,17 @@ export const CombatHud: React.FC<CombatHudProps> = ({
   const dungeon = snapshot.dungeon;
   const expReq = expRequiredForLevel(playerLevel);
   const expPct = Math.min(100, Math.round((playerExp / Math.max(1, expReq)) * 100));
+  const targetTier = dungeon?.targetEnemyTier;
+  const tierBadge = targetTier && targetTier !== 'normal' ? TIER_BADGE[targetTier] : undefined;
+  const targetShield = dungeon?.enemies.find((enemy) => enemy.id === dungeon.targetEnemyId)?.tacticalShield ?? 0;
+  const targetHealth = `${hudNumber.format(Math.ceil(snapshot.bossHp))}/${hudNumber.format(snapshot.bossMaxHp)}`;
+  const posture = snapshot.bossPosture;
+  const postureMax = posture?.maxPosture ?? snapshot.bossMaxStagger ?? 0;
+  const postureRatio = posture?.staggered
+    ? posture.staggerTimer / Math.max(1, posture.staggerDuration ?? 4)
+    : (posture?.posture ?? snapshot.bossStagger ?? 0) / Math.max(1, postureMax);
+  const posturePct = Math.max(0, Math.min(100, 100 * postureRatio));
+  const postureLabel = posture?.staggered ? 'Thời gian suy yếu' : 'Thế thủ mục tiêu';
 
   // Visual tap-burst animation tracking for responsive mobile tactile feel
   const [burstKey, setBurstKey] = useState<Record<string, number>>({});
@@ -555,9 +615,11 @@ export const CombatHud: React.FC<CombatHudProps> = ({
   const compactControls = isCompact || hudScale === 'compact';
   const layout = useMemo(() => computeMobileSkillClusterLayout(compactControls), [compactControls]);
   const hints = showReactionHints ? evaluateSkillReactionHints({
-    targetAuras: snapshot.bossAuras, equippedSpells, unlockedSlots: getUnlockedSpellSlots(playerLevel),
+    targetAuras: snapshot.bossAuras, equippedSpells, unlockedSlots: snapshot.unlockedSpellSlots,
     spellCooldowns: snapshot.spellCooldowns, playerMana: snapshot.playerMana,
-    spellSlotManaCosts: snapshot.spellSlotManaCosts, interruptible: snapshot.bossTelegraph?.interruptible,
+    spellSlotManaCosts: snapshot.spellSlotManaCosts, spellSlotImpactProfiles: snapshot.spellSlotImpactProfiles,
+    targetReactionCooldown: snapshot.targetReactionCooldown,
+    interruptible: snapshot.bossTelegraph?.interruptible, inDungeon: Boolean(snapshot.dungeon),
   }) : [];
 
   const triggerBurst = (id: string) => {
@@ -663,8 +725,8 @@ export const CombatHud: React.FC<CombatHudProps> = ({
           />
         )}
 
-        {hint && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 motion-safe:animate-skill-ready"
-          style={{ borderColor: hint.tier === 'tri' ? '#fde047' : hint.colorHex ?? '#93c5fd', boxShadow: hint.tier === 'tri' ? '0 0 10px #c084fc' : undefined }} />}
+        {hint && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 opacity-90"
+          style={{ borderColor: hint.tier === 'tri' ? '#fde047' : hint.colorHex ?? '#93c5fd' }} />}
         <button
           type="button"
           aria-label={`${spell.name} (${manaCost} MP, Phím ${slotIdx + 1})${hint?.label ? ` · ${hint.label}` : ''}${hint?.interrupt ? ' · Có thể ngắt chiêu' : ''}`}
@@ -706,7 +768,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
                   : el.colorHex,
             boxShadow:
               !disabledLook && !isCastingThis
-                ? `0 0 ${isPrimary ? 18 : 11}px ${el.colorHex}45, inset 0 1px 0 rgba(255,255,255,0.18)`
+                ? `0 0 ${isPrimary ? 10 : 6}px ${el.colorHex}2e, inset 0 1px 0 rgba(255,255,255,0.18)`
                 : undefined,
           }}
         >
@@ -760,12 +822,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
           {hint.interrupt ? '⚡ NGẮT' : `${hint.tier === 'tri' ? '★ ' : ''}${hint.label ?? ''}`}
         </span>}
 
-        {/* Compact skill label directly below secondary arc buttons */}
-        {!isPrimary && (
-          <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-0.5 max-w-[66px] truncate whitespace-nowrap text-[8.5px] sm:text-[9.5px] font-bold text-[#e6eefc] text-stroke-dark leading-none text-center">
-            {shortSkillName(spell.name)}
-          </div>
-        )}
+
       </div>
     );
   };
@@ -800,17 +857,17 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             className={`absolute -inset-1 ${screenShakeEnabled ? 'animate-dodge-edge-shake' : ''}`}
             style={{
               boxShadow:
-                'inset 0 0 72px rgba(52, 211, 153, 0.72), inset 0 0 22px rgba(103, 232, 249, 0.92), inset 0 0 4px rgba(255, 255, 255, 0.85)',
+                'inset 0 0 26px rgba(52, 211, 153, 0.24), inset 0 0 8px rgba(103, 232, 249, 0.3)',
               border: '2px solid rgba(110, 231, 183, 0.88)',
             }}
           />
           {/* Crisp luminous corner brackets for unmistakable arcade-ARPG evasion feedback */}
-          <div className="absolute top-2 left-2 w-8 h-8 border-t-[3px] border-l-[3px] border-[#6ee7b7] rounded-tl-lg shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
-          <div className="absolute top-2 right-2 w-8 h-8 border-t-[3px] border-r-[3px] border-[#6ee7b7] rounded-tr-lg shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
-          <div className="absolute bottom-2 left-2 w-8 h-8 border-b-[3px] border-l-[3px] border-[#6ee7b7] rounded-bl-lg shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
-          <div className="absolute bottom-2 right-2 w-8 h-8 border-b-[3px] border-r-[3px] border-[#6ee7b7] rounded-br-lg shadow-[0_0_12px_rgba(52,211,153,0.9)]" />
+          <div className="absolute top-2 left-2 w-8 h-8 border-t-[3px] border-l-[3px] border-[#6ee7b7] rounded-tl-lg shadow-[0_0_6px_rgba(52,211,153,0.35)]" />
+          <div className="absolute top-2 right-2 w-8 h-8 border-t-[3px] border-r-[3px] border-[#6ee7b7] rounded-tr-lg shadow-[0_0_6px_rgba(52,211,153,0.35)]" />
+          <div className="absolute bottom-2 left-2 w-8 h-8 border-b-[3px] border-l-[3px] border-[#6ee7b7] rounded-bl-lg shadow-[0_0_6px_rgba(52,211,153,0.35)]" />
+          <div className="absolute bottom-2 right-2 w-8 h-8 border-b-[3px] border-r-[3px] border-[#6ee7b7] rounded-br-lg shadow-[0_0_6px_rgba(52,211,153,0.35)]" />
           {/* Compact timed-dodge flash badge positioned in open bottom-center clear of telegraph banner */}
-          <div className="absolute left-1/2 bottom-3 sm:bottom-5 pb-safe animate-dodge-banner-pop px-3 py-1 rounded-full bg-[#0a231c]/92 border border-[#6ee7b7] shadow-[0_0_18px_rgba(52,211,153,0.75)] flex items-center gap-1.5 whitespace-nowrap">
+          <div className="absolute left-1/2 bottom-3 sm:bottom-5 pb-safe animate-dodge-banner-pop px-3 py-1 rounded-full bg-[#0a231c]/92 border border-[#6ee7b7] shadow-[0_0_8px_rgba(52,211,153,0.24)] flex items-center gap-1.5 whitespace-nowrap">
             <span className="w-2 h-2 rounded-full bg-[#6ee7b7]" />
             <span className="font-display text-[11px] sm:text-xs font-extrabold tracking-wider text-[#a7f3d0] uppercase">
               Né Hoàn Hảo
@@ -840,414 +897,170 @@ export const CombatHud: React.FC<CombatHudProps> = ({
 
       {/* ==================== TOP PERIMETER HUD STRIP (3 NON-OVERLAPPING ZONES) ==================== */}
       <div className="absolute top-1.5 sm:top-2.5 left-2 sm:left-3 right-2 sm:right-3 pt-safe pl-safe pr-safe flex items-start justify-between gap-2">
-        {/* TOP-LEFT: Hero Portrait + Vitality Bars + Quick Auto/Strategy Controls */}
-        <div className="pointer-events-auto flex flex-col gap-1.5 w-[212px] sm:w-[258px] compact-h:w-[206px] shrink-0">
-          <div className="flex items-center gap-1.5 bg-[#0c1120]/90 border border-[#c8a258]/55 rounded-xl p-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.65)]">
-            {/* Retreat Button */}
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="Rút về Thánh Điện"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onRetreatToHub();
-              }}
-              className="h-10 w-10 rounded-lg bg-[#161f36] hover:bg-[#233154] border border-[#c8a258]/45 flex items-center justify-center text-[#e6b85c] cursor-pointer shrink-0 active:scale-95"
-              title="Về Thánh Điện"
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-
-            {/* Hero Arcane Crest Portrait */}
-            <div
-              className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                snapshot.playerChanneling
-                  ? 'bg-[#122b52] border-[#38bdf8] shadow-[0_0_12px_rgba(56,189,248,0.65)]'
-                  : snapshot.playerInvuln > 0.05
-                    ? 'bg-[#12382b] border-[#34d399]'
-                    : 'bg-[#161f38] border-[#e6b85c]'
-              }`}
-              aria-hidden="true"
-            >
-                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
-                <path
-                  d="M12 3l6 4.5-2.5 8.5h-7L6 7.5 12 3z"
-                  fill="#1e2c4f"
-                  stroke="#e6b85c"
-                  strokeWidth="1.5"
-                />
-                <polygon points="12,6.5 14.8,11 12,15.5 9.2,11" fill="#67e8f9" />
-              </svg>
-              <span className="absolute -top-1.5 -left-1 px-1 rounded bg-[#0c1120] border border-[#e6b85c]/80 text-[8px] font-black text-[#fde047] tabular-nums">
-                L{playerLevel}
-              </span>
-              {snapshot.playerShield > 0 && (
-                <span className="absolute -bottom-1 -right-1 px-1 rounded-full bg-[#0e7490] border border-[#67e8f9] text-[8px] font-extrabold text-white tabular-nums">
-                  +{Math.round(snapshot.playerShield)}
-                </span>
-              )}
-            </div>
-
-            {/* HP / MP / Rage Stacked Mobile Bars */}
-            <div className="flex-1 min-w-0 space-y-1 tabular-nums">
-              {/* HP Bar with trailing damage ghost */}
-              <div>
-                <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-bold leading-none mb-0.5">
-                  <span className="text-[#fda4af]">HP</span>
-                  <span className="text-[#ffe4e6]">
-                    {Math.ceil(snapshot.playerHp)}/{snapshot.playerMaxHp}
-                  </span>
-                </div>
-                <div className="relative h-2 bg-[#1a2235] rounded-full overflow-hidden border border-[#2c3857]">
-                  <div
-                    className="absolute inset-y-0 left-0 bg-[#fde68a]/80 transition-all duration-300"
-                    style={{ width: `${playerGhostPct}%` }}
-                  />
-                  <div
-                    className="relative h-full bg-[#e11d48] transition-all duration-100"
-                    style={{ width: `${playerHpPct}%` }}
-                  />
-                  {playerShieldPct > 0 && (
-                    <div
-                      className="absolute inset-y-0 right-0 bg-[#67e8f9]/70"
-                      style={{ width: `${Math.min(100, playerShieldPct)}%` }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* MP Bar */}
-              <div>
-                <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-bold leading-none mb-0.5">
-                  <span className="text-[#7dd3fc]">
-                    MP{snapshot.playerChanneling ? ' ⚡' : ''}
-                  </span>
-                  <span className="text-[#e0f2fe]">
-                    {Math.floor(snapshot.playerMana)}/{snapshot.playerMaxMana}
-                  </span>
-                </div>
-                <div className="h-1.5 bg-[#1a2235] rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-75 ${
-                      snapshot.playerChanneling ? 'bg-[#67e8f9]' : 'bg-[#2ca8ff]'
-                    }`}
-                    style={{ width: `${playerMpPct}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Ultimate Rage & Live EXP Micro Bar */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[8px] font-extrabold text-[#fde047] uppercase shrink-0">Nộ</span>
-                <div className="flex-1 h-1 bg-[#1a2235] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#f59e0b] transition-all duration-100"
-                    style={{ width: `${playerRagePct}%` }}
-                  />
-                </div>
-                <span className="text-[8px] font-bold text-[#fde047] shrink-0">
-                  {Math.floor(playerRagePct)}%
-                </span>
-              </div>
-              {dungeon && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[8px] font-extrabold text-[#4ade80] uppercase shrink-0">EXP</span>
-                  <div className="flex-1 h-1 bg-[#1a2235] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#4ade80] transition-all duration-150"
-                      style={{ width: `${expPct}%` }}
-                    />
-                  </div>
-                  <span className="text-[8px] font-bold text-[#86efac] shrink-0">{expPct}%</span>
-                </div>
-              )}
-            </div>
+        <div className="pointer-events-auto flex w-[128px] shrink-0 flex-col gap-1 sm:w-[160px] compact-h:w-[128px]">
+          <div data-testid="combat-vitals" role="group" aria-label="Tài nguyên nhân vật"
+            className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 rounded-md border border-[#485773]/65 bg-[#0b111b]/92 px-1.5 py-1 tabular-nums">
+            <CombatMeter label={snapshot.playerShield > 0 ? `Máu · Khiên ${Math.round(snapshot.playerShield)}` : 'Máu'}
+              value={`${Math.ceil(snapshot.playerHp)}/${snapshot.playerMaxHp}`} percent={playerHpPct}
+              color={snapshot.playerInvuln > 0.05 ? '#e48c99' : '#ed6d81'} thickness={8} previous={playerGhostPct} shield={playerShieldPct} />
+            <CombatMeter label={snapshot.playerChanneling ? 'Đang hồi Mana' : 'Mana'}
+              value={`${Math.floor(snapshot.playerMana)}/${snapshot.playerMaxMana}`} percent={playerMpPct}
+              color={snapshot.playerChanneling ? '#8deafa' : '#67c7f3'} thickness={5} />
+            <CombatMeter label="Nộ" value={`${Math.floor(playerRagePct)}%`} percent={playerRagePct} color="#e9ae51" thickness={4} />
+            <CombatMeter label={`Kinh nghiệm · Cấp ${playerLevel}`} value={`${expPct}%`} percent={expPct} color="#70c69b" thickness={2} />
           </div>
 
           {/* Compact Auto-Battle & AI Strategy Quick Bar */}
           <div className="flex items-center gap-1">
             <button
               type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
+              aria-label="Tự động chiến đấu"
+              title={snapshot.autoEnabled ? 'Chuyển đánh tay' : 'Bật tự động chiến đấu'}
+              aria-pressed={snapshot.autoEnabled}
+              onClick={(event) => {
+                if (event.detail > 0) event.currentTarget.blur();
                 onToggleAuto();
               }}
-              className={`min-h-10 px-2.5 rounded-lg text-[10px] font-extrabold border cursor-pointer whitespace-nowrap transition-colors active:scale-95 ${
-                snapshot.autoEnabled
-                  ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4] shadow-[0_0_10px_rgba(230,184,92,0.4)]'
-                  : 'bg-[#0c1120]/90 text-[#cbd8ed] border-[#3a4a6e]'
-              }`}
+              className={`${HUD_BUTTON} shrink-0 whitespace-nowrap aria-pressed:border-[#bda269] aria-pressed:bg-[#393123] aria-pressed:text-[#f4dfac]`}
             >
-              {snapshot.autoEnabled ? 'AUTO: BẬT' : 'ĐÁNH TAY'}
+              <Bot className="size-4" aria-hidden="true" />
             </button>
 
-            <ChoicePopover label="Chiến thuật Auto-AI" value={snapshot.strategy}
-              options={STRATEGIES} onChange={onChangeStrategy} className="flex-1" />
+            {snapshot.autoEnabled && (
+              <ChoicePopover label="Chiến thuật Auto-AI" value={snapshot.strategy}
+                options={STRATEGIES} onChange={onChangeStrategy} className="min-w-0 flex-1" />
+            )}
           </div>
 
-          {/* Active Self-Buffs, Counter Cue & Environmental Field Aura Strip */}
-          {((snapshot.playerBuffs && snapshot.playerBuffs.length > 0) ||
-            (snapshot.activeFieldLabels && snapshot.activeFieldLabels.length > 0) ||
-            snapshot.perfectDodgeCounterReady) && (
-            <div className="flex flex-wrap items-center gap-1 pt-0.5 pointer-events-none">
-              {snapshot.perfectDodgeCounterReady && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c2620]/95 border border-[#34d399] text-[#6ee7b7] text-[9px] font-extrabold whitespace-nowrap shadow">
-                  ✦ Phản Công +50% Phá Thế
-                </span>
-              )}
-              {snapshot.playerBuffs?.map((buff) => (
-                <span
-                  key={buff.id}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c1120]/92 border text-[9px] font-extrabold tabular-nums whitespace-nowrap shadow"
-                  style={{
-                    borderColor: `${ELEMENTS[buff.element].colorHex}99`,
-                    color: ELEMENTS[buff.element].colorHex,
-                  }}
-                >
-                  <span>{buff.name}</span>
-                  <span className="text-[#f8f2e2]">{buff.remaining.toFixed(1)}s</span>
-                </span>
-              ))}
-              {snapshot.activeFieldLabels?.map((fieldLabel) => (
-                <span
-                  key={fieldLabel}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0d1f26]/92 border border-[#2dd4bf]/70 text-[#5eead4] text-[9px] font-extrabold whitespace-nowrap shadow"
-                >
-                  ◈ {fieldLabel}
-                </span>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-1">
+            {snapshot.perfectDodgeCounterReady && (
+              <CombatStatusBadge label="Phản công · +50% Phá Thế" className="text-[#6ee7b7]">
+                <Swords className="size-3.5" aria-hidden="true" />
+              </CombatStatusBadge>
+            )}
+            {snapshot.playerBuffs?.map((buff) => (
+              <CombatStatusBadge key={buff.id} label={`${buff.name} · ${buff.remaining.toFixed(1)} giây`}
+                color={ELEMENTS[buff.element].colorHex}>
+                <ElementSvgIcon element={buff.element} className="size-3.5" />
+              </CombatStatusBadge>
+            ))}
+            {snapshot.activeFieldLabels?.map((field) => (
+              <CombatStatusBadge key={field} label={field} className="text-[#5eead4]">
+                <Waves className="size-3.5" aria-hidden="true" />
+              </CombatStatusBadge>
+            ))}
+          </div>
         </div>
 
-        {/* TOP-CENTER: Sleek Target / Boss Health Bar + Tier Drop Badge & Next-Floor Portal CTA */}
-        <div className="pointer-events-auto flex-1 max-w-[440px] compact-h:max-w-[336px] min-w-0 flex flex-col items-center gap-1.5">
-          <div data-testid="boss-hp-card" className="w-full bg-[#0c1120]/90 border border-[#c8a258]/55 rounded-xl px-2.5 sm:px-3.5 py-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.72)]">
-            <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <ElementSvgIcon element={snapshot.bossElement} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                <span className="font-display font-bold text-[#f8f2e2] truncate">
-                  {snapshot.bossName}
-                  {snapshot.mode === 'survival' ? ` · Đợt ${snapshot.wave}` : ''}
-                </span>
-                {!dungeon && (
-                  <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-[#271b38] text-[#e6b85c] shrink-0 whitespace-nowrap">
-                    P{snapshot.bossPhaseIndex + 1}
-                  </span>
-                )}
+        {/* Target card and encounter alerts */}
+        <div className="pointer-events-auto flex min-w-0 flex-1 flex-col items-center gap-1.5 max-w-[448px] compact-h:max-w-[296px]">
+          <div data-testid="boss-hp-card" role="group" aria-label="Thông tin mục tiêu"
+            className="w-full min-w-0 space-y-1 rounded-md border border-[#485773]/65 bg-[#0b111b]/92 px-2 py-1">
+            <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <ElementSvgIcon element={snapshot.bossElement} className="size-3.5 shrink-0" />
+                <span className="truncate text-xs font-bold text-[#f0f2f8] sm:text-sm compact-h:text-xs" title={snapshot.bossName}>{snapshot.bossName}</span>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="tabular-nums font-bold text-[#fda4af] text-[10px] sm:text-xs whitespace-nowrap">
-                  {Math.ceil(snapshot.bossHp).toLocaleString()}/{snapshot.bossMaxHp.toLocaleString()}
-                </span>
-                {dungeon && onCycleTarget && dungeon.enemiesRemaining > 1 && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onCycleTarget();
-                    }}
-                    className="px-1.5 py-0.5 rounded bg-[#1a2540] hover:bg-[#26365c] border border-[#c8a258]/50 text-[9px] font-extrabold text-[#fde047] cursor-pointer whitespace-nowrap"
-                    title="Đổi mục tiêu [Tab]"
-                  >
-                    Đổi
-                  </button>
-                )}
-              </div>
+              <span aria-hidden="true" className="shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums leading-none text-[#ffd4d8]">
+                {targetHealth}
+              </span>
             </div>
-
-            {/* Target HP Bar with trailing damage ghost */}
-            <div className="relative mt-1 h-2 sm:h-2.5 w-full bg-[#1a2235] rounded-full overflow-hidden border border-[#2c3857]">
-              <div
-                className="absolute inset-y-0 left-0 bg-[#fef08a]/85 transition-all duration-300"
-                style={{ width: `${bossGhostPct}%` }}
-              />
-              <div
-                className="relative h-full transition-all duration-100"
-                style={{
-                  width: `${bossHpPct}%`,
-                  background:
-                    dungeon?.targetEnemyTier === 'elite'
-                      ? '#a855f7'
-                      : dungeon?.targetEnemyTier === 'normal'
-                        ? '#f97316'
-                        : snapshot.bossPhaseIndex >= 2
-                          ? '#e11d48'
-                          : '#ef4444',
-                }}
-              />
+            <div role="meter" aria-label="Máu mục tiêu" aria-valuenow={bossHpPct} aria-valuetext={targetHealth}
+              className="relative h-1.5 overflow-hidden rounded-sm bg-[#303e51]">
+              <div className="absolute inset-y-0 left-0 bg-[#f4ae72]/70" style={{ width: `${bossGhostPct}%` }} />
+              <div className="relative h-full rounded-sm bg-[#ed6d81] transition-[width] duration-100" style={{ width: `${bossHpPct}%` }} />
             </div>
-
-            {/* Posture Break 2.0 Bar (Bosses & Dungeon Elites) */}
-            {(snapshot.bossMaxStagger ?? 0) > 0 && (
-              <div className="mt-1 flex items-center gap-1.5" data-testid="posture-bar-row">
-                <span
-                  className={`text-[8.5px] font-extrabold uppercase tracking-wide shrink-0 whitespace-nowrap ${
-                    snapshot.bossPosture?.staggered
-                      ? 'text-[#fda4af] animate-pulse'
-                      : snapshot.bossTelegraph?.interruptible
-                        ? 'text-[#fde047]'
-                        : 'text-[#e6b85c]'
-                  }`}
-                >
-                  {snapshot.bossPosture?.staggered
-                    ? <>★ <KeywordTooltip keyword="Suy Yếu" /> {snapshot.bossPosture.staggerTimer.toFixed(1)}s</>
-                    : snapshot.bossTelegraph?.interruptible
-                      ? <>⚡ TỤ LỰC · <KeywordTooltip keyword="Phá Thế" /></>
-                      : 'Thế Thủ'}
-                </span>
-                <div className="relative flex-1 h-1.5 bg-[#161c2e] rounded-full overflow-hidden border border-[#3a3120]">
-                  <div
-                    className="h-full transition-all duration-100"
-                    style={{
-                      width: `${
-                        snapshot.bossPosture?.staggered
-                          ? Math.max(0, Math.min(100, (snapshot.bossPosture.staggerTimer / (snapshot.bossPosture.staggerDuration ?? 4)) * 100))
-                          : snapshot.bossPosture
-                            ? Math.max(
-                                0,
-                                Math.min(
-                                  100,
-                                  (snapshot.bossPosture.posture / Math.max(1, snapshot.bossPosture.maxPosture)) * 100,
-                                ),
-                              )
-                            : Math.max(
-                                0,
-                                Math.min(
-                                  100,
-                                  ((snapshot.bossStagger ?? 0) / Math.max(1, snapshot.bossMaxStagger ?? 1)) * 100,
-                                ),
-                              )
-                      }%`,
-                      background: snapshot.bossPosture?.staggered
-                        ? 'linear-gradient(90deg, #f43f5e, #fbbf24)'
-                        : snapshot.bossTelegraph?.interruptible
-                          ? '#fde047'
-                          : 'linear-gradient(90deg, #d97706, #fbbf24)',
-                    }}
-                  />
-                </div>
+            {postureMax > 0 && (
+              <div data-testid="posture-bar-row" role="meter" aria-label={postureLabel}
+                aria-valuenow={posturePct} title={postureLabel} className="h-[3px] overflow-hidden rounded-sm bg-[#303e51]">
+                <div className={`h-full rounded-sm ${posture?.staggered ? 'bg-[#ee7c91]' : 'bg-[#e9ae51]'}`}
+                  style={{ width: `${posturePct}%` }} />
               </div>
             )}
-
-            {/* Elite Affixes, Ward, Frost Aegis & Boss Mechanic Hint */}
-            {((snapshot.bossActiveAffixes && snapshot.bossActiveAffixes.length > 0) ||
-              snapshot.bossFrostAegisActive ||
-              snapshot.bossWardElement ||
-              snapshot.bossMechanicHint) && (
-              <div className="mt-1 flex flex-wrap items-center gap-1 text-[8.5px] font-extrabold">
-                {snapshot.bossActiveAffixes?.slice(0, 2).map((affixId) => {
-                  const def = ELITE_AFFIXES[affixId];
-                  if (!def) return null;
-                  return (
-                    <span
-                      key={affixId}
-                      title={def.descriptionVi}
-                      data-testid={`elite-affix-${affixId}`}
-                      className="px-1.5 py-0.5 rounded bg-[#141a2e] border whitespace-nowrap"
-                      style={{ borderColor: `${def.color}aa`, color: def.color }}
-                    >
-                      ◆ {def.shortTag}
-                    </span>
-                  );
-                })}
-                {snapshot.bossFrostAegisActive && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#0c2738] border border-[#38bdf8]/80 text-[#7dd3fc] whitespace-nowrap">
-                    ❄ Băng Giáp (-40%)
-                  </span>
-                )}
-                {snapshot.bossWardElement && (
-                  <span
-                    className="px-1.5 py-0.5 rounded bg-[#1b1f33] border whitespace-nowrap"
-                    style={{
-                      borderColor: `${ELEMENTS[snapshot.bossWardElement].colorHex}99`,
-                      color: ELEMENTS[snapshot.bossWardElement].colorHex,
-                    }}
-                  >
-                    Kháng {ELEMENTS[snapshot.bossWardElement].name}
-                  </span>
-                )}
-                {snapshot.bossMechanicHint && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#2a1f14] border border-[#f59e0b]/60 text-[#fde68a] truncate max-w-full">
-                    ! {snapshot.bossMechanicHint}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Elemental Auras, Tier Drop Rate & Floor Status */}
-            <div className="mt-1 flex items-center justify-between gap-1.5 min-h-[16px] text-[9px] sm:text-[10px]">
-              <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
-                {dungeon && (
-                  <span
-                    className={`text-[8.5px] font-extrabold px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap ${
-                      TIER_BADGE[dungeon.targetEnemyTier].cls
-                    }`}
-                  >
-                    {TIER_BADGE[dungeon.targetEnemyTier].label}
-                  </span>
-                )}
-                {snapshot.bossArmorShred > 0.01 && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#3b2e13] text-[#fde047] font-bold tabular-nums shrink-0">
-                    Giáp -{Math.round(snapshot.bossArmorShred * 100)}%
-                  </span>
-                )}
-                {snapshot.bossStunned > 0.05 && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#3b1d54] text-[#e9d5ff] font-bold tabular-nums shrink-0">
-                    Choáng {snapshot.bossStunned.toFixed(1)}s
-                  </span>
-                )}
-                {snapshot.thermalCores.length > 0 && (() => {
-                  const firstKind = snapshot.thermalCores[0]?.kind ?? 'thermal_core';
-                  const constructLabel =
-                    firstKind === 'volt_pylon'
-                      ? 'Trụ Tụ Điện'
-                      : firstKind === 'ice_wall'
-                        ? 'Tường Băng'
-                        : firstKind === 'revival_seed'
-                          ? 'Hạt Hồi Sinh'
-                          : firstKind === 'safe_zone'
-                            ? 'Vùng An Toàn'
-                            : 'Lõi Nhiệt';
-                  return (
-                    <span className="px-1.5 py-0.5 rounded bg-[#421c14] text-[#fb923c] font-bold shrink-0">
-                      {constructLabel}: {snapshot.thermalCores.length}
-                    </span>
-                  );
-                })()}
-                {snapshot.bossAuras.length === 0 ? (
-                  <span className="text-[#8a9cb8] truncate">
-                    {dungeon
-                      ? `${dungeon.floorName} · Diệt ${dungeon.sessionKills} · Nhặt ${dungeon.sessionLootCount} đồ`
-                      : 'Chưa gắn nguyên tố'}
-                  </span>
-                ) : (
-                  snapshot.bossAuras.map((g) => (
-                    <span
-                      key={g.element}
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-bold text-[#0b0e17]"
-                      style={{ backgroundColor: ELEMENTS[g.element].colorHex }}
-                    >
-                      <ElementSvgIcon element={g.element} className="w-4 h-4" />
-                      {ELEMENTS[g.element].name}
-                    </span>
-                  ))
-                )}
-              </div>
-              <div className="text-[#9cb0cf] tabular-nums shrink-0 hidden md:block">
-                {snapshot.elapsedTime.toFixed(1)}s · {snapshot.reactionsTriggered} PỨ
-              </div>
+            <div role="group" aria-label="Trạng thái mục tiêu" className="flex flex-wrap items-center gap-0.5 empty:hidden">
+              {(snapshot.bossDef > 0 || targetShield > 0) && (
+                <CombatStatusBadge label={targetShield > 0
+                  ? `Giáp ${hudNumber.format(snapshot.bossDef)} · Khiên ${hudNumber.format(targetShield)}`
+                  : `Giáp ${hudNumber.format(snapshot.bossDef)}`} className="text-[#e9c37a]">
+                  <Shield className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {tierBadge && (
+                <CombatStatusBadge label={tierBadge.label} className={tierBadge.cls}>
+                  {tierBadge.renderIcon()}
+                </CombatStatusBadge>
+              )}
+              {snapshot.mode === 'survival' && (
+                <CombatStatusBadge label={`Đợt ${snapshot.wave}`} className="text-[#e9c37a]">
+                  <Flag className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {!dungeon && snapshot.mode !== 'survival' && snapshot.bossPhaseCount > 1 && (
+                <CombatStatusBadge label={`Pha ${snapshot.bossPhaseIndex + 1} · ${snapshot.bossPhaseName}`} className="text-[#e9c37a]">
+                  <Layers className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {snapshot.bossArmorShred > 0.01 && (
+                <CombatStatusBadge label={`Giảm giáp ${Math.round(snapshot.bossArmorShred * 100)}%`} className="text-[#fde047]">
+                  <ShieldMinus className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {snapshot.bossStunned > 0.05 && (
+                <CombatStatusBadge label={`Choáng · ${snapshot.bossStunned.toFixed(1)} giây`} className="text-[#e9d5ff]">
+                  <Bolt className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {posture?.staggered && (
+                <CombatStatusBadge label={`Suy yếu · ${posture.staggerTimer.toFixed(1)} giây`} className="text-[#fda4af]">
+                  <ShieldOff className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {snapshot.bossFrostAegisActive && (
+                <CombatStatusBadge label="Băng Giáp · giảm 40% sát thương" className="text-[#7dd3fc]">
+                  <Snowflake className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {snapshot.bossWardElement && (
+                <CombatStatusBadge label={`Kháng ${ELEMENTS[snapshot.bossWardElement].name}`} color={ELEMENTS[snapshot.bossWardElement].colorHex}>
+                  <ShieldCheck className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {snapshot.bossAuras.map(({ element }) => (
+                <CombatStatusBadge key={element} label={`Ấn ${ELEMENTS[element].name}`} color={ELEMENTS[element].colorHex}>
+                  <ElementSvgIcon element={element} className="size-3.5" />
+                </CombatStatusBadge>
+              ))}
+              {snapshot.bossActiveAffixes?.slice(0, 2).map((id) => {
+                const affix = ELITE_AFFIXES[id];
+                return affix && (
+                  <CombatStatusBadge key={id} label={`${affix.shortTag} · ${affix.descriptionVi}`}
+                    color={affix.color} testId={`elite-affix-${id}`}>
+                    <Diamond className="size-3.5" aria-hidden="true" />
+                  </CombatStatusBadge>
+                );
+              })}
+              {snapshot.thermalCores.length > 0 && (
+                <CombatStatusBadge label={`${snapshot.thermalCores.length} vật thể trên trận địa`} className="text-[#fb923c]">
+                  <Flame className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
+              {snapshot.bossMechanicHint && (
+                <CombatStatusBadge label={snapshot.bossMechanicHint} className="text-[#fde68a]">
+                  <CircleAlert className="size-3.5" aria-hidden="true" />
+                </CombatStatusBadge>
+              )}
             </div>
           </div>
 
           {snapshot.bossTelegraph && (
             <div data-testid="boss-telegraph" role="status"
               className="w-full rounded-lg border border-[#fb7185] bg-[#36121b]/95 px-2 py-1 text-center text-[11px] font-bold text-[#ffe4e6] shadow-lg">
-              ⚠ {snapshot.bossTelegraph.label} {snapshot.bossTelegraph.interruptible ? '· Ngắt bằng phản ứng' : '· Né ngay'}
+              <span className="inline-flex items-center gap-1">
+                {snapshot.bossTelegraph.interruptible
+                  ? <Zap className="size-3.5" aria-label="Có thể ngắt" />
+                  : <TriangleAlert className="size-3.5" aria-label="Né" />}
+                {snapshot.bossTelegraph.label}
+              </span>
             </div>
           )}
           {/* Nearby Dungeon Room Event Interaction CTA */}
@@ -1258,10 +1071,9 @@ export const CombatHud: React.FC<CombatHudProps> = ({
             return (
               <button
                 type="button"
-                tabIndex={-1}
                 data-testid="interact-dungeon-event-btn"
                 onClick={(e) => {
-                  e.currentTarget.blur();
+                  if (e.detail > 0) e.currentTarget.blur();
                   onInteractDungeonEvent(nearby.id);
                 }}
                 className="min-h-10 max-w-full px-3 py-1.5 rounded-xl bg-[#101c36] hover:bg-[#1a2b50] text-[#f8f2e2] border-2 font-extrabold text-xs shadow-[0_0_20px_rgba(56,189,248,0.45)] cursor-pointer active:scale-95"
@@ -1276,9 +1088,8 @@ export const CombatHud: React.FC<CombatHudProps> = ({
           {dungeon && dungeon.portal.unlocked && onAdvanceFloor && (
             <button
               type="button"
-              tabIndex={-1}
               onClick={(e) => {
-                e.currentTarget.blur();
+                if (e.detail > 0) e.currentTarget.blur();
                 onAdvanceFloor();
               }}
               className="min-h-10 max-w-full px-3 py-1.5 rounded-xl bg-[#e6b85c] hover:bg-[#f4cb73] text-[#0e1322] border-2 border-[#fff3c4] font-extrabold text-xs shadow-[0_0_22px_rgba(253,224,71,0.55)] cursor-pointer active:scale-95"
@@ -1291,110 +1102,70 @@ export const CombatHud: React.FC<CombatHudProps> = ({
         {/* TOP-RIGHT: Utility Icons + Live RPG Character/Bag Button + Corner Minimap */}
         <div className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0">
           <div className="flex items-center gap-1">
+            {dungeon && onCycleTarget && dungeon.enemiesRemaining > 1 && (
+              <button type="button" aria-label="Đổi mục tiêu" aria-keyshortcuts="T" title="Đổi mục tiêu [T]"
+                className={HUD_BUTTON} onClick={(event) => {
+                  if (event.detail > 0) event.currentTarget.blur();
+                  onCycleTarget();
+                }}>
+                <Crosshair className="size-4" aria-hidden="true" />
+              </button>
+            )}
             {onOpenCharacterBag && (
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label="Mở Bảng Chỉ Số và Túi Đồ"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenCharacterBag();
-                }}
-                className="relative h-9 sm:h-10 px-2.5 rounded-lg bg-[#152440]/94 hover:bg-[#1e335a] border border-[#e6b85c]/70 text-[10px] sm:text-xs font-extrabold text-[#fde047] cursor-pointer whitespace-nowrap flex items-center gap-1"
-                title="Chỉ Số & Trang Bị [C]"
-              >
-                <span>Túi / Chỉ Số</span>
+              <button type="button" aria-label="Mở Túi đồ" onClick={(event) => {
+                if (event.detail > 0) event.currentTarget.blur();
+                onOpenCharacterBag();
+              }}
+                className={HUD_BUTTON} title="Túi đồ và chỉ số [C]">
+                <Backpack className="size-4" aria-hidden="true" />
                 {unspentAttrPoints > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#4ade80] text-[#0b0e17] text-[9px] font-black tabular-nums">
-                    +{unspentAttrPoints}
-                  </span>
+                  <span title={`${unspentAttrPoints} điểm tiềm năng`} className="size-1.5 rounded-full bg-[#dec38a]" />
                 )}
               </button>
             )}
-
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={`Chất lượng hiệu ứng: ${QUALITY_LABELS[animationQuality].full}`}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onCycleQuality();
-              }}
-              className="hidden sm:inline-flex items-center h-9 sm:h-10 px-2 rounded-lg bg-[#0c1120]/90 hover:bg-[#1a243e] border border-[#3a4a6e] text-[10px] font-bold text-[#a9bbd6] cursor-pointer whitespace-nowrap"
-              title={`Hiệu ứng: ${QUALITY_LABELS[animationQuality].full}`}
-            >
-              VFX: {QUALITY_LABELS[animationQuality].short}
+            <button type="button" aria-label="Tạm dừng" onClick={onPause} className={HUD_BUTTON} title="Tạm dừng [Esc]">
+              <Pause className="size-4" aria-hidden="true" />
             </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="Nhật ký chiến đấu"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setShowLog((v) => !v);
-              }}
-              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg border flex items-center justify-center text-[10px] font-bold cursor-pointer ${
-                showLog
-                  ? 'bg-[#e6b85c] text-[#101522] border-[#fff0c4]'
-                  : 'bg-[#0c1120]/90 hover:bg-[#1a243e] text-[#f4efe4] border-[#c8a258]/45'
-              }`}
-              title="Nhật ký chiến đấu"
-            >
-              Log
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleMute();
-              }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#0c1120]/90 hover:bg-[#1a243e] border border-[#c8a258]/45 flex items-center justify-center text-[#f4efe4] cursor-pointer"
-              title="Âm thanh [M]"
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
-                {muted ? (
-                  <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
-                ) : (
-                  <path d="M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7" />
-                )}
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="Tạm dừng"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onPause();
-              }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#0c1120]/90 hover:bg-[#1a243e] border border-[#c8a258]/45 flex items-center justify-center text-[#f4efe4] cursor-pointer"
-              title="Tạm dừng [Esc]"
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor">
-                <rect x="6" y="5" width="4" height="14" rx="1" />
-                <rect x="14" y="5" width="4" height="14" rx="1" />
-              </svg>
-            </button>
+            <details className="relative z-30" data-game-input-scope="ui" onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !event.currentTarget.open) return;
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }}>
+              <summary aria-label="Tùy chọn chiến đấu" className={HUD_BUTTON + ' list-none [&::-webkit-details-marker]:hidden'}>
+                <Ellipsis className="size-5" aria-hidden="true" />
+              </summary>
+              <div className="combat-menu absolute right-0 mt-1.5 flex w-48 flex-col rounded-xl border border-[#485773] bg-[#111a2b] p-1.5 shadow-lg">
+                <button type="button" onClick={onCycleQuality}>
+                  Hiệu ứng · {QUALITY_LABELS[animationQuality]}
+                </button>
+                <button type="button" onClick={onToggleMute}>
+                  {muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+                </button>
+                <button type="button" onClick={(event) => {
+                  const menu = event.currentTarget.closest('details');
+                  menu?.removeAttribute('open');
+                  menu?.querySelector('summary')?.focus();
+                  setShowLog((value) => !value);
+                }}>
+                  {showLog ? 'Ẩn nhật ký' : 'Nhật ký chiến đấu'}
+                </button>
+                <button type="button" onClick={onRetreatToHub}>
+                  Về Thánh Điện
+                </button>
+              </div>
+            </details>
           </div>
 
           <CombatContext snapshot={snapshot} />
           {/* Live Dungeon Corner Minimap */}
-          {dungeon ? (
+          {dungeon && (
             <DungeonMinimap
               dungeon={dungeon}
               playerX={snapshot.playerX}
               playerZ={snapshot.playerZ}
               compact={isCompact}
             />
-          ) : (
-            <div className="md:hidden text-[10px] font-bold text-[#cbd8ed] tabular-nums text-stroke-dark pr-0.5">
-              {snapshot.elapsedTime.toFixed(1)}s · {snapshot.reactionsTriggered} PỨ
-            </div>
           )}
         </div>
       </div>
@@ -1416,10 +1187,9 @@ export const CombatHud: React.FC<CombatHudProps> = ({
 
       {/* Optional Combat Log Drawer */}
       {showLog && (
-        <div className="absolute top-16 sm:top-20 right-2.5 sm:right-3 w-64 sm:w-72 max-h-44 sm:max-h-56 overflow-y-auto pointer-events-auto bg-[#0c1120]/94 border border-[#3a4a6e] rounded-xl p-2.5 text-[11px] space-y-1 z-30 shadow-2xl">
-          <div className="font-bold text-[#e6b85c] uppercase tracking-wider text-[10px]">
-            Nhật Ký Chiến Đấu
-          </div>
+        <section aria-label="Nhật ký chiến đấu" className="pointer-events-auto absolute top-16 right-2.5 z-30 max-h-44 w-64 space-y-1 overflow-y-auto rounded-xl border border-[#485773] bg-[#111a2b] p-3 text-xs shadow-lg sm:top-20 sm:right-3 sm:max-h-56 sm:w-72">
+          <h2 className="text-sm font-semibold text-[#f3dfb3]">Nhật ký chiến đấu</h2>
+          <p className="tabular-nums text-[#b6c2d8]">{snapshot.elapsedTime.toFixed(1)} giây · {snapshot.reactionsTriggered} phản ứng</p>
           {snapshot.combatLog.length === 0 ? (
             <div className="text-[#8a9cb8]">Bắt đầu giao chiến...</div>
           ) : (
@@ -1429,7 +1199,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
               </div>
             ))
           )}
-        </div>
+        </section>
       )}
 
       <TowerRouteChoices dungeon={dungeon} onChooseBranch={onChooseTowerBranch} onChooseBoon={onChooseTowerBoon} />
@@ -1574,7 +1344,6 @@ export const CombatHud: React.FC<CombatHudProps> = ({
           )}
           <button
             type="button"
-            tabIndex={-1}
             aria-label="Né tránh (Phím Space)"
             onPointerDown={(e) => {
               e.preventDefault();
@@ -1583,8 +1352,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
               firePointerAction('dodge', onDodge);
             }}
             onClick={(e) => {
-              e.currentTarget.blur();
-              fireKeyboardClickFallback('dodge', onDodge);
+              if (e.detail === 0) fireKeyboardClickFallback('dodge', onDodge);
             }}
             className={`relative w-full h-full rounded-full border-2 flex flex-col items-center justify-center touch-none select-none cursor-pointer transition-transform active:scale-90 ${
               dodgeFxActive
@@ -1614,12 +1382,20 @@ export const CombatHud: React.FC<CombatHudProps> = ({
         {/* CHANNEL (Tụ Linh - Hold to Regen MP & Shield) Circular Button */}
         <div className="absolute pointer-events-auto" style={positionStyle(layout.channel)}>
           {snapshot.playerChanneling && (
-            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-[#38bdf8] animate-skill-ready" />
+            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-[#38bdf8]/70" />
           )}
           <button
             type="button"
-            tabIndex={-1}
             aria-label="Tụ Linh hồi Mana (Giữ phím Q)"
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              if (!event.repeat) onChannelChange(true);
+            }}
+            onKeyUp={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') onChannelChange(false);
+            }}
+            onBlur={() => onChannelChange(false)}
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -1653,7 +1429,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
         {/* ULTIMATE (Tuyệt Kỹ Tam Nguyên) Circular Crest with SVG Charge Ring */}
         <div className="absolute pointer-events-auto" style={positionStyle(layout.ultimate)}>
           {ultReady && (
-            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-[#fde047] animate-skill-ready" />
+            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-[#fde047]/70" />
           )}
           {burstKey['ultimate'] && (
             <span
@@ -1663,7 +1439,6 @@ export const CombatHud: React.FC<CombatHudProps> = ({
           )}
           <button
             type="button"
-            tabIndex={-1}
             disabled={!ultReady}
             aria-label={`${snapshot.dynamicUltimateLabel ?? 'Tuyệt Kỹ'} ${Math.floor(playerRagePct)}% (Phím R)`}
             onPointerDown={(e) => {
@@ -1674,9 +1449,7 @@ export const CombatHud: React.FC<CombatHudProps> = ({
               firePointerAction('ultimate', onUltimate);
             }}
             onClick={(e) => {
-              if (!ultReady) return;
-              e.currentTarget.blur();
-              fireKeyboardClickFallback('ultimate', onUltimate);
+              if (ultReady && e.detail === 0) fireKeyboardClickFallback('ultimate', onUltimate);
             }}
             className={`relative w-full h-full rounded-full flex flex-col items-center justify-center touch-none select-none transition-transform ${
               ultReady

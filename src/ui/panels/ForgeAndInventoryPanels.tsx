@@ -79,6 +79,7 @@ import { CURRENCY_LIST, getMaterialAsset } from '../../content/spellAndItemAsset
 import { ConfirmButton } from '../shared/ConfirmButton';
 import { ChoiceGrid, ChoicePopover } from '../shared/CustomSelectors';
 import { KeywordTooltip } from '../shared/KeywordTooltip';
+import { CharacterLoadout } from './CharacterLoadout';
 import { EquipmentInventory } from './EquipmentInventory';
 import { computeUiUnlockStage, evaluateRuneWordMatches } from '../../sim/uiViewModels';
 import { ElementSvgIcon } from '../shared/ElementIcons';
@@ -1021,6 +1022,8 @@ export const InventoryRelicPanel: React.FC<{
   save: SaveGame;
   stats: ComputedPlayerStats;
   inDungeon?: boolean;
+  initialTab?: 'gear' | 'stats';
+  notice?: string | null;
   onEquipItem: (uid: string) => void;
   onDismantleItem: (uid: string) => void;
   onOpenArcaneChest: () => void;
@@ -1036,6 +1039,8 @@ export const InventoryRelicPanel: React.FC<{
   save,
   stats,
   inDungeon = false,
+  initialTab = 'gear',
+  notice,
   onEquipItem,
   onDismantleItem,
   onOpenArcaneChest,
@@ -1048,9 +1053,10 @@ export const InventoryRelicPanel: React.FC<{
   showDevTools = false,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'gear' | 'relics' | 'items'>('gear');
+  const [tab, setTab] = useState<'gear' | 'stats' | 'relics' | 'items'>(initialTab);
   const inventoryDialogRef = useRef<HTMLDivElement>(null);
-  const [selectedInventoryUid, setSelectedInventoryUid] = useState<string | null>(null);
+  const gearSlotTrigger = useRef<HTMLButtonElement | null>(null);
+  const [equipmentSlot, setEquipmentSlot] = useState<EquipmentSlot | null>(null);
   const [salvageExpanded, setSalvageExpanded] = useState(false);
   const autoSalvage = save.settings.autoSalvage ?? DEFAULT_AUTO_SALVAGE_CONFIG;
   const showSalvage = showDevTools || save.settings.showAllSystems || autoSalvage.enabled || computeUiUnlockStage(save).autoSalvage;
@@ -1076,6 +1082,11 @@ export const InventoryRelicPanel: React.FC<{
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, [inDungeon]);
+  useEffect(() => {
+    if (equipmentSlot || !gearSlotTrigger.current) return;
+    gearSlotTrigger.current.focus();
+    gearSlotTrigger.current = null;
+  }, [equipmentSlot]);
 
   return (
     <div className={inDungeon ? PANEL_COMBAT_OVERLAY_CLASS : PANEL_OVERLAY_CLASS}>
@@ -1085,91 +1096,51 @@ export const InventoryRelicPanel: React.FC<{
         aria-modal={inDungeon || undefined}
         ref={inventoryDialogRef}
         tabIndex={inDungeon ? -1 : undefined}
-        className={panelBoxClass('lg')}
+        className={panelBoxClass('lg') + ' relative'}
       >
-        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 border-b border-[#293554] bg-[#121a2e] ${PANEL_HEADER_PHONE}`}>
-          <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
-            <div className="min-w-0 flex-1">
-              <h2 className="font-display text-sm sm:text-base font-bold text-[#f8f2e2] truncate">
-                {tab === 'gear'
-                  ? `Pháp Sư Cấp ${save.player.level} · Túi Đồ (${bagCount}/${MAX_INVENTORY_CAPACITY})`
-                  : tab === 'relics'
-                    ? 'Điện Thờ Cổ Vật'
-                    : 'Kho Vật Phẩm & Nguyên Liệu'}
-              </h2>
-              {inDungeon && (
-                <div className="text-[10px] font-bold text-[#4ade80] truncate">
-                  Cộng điểm & mặc đồ áp dụng ngay lập tức — không reset tiến trình tầng!
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              aria-label="Đóng"
-              onClick={onClose}
-              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded bg-[#1b243d] text-xs font-bold text-[#e6b85c] shrink-0"
-            >
-              Đóng
-            </button>
+        <div className="contents" inert={equipmentSlot !== null}>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#39475f] bg-[#171f30] px-2 py-1 sm:flex-nowrap sm:px-3">
+          <h2 className="min-w-0 text-sm font-semibold text-[#f1f3f8]">
+            Túi đồ <span className="ml-1 text-xs font-medium tabular-nums text-[#bac6dc]">{bagCount}/{MAX_INVENTORY_CAPACITY}</span>
+          </h2>
+          <div className="order-3 flex w-full items-center gap-1 overflow-x-auto sm:order-none sm:w-auto">
+            {([
+              { id: 'gear', label: 'Nhân vật' },
+              { id: 'stats', label: 'Chỉ số' },
+              { id: 'relics', label: 'Cổ vật' },
+              { id: 'items', label: 'Nguyên liệu' },
+            ] as const).map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={tab === id}
+                onClick={() => setTab(id)}
+                className="flex min-h-8 shrink-0 items-center gap-1 rounded-md border border-transparent px-2 text-xs font-semibold text-[#d4ddef] hover:bg-[#25334d] aria-pressed:border-[#bca16b] aria-pressed:bg-[#3a3123] aria-pressed:text-[#f5e2b5] sm:px-2.5"
+              >
+                {label}
+                {id === 'stats' && freeAttrPts > 0 && (
+                  <span className="rounded bg-[#26374c] px-1.5 py-0.5 text-[11px] tabular-nums text-[#e4ebf7]">+{freeAttrPts}</span>
+                )}
+                {id === 'items' && <span className="text-xs tabular-nums">{totalMaterialsCount}</span>}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setTab('gear')}
-              className={`min-h-[34px] px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                tab === 'gear' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
-              }`}
-            >
-              <span>Chỉ Số & Đồ</span>
-              {freeAttrPts > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#e11d48] text-white text-[9px] font-extrabold tabular-nums">
-                  +{freeAttrPts}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('relics')}
-              className={`min-h-[34px] px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                tab === 'relics' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
-              }`}
-            >
-              Cổ Vật ({Object.keys(save.inventory.relics).length}/{RELICS.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('items')}
-              className={`min-h-[34px] px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                tab === 'items' ? 'bg-[#e6b85c] text-[#101522]' : 'bg-[#1a243e] text-[#cbd8ed]'
-              }`}
-            >
-              Vật Phẩm ({totalMaterialsCount})
-            </button>
-            <button
-              type="button"
-              aria-label="Đóng"
-              onClick={onClose}
-              className="hidden sm:inline-flex min-h-[34px] items-center px-2.5 py-1 rounded bg-[#1b243d] hover:bg-[#263354] border border-[#e6b85c]/35 text-[11px] font-bold text-[#e6b85c] cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              Đóng
-            </button>
-          </div>
+          <button type="button" onClick={onClose} className="min-h-8 rounded-md border border-[#485773] bg-[#1b243d] px-2.5 text-xs font-semibold text-[#e6d6ad] hover:bg-[#263354]">Đóng</button>
         </div>
 
-        {tab === 'gear' ? (
-          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-4 phone:grid-cols-12 phone:overflow-hidden phone:min-h-0 phone:p-2.5">
-            {/* Left RPG Attributes + 4-Group Stats & Active Sets */}
-            <div className="md:col-span-5 phone:col-span-5 phone:overflow-y-auto phone:min-h-0 bg-[#121a2e] border border-[#2a3759] rounded-xl p-3 sm:p-3.5 space-y-2.5 text-xs tabular-nums">
+        {tab === 'stats' ? (
+          <div key="stats" className="min-h-0 flex-1 overflow-y-auto px-2 py-2 sm:px-3">
+            <div className="mx-auto max-w-3xl space-y-2 rounded-lg border border-[#39475f] bg-[#151e30] p-2 text-xs text-[#d0dbed] tabular-nums sm:p-3">
               {/* Level & EXP Bar */}
               <div>
-                <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                <div className="flex items-center justify-between text-xs font-semibold mb-1">
                   <span className="text-[#e6b85c]">Cấp {save.player.level} · Tháp Cao Nhất: Tầng {save.progression.highestTowerFloor ?? 1}</span>
                   <span className="text-[#67e8f9]">{save.player.exp.toLocaleString()}/{expReq.toLocaleString()} EXP</span>
                 </div>
                 <div className="h-1.5 w-full bg-[#1a2235] rounded-full overflow-hidden">
                   <div className="h-full bg-[#e6b85c]" style={{ width: `${expPct}%` }} />
                 </div>
-                <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-[#9cb0cf]">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-xs text-[#b6c2d8]">
                   <span>
                     Ô Phép Đã Mở: <strong className="text-[#67e8f9]">{unlockedSlots}/{MAX_SPELL_SLOTS}</strong>
                   </span>
@@ -1219,14 +1190,14 @@ export const InventoryRelicPanel: React.FC<{
                               <span className="font-bold text-[#f4efe4] text-[11px]">{meta.name}</span>
                               <span className="font-extrabold text-[#fde047] text-xs">{val}</span>
                             </div>
-                            <div className="text-[9.5px] text-[#8fa4c4] truncate">{meta.summary}</div>
+                            <div className="text-xs leading-relaxed text-[#acbad1]">{meta.summary}</div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               disabled={freeAttrPts < 1}
                               onClick={() => onAllocateAttribute(attrKey, 1)}
-                              className={`min-w-[30px] h-7 px-1.5 rounded text-[11px] font-extrabold cursor-pointer ${
+                              className={`min-w-8 min-h-8 px-1.5 rounded-md text-xs font-extrabold cursor-pointer ${
                                 freeAttrPts >= 1
                                   ? 'bg-[#e6b85c] hover:bg-[#f2ca74] text-[#101522]'
                                   : 'bg-[#1a2236] text-[#5e7091] cursor-not-allowed'
@@ -1312,13 +1283,28 @@ export const InventoryRelicPanel: React.FC<{
                 </div>
               )}
 
+            </div>
+          </div>
+        ) : tab === 'gear' ? (
+          <div key="gear" className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-2 py-2 sm:px-3 lg:[align-content:safe_center]">
+            <CharacterLoadout
+              save={save}
+              stats={stats}
+              activeSlot={equipmentSlot}
+              onOpenSlot={(slot, trigger) => {
+                gearSlotTrigger.current = trigger;
+                setEquipmentSlot(slot);
+              }}
+            />
+
+            <div className="grid items-start gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 disabled={bagFull}
                 onClick={onOpenArcaneChest}
-                className={`w-full min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-extrabold cursor-pointer flex items-center justify-center gap-2.5 ${
+                className={`w-full min-h-9 py-1 px-2 rounded-md text-xs font-extrabold cursor-pointer flex items-center justify-center gap-2.5 ${
                   !bagFull && save.player.essence >= ARCANE_CHEST_COST
-                    ? 'bg-[#a855f7] hover:bg-[#c084fc] text-white'
+                    ? 'bg-[#26334c] hover:bg-[#304462] text-[#f3e3ba]'
                     : 'bg-[#1a2236] text-[#6f82a3]'
                 }`}
               >
@@ -1327,67 +1313,6 @@ export const InventoryRelicPanel: React.FC<{
                   {bagFull ? 'Túi Đồ Đã Đầy (40/40)' : `Mở Rương Cổ Ngữ (${ARCANE_CHEST_COST} Tinh Hoa)`}
                 </span>
               </button>
-            </div>
-
-            {/* Right Equipped 4-Slot Loadout + Inventory Items */}
-            <div className="md:col-span-7 phone:col-span-7 phone:overflow-y-auto phone:min-h-0 space-y-2.5">
-              {/* 4-Slot Equipped Gear Loadout Showcase */}
-              <div className="bg-[#101729] border border-[#2a3759] rounded-xl p-2.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[#e6b85c] mb-2">
-                  <span>Trang Bị Đang Mặc (4 Ô)</span>
-                  <span className="text-[10.5px] font-normal text-[#9cb0cf]">
-                    {Object.values(save.inventory.equipped).filter(Boolean).length}/4 ô kích hoạt
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['staff', 'robe', 'ring', 'core'] as EquipmentSlot[]).map((slot) => {
-                    const equippedUid = save.inventory.equipped[slot];
-                    const eqItem = save.inventory.items.find((x) => x.uid === equippedUid);
-                    const rarity = eqItem ? RARITY_META[eqItem.rarity] : null;
-                    return (
-                      <button type="button"
-                        key={slot}
-                        disabled={!eqItem}
-                        onClick={() => setSelectedInventoryUid(eqItem?.uid ?? null)}
-                        aria-pressed={Boolean(eqItem && selectedInventoryUid === eqItem.uid)}
-                        className="flex min-h-11 items-center gap-2.5 rounded-lg p-2 bg-[#141d34] border border-[#283656] min-w-0 text-left aria-pressed:border-[#e6b85c]"
-                      >
-                        <EquipmentIconFrame
-                          slot={slot}
-                          rarity={eqItem?.rarity ?? 'common'}
-                          enhanceLevel={eqItem?.enhanceLevel ?? 0}
-                          elementAccent={eqItem?.engraving?.element ?? eqItem?.elementBias}
-                          setId={eqItem?.setId}
-                          size="sm"
-                          name={eqItem?.name}
-                          empty={!eqItem}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1 text-[10px] text-[#8fa4c4] tabular-nums">
-                            <span className="truncate">{SLOT_LABELS[slot]}</span>
-                            {eqItem && (
-                              <span className="text-[#fde047] font-bold shrink-0">
-                                Lực {computeItemEffectivePower(eqItem)}
-                              </span>
-                            )}
-                          </div>
-                          {eqItem && rarity ? (
-                            <div
-                              className="text-xs font-bold truncate leading-snug mt-0.5"
-                              style={{ color: rarity.colorHex }}
-                            >
-                              {eqItem.name}
-                            </div>
-                          ) : (
-                            <div className="text-[11px] text-[#64748b] italic mt-0.5">Chưa trang bị</div>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               {/* Doc 02 §2.3: Auto-Salvage Smart Loot Filter */}
               {onUpdateAutoSalvage && !showSalvage && (
                 <p className="text-[11px] text-[#a9bbd6]">Tự động phân giải mở ở Cấp 4 hoặc khi túi có 8 món.</p>
@@ -1467,15 +1392,6 @@ export const InventoryRelicPanel: React.FC<{
                 </div>
               )}
 
-              <EquipmentInventory
-                inventory={save.inventory}
-                selectedUid={selectedInventoryUid}
-                onSelect={setSelectedInventoryUid}
-                onEquip={onEquipItem}
-                onDismantle={onDismantleItem}
-                onToggleLock={onToggleLockItem}
-                onOpenForge={onOpenForge}
-              />
             </div>
           </div>
         ) : tab === 'relics' ? (
@@ -1894,6 +1810,17 @@ export const InventoryRelicPanel: React.FC<{
             </div>
           </div>
         )}
+        {notice && (
+          <div role="status" className="shrink-0 border-t border-[#39475f] bg-[#1b273b] px-3 py-1 text-xs text-[#f3dfb3]">
+            {notice}
+          </div>
+        )}
+        </div>
+        {equipmentSlot && (
+          <EquipmentInventory key={equipmentSlot} save={save} stats={stats} slot={equipmentSlot} notice={notice}
+            onClose={() => setEquipmentSlot(null)} onEquip={onEquipItem} onDismantle={onDismantleItem}
+            onToggleLock={onToggleLockItem} onOpenForge={onOpenForge} />
+        )}
       </div>
     </div>
   );
@@ -1943,6 +1870,7 @@ export function ArcaneChestReveal({ item, equipped, onEquip, onClose }: {
 
 export const SettingsSavePanel: React.FC<{
   save: SaveGame;
+  saveNotice: string;
   /** Shows the R&D balance simulator (dev builds or ?dev=1 only, GDD §14.4). */
   showDevTools: boolean;
   onChangeQuality: (q: AnimationQuality) => void;
@@ -1951,11 +1879,13 @@ export const SettingsSavePanel: React.FC<{
   onChangeInterfaceSettings: (settings: Partial<Pick<SaveGame['settings'],
     'hudScale' | 'showReactionHints' | 'autoHideJoystickOnKeyboard' | 'showAllSystems'>>) => void;
   onExportJson: () => void;
-  onImportJson: (text: string) => string | null;
-  onResetSave: () => void;
+  onImportJson: (text: string) => Promise<string | null>;
+  onRestorePreviousSave: () => Promise<string | null>;
+  onResetSave: () => Promise<string | null>;
   onClose: () => void;
 }> = ({
   save,
+  saveNotice,
   showDevTools,
   onChangeQuality,
   onChangeSfxVolume,
@@ -1963,16 +1893,33 @@ export const SettingsSavePanel: React.FC<{
   onChangeInterfaceSettings,
   onExportJson,
   onImportJson,
+  onRestorePreviousSave,
   onResetSave,
   onClose,
 }) => {
   const [importText, setImportText] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [saveActionPending, setSaveActionPending] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [simTarget, setSimTarget] = useState<'boss_aetherion' | 'boss_ignis'>('boss_aetherion');
   const [simResults, setSimResults] = useState<
     { strategyLabel: string; report: HeadlessSimResult }[] | null
   >(null);
+
+  const handleSaveAction = async (action: () => Promise<string | null>, success: string) => {
+    setSaveActionPending(true);
+    setFeedback('Đang xử lý bản lưu…');
+    try {
+      const error = await action();
+      setFeedback(error ?? success);
+      return !error;
+    } catch {
+      setFeedback('Không thể đọc hoặc cập nhật bản lưu. Hãy thử lại.');
+      return false;
+    } finally {
+      setSaveActionPending(false);
+    }
+  };
 
   const handleRunBalanceSim = () => {
     const stats = computePlayerStats(save);
@@ -2014,13 +1961,14 @@ export const SettingsSavePanel: React.FC<{
           <button
             type="button"
             onClick={onClose}
+            disabled={saveActionPending}
             className={PANEL_CLOSE_BUTTON_CLASS}
           >
             Đóng
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 text-xs">
+        <fieldset disabled={saveActionPending} className="min-w-0 flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 text-xs">
           {/* Animation Quality Scaling */}
           <div>
             <div className="font-bold text-[#e6b85c] mb-1.5">Animation Quality Scaling (Hiệu Ứng Phép 3D)</div>
@@ -2180,6 +2128,7 @@ export const SettingsSavePanel: React.FC<{
           {/* Export / Import Save JSON */}
           <div className="pt-3 border-t border-[#263250] space-y-2">
             <div className="font-bold text-[#e6b85c]">Xuất / Nhập File Save JSON</div>
+            <p role="status" className="text-[#cbd8ed]">{saveNotice}</p>
             <button
               type="button"
               onClick={() => {
@@ -2202,10 +2151,7 @@ export const SettingsSavePanel: React.FC<{
                   const file = e.target.files?.[0];
                   e.target.value = '';
                   if (!file) return;
-                  void file.text().then((text) => {
-                    const err = onImportJson(text);
-                    setFeedback(err ?? 'Nhập Save Game thành công! Bản cũ đã được sao lưu.');
-                  });
+                  void handleSaveAction(async () => onImportJson(await file.text()), 'Đã nhập bản lưu và sao lưu tiến trình trước đó.');
                 }}
               />
             </label>
@@ -2221,16 +2167,24 @@ export const SettingsSavePanel: React.FC<{
             <button
               type="button"
               disabled={!importText.trim()}
-              onClick={() => {
-                const err = onImportJson(importText);
-                setFeedback(err ?? 'Nhập Save Game thành công!');
-                if (!err) setImportText('');
+              onClick={async () => {
+                if (await handleSaveAction(() => onImportJson(importText), 'Đã nhập bản lưu và sao lưu tiến trình trước đó.')) {
+                  setImportText('');
+                }
               }}
               className="w-full py-2 rounded-lg bg-[#1d3b2d] hover:bg-[#254d3a] text-[#4ade80] font-bold border border-[#4ade80]/40 disabled:opacity-50 cursor-pointer"
             >
               Nhập Save Từ JSON
             </button>
-            {feedback && <div className="text-[#fde047] font-semibold">{feedback}</div>}
+            <ConfirmButton
+              onConfirm={() => void handleSaveAction(onRestorePreviousSave, 'Đã khôi phục bản sao và giữ lại tiến trình trước khi khôi phục.')}
+              confirmLabel="Nhấn lần nữa để khôi phục bản sao"
+              className="w-full py-2 rounded-lg font-bold border cursor-pointer"
+              idleClassName="bg-[#1c2947] hover:bg-[#25365e] text-[#67e8f9] border-[#38bdf8]/50"
+            >
+              Khôi Phục Bản Sao Trước Khi Nhập
+            </ConfirmButton>
+            {feedback && <div role="status" className="text-[#fde047] font-semibold">{feedback}</div>}
           </div>
 
           <div className="pt-3 border-t border-[#263250] flex items-center justify-between">
@@ -2247,10 +2201,7 @@ export const SettingsSavePanel: React.FC<{
               <div className="flex gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetSave();
-                    setConfirmReset(false);
-                  }}
+                  onClick={() => void handleSaveAction(onResetSave, 'Đã tạo tiến trình mới.')}
                   className="px-3 py-1.5 rounded bg-[#e11d48] text-white font-bold cursor-pointer"
                 >
                   Xác Nhận Xóa
@@ -2265,7 +2216,7 @@ export const SettingsSavePanel: React.FC<{
               </div>
             )}
           </div>
-        </div>
+        </fieldset>
       </div>
     </div>
   );

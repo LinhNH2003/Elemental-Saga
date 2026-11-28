@@ -3,8 +3,9 @@ import { PINNACLE_UNLOCK_LEVEL, PINNACLE_UNLOCK_TOWER_FLOOR, TOWER_MUTATOR_UNLOC
 import { RUNE_WORDS } from '../content/itemization';
 import { SPELL_MAP } from '../content/spells';
 import { QUESTS } from '../content/talents';
-import type { ActiveAura, AffixStat, ElementId, EquipmentItem, EquipmentSetId, EquipmentSlot, HubPanelId, ItemRarity, QuestDef, RuneId, SaveGame } from '../core/types';
+import type { ActiveAura, AffixStat, CombatSnapshot, ElementId, EquipmentItem, EquipmentSetId, EquipmentSlot, HubPanelId, ItemRarity, QuestDef, RuneId, SaveGame } from '../core/types';
 import { computeItemEffectivePower, expRequiredForLevel, getNextSpellSlotUnlock, spentAttributePoints, totalAttributePointsForLevel } from './characterStats';
+import { canInterruptSpellHit, hasDirectSpellImpact } from './combatMechanics';
 import { applyElementalAura } from './reactionEngine';
 
 export interface SkillReactionHint {
@@ -16,7 +17,7 @@ export interface SkillReactionHint {
 
 export function evaluateSkillReactionHints({
   targetAuras, equippedSpells, unlockedSlots, spellCooldowns, playerMana,
-  spellSlotManaCosts, interruptible = false,
+  spellSlotManaCosts, spellSlotImpactProfiles, targetReactionCooldown = 0, interruptible = false, inDungeon = false,
 }: {
   targetAuras: readonly (ElementId | ActiveAura)[];
   equippedSpells: readonly string[];
@@ -24,20 +25,26 @@ export function evaluateSkillReactionHints({
   spellCooldowns: Readonly<Record<string, number>>;
   playerMana: number;
   spellSlotManaCosts?: readonly number[];
+  spellSlotImpactProfiles?: CombatSnapshot['spellSlotImpactProfiles'];
+  targetReactionCooldown?: number;
   interruptible?: boolean;
+  inDungeon?: boolean;
 }): (SkillReactionHint | null)[] {
   const auras = targetAuras.map((aura) => typeof aura === 'string'
     ? { element: aura, stacks: 1, remaining: 1, maxDuration: 1 }
     : aura);
   return equippedSpells.map((id, slot) => {
-    const spell = SPELL_MAP[id];
-    if (!spell || slot >= unlockedSlots || (spellCooldowns[id] ?? 0) >= 0.5 ||
-      playerMana < (spellSlotManaCosts?.[slot] ?? spell.manaCost)) return null;
+    const baseSpell = SPELL_MAP[id];
+    if (!baseSpell || slot >= unlockedSlots || (spellCooldowns[id] ?? 0) >= 0.5 ||
+      playerMana < (spellSlotManaCosts?.[slot] ?? baseSpell.manaCost)) return null;
+    const profile = spellSlotImpactProfiles?.[slot];
+    const spell = profile?.id === id ? profile : baseSpell;
+    if (!hasDirectSpellImpact(spell)) return null;
 
     const reaction = spell.elementalApplication > 0
-      ? applyElementalAura(auras, spell.element, spell.elementalApplication, 0).reaction
+      ? applyElementalAura(auras, spell.element, spell.elementalApplication, targetReactionCooldown).reaction
       : null;
-    const interrupt = interruptible && Boolean(reaction || spell.ccConfig || spell.role === 'control');
+    const interrupt = canInterruptSpellHit(interruptible, inDungeon, spell, reaction);
     if (!reaction && !interrupt) return null;
     return {
       tier: reaction ? (reaction.isTri ? 'tri' : 'dual') : undefined,
